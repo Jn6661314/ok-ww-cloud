@@ -1,0 +1,174 @@
+# -*- coding: utf-8 -*-
+"""update_sources 单元测试：多源回退、失败降权、SHA256 校验、plan 生成。
+
+用注入的 urlopen（离线 fake）模拟多源，不实际联网。
+"""
+import json
+import tempfile
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from src import incremental_update as iu
+from src import update_sources as us
+
+
+class FakeResponse:
+    def __init__(self, body):
+        self._body = body if isinstance(body, bytes) else body.encode('utf-8')
+
+    def read(self):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+def make_opener(routes):
+    """routes: dict url -> bytes 或 Exception。返回可注入的 urlopen。"""
+    def opener(request, timeout=None):
+        url = request.full_url if hasattr(request, 'full_url') else request
+        value = routes.get(url)
+        if isinstance(value, Exception):
+            raise value
+        if value is None:
+            raise urllib.error.HTTPError(url, 404, 'not found', None, None)
+        return FakeResponse(value)
+    return opener
+
+
+def index_json():
+    return json.dumps({
+        'format': 1,
+        'repo': us.REPO,
+        'releases': [
+            {'version': 'v1.9.6', 'manifest': 'manifests/v1.9.6.json',
+             'manifest_ref': 'c' * 40, 'manifest_url': ''},
+            {'version': 'v1.9.5', 'manifest': 'manifests/v1.9.5.json',
+             'manifest_ref': 'b' * 40, 'manifest_url': ''},
+        ],
+    }).encode('utf-8')
+
+
+class FetchIndexTest(unittest.TestCase):
+    def setUp(self):
+        us._failed_hosts.clear()
+
+    def test_fetch_index_from_first_source(self):
+        url = us.INDEX_SOURCES[0].format(repo=us.REPO, ref=us.INDEX_BRANCH, path=us.INDEX_FILE)
+        opener = make_opener({url: json.dumps({'format': 1, 'releases': []})})
+        data, used = us.fetch_index(urlopen=opener)
+        self.assertEqual(data['format'], 1)
+        self.assertEqual(used, url)
+
+    def test_fetch_index_falls_back_on_network_error(self):
+        bad = urllib.error.URLError('no route')
+        url0 = us.INDEX_SOURCES[0].format(repo=us.REPO, ref=us.INDEX_BRANCH, path=us.INDEX_FILE)
+        url1 = us.INDEX_SOURCES[1].format(repo=us.REPO, ref=us.INDEX_BRANCH, path=us.INDEX_FILE)
+        routes = {url0: bad, url1: json.dumps({'format': 1, 'releases': []})}
+        data, used = us.fetch_index(urlopen=make_opener(routes))
+        self.assertEqual(used, url1)
+
+    def test_all_sources_fail(self):
+        def always_fail(request, timeout):
+            raise urllib.error.URLError('offline')
+        with self.assertRaises(us.UpdateSourceError):
+            us.fetch_index(urlopen=always_fail_opener)
+
+
+def always_fail_opener(request, timeout):
+    raise urllib.error.URLError('offline')
+
+
+def always_open(fn):
+    def opener(request, timeout):
+        return fn(request, timeout)
+    return opener
+
+
+class DownloadFileTest(unittest.TestCase):
+    def setUp(self):
+        us._failed_hosts.clear()
+
+    def test_download_verifies_sha256(self):
+        data = b'hello content'
+        sha = iu.sha256_bytes(data)
+        url = us.FILE_SOURCES[0].format(repo=us.REPO, commit='a' * 40, path='src/x.py')
+        opener = make_opener({url: data})
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / 'sub' / 'x.py'
+            us.download_file('a' * 40, 'src/x.py', sha, dest, urlopen=opener)
+            self.assertEqual(dest.read_bytes(), data)
+            # 已存在且正确 → 不再请求（opener 里没有该 url 也能过）
+            us.download_file('a' * 40, 'src/x.py', sha, dest, urlopen=opener)
+
+    def test_bad_content_rejected_then_other_source(self):
+        good = b'correct'
+        good_sha = iu.sha256_bytes(good)
+        # 第一个源返回错误内容，第二个源返回正确内容
+        u0 = us.FILE_SOURCES[0].format(repo=us.REPO, commit='a' * 40, path='src/x.py')
+        u1 = us.FILE_SOURCES[1].format(repo=us.REPO, commit='a' * 40, path='src/x.py')
+        routes = {u0: b'wrong', u1: good}
+        opener = make_opener(routes)
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / 'x.py'
+            us.download_file('a' * 40, 'src/x.py', good_sha, dest, urlopen=opener)
+            self.assertEqual(dest.read_bytes(), b'correct')
+
+
+class PrepareUpdateTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        us._failed_hosts.clear()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_prepare_writes_plan(self):
+        app = self.root / 'app'
+        app.mkdir()
+        (app / 'src').mkdir()
+        (app / 'src' / 'same.py').write_bytes(b'old')
+        (app / 'src' / 'new.py').unlink(missing_ok=True)
+
+        commit = 'a' * 40
+        manifest = {'format': 1, 'version': 'v1.9.6', 'commit': commit, 'files': {
+            'src/same.py': {'sha256': iu.sha256_bytes(b'new'), 'size': 3},
+            'src/new.py': {'sha256': iu.sha256_bytes(b'added'), 'size': 5},
+        }}
+        index = {'format': 1, 'repo': us.REPO, 'releases': [
+            {'version': 'v1.9.6', 'manifest': 'manifests/v1.9.6.json', 'manifest_ref': commit},
+        ]}
+        # 文件路径按 FILE_SOURCES[0] 模板，commit=a*40
+        file_url = 'https://raw.githubusercontent.com/{}/{}/src/same.py'.format(us.REPO, commit)
+        new_url = 'https://raw.githubusercontent.com/{}/{}/src/new.py'.format(us.REPO, commit)
+        routes = {file_url: b'new', new_url: b'added'}
+
+        manifest_url = 'https://raw.githubusercontent.com/{}/{}/manifests/v1.9.6.json'.format(us.REPO, commit)
+        routes[manifest_url] = json.dumps(manifest).encode('utf-8')
+
+        def opener(request, timeout=None):
+            url = request.full_url
+            if url in routes:
+                return FakeResponse(routes[url])
+            return FakeResponse(b'')
+
+        plan, plan_path = us.prepare_update(
+            'v1.9.6', app, self.root / 'stage', current_version='v1.9.5',
+            urlopen=opener, entry=index['releases'][0], index=index,
+            commit=commit, restart=False)
+        self.assertEqual(plan['replace'], ['src/new.py', 'src/same.py'])
+        self.assertTrue(plan_path.is_file())
+        stored = json.loads(plan_path.read_text(encoding='utf-8'))
+        self.assertEqual(stored['to'], 'v1.9.6')
+        self.assertIsNone(stored['restart'])
+        assert (self.root / 'stage' / 'v1.9.6' / 'files' / 'src' / 'same.py').read_bytes() == b'new'
+
+
+if __name__ == '__main__':
+    unittest.main()

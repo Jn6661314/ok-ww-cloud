@@ -80,6 +80,54 @@ class TestCustomUpdateCard(unittest.TestCase):
         self.assertFalse(card.download_button.isHidden())
         self.assertIn('显示上次检查结果', card.status_label.text())
 
+    def test_incremental_button_hidden_initially(self):
+        card = self._card()
+        self.assertTrue(card.incremental_button.isHidden())
+        self.assertEqual(card.incremental_button.objectName(), 'incremental_update_button')
+
+    def test_incremental_probe_available_shows_button(self):
+        card = self._card()
+        card._apply_check_result((self.release, None, False))
+        entry = {'version': 'v9.9.9'}
+        card._apply_incremental_probe((entry, {'releases': [entry]}))
+        self.assertFalse(card.incremental_button.isHidden())
+        self.assertIn('增量', card.status_label.text())
+        self.assertIsNotNone(card._incremental)
+
+    def test_incremental_probe_unavailable_keeps_download_only(self):
+        card = self._card()
+        card._apply_check_result((self.release, None, False))
+        card._apply_incremental_probe(None)
+        self.assertTrue(card.incremental_button.isHidden())
+        self.assertFalse(card.download_button.isHidden())
+        self.assertIsNone(card._incremental)
+
+    def test_update_to_version_prefers_incremental(self):
+        card = self._card()
+        card.release = self.release
+        card._incremental = ({'version': 'v9.9.9'}, {})
+        with patch.object(card, '_start_incremental') as inc, \
+             patch.object(card, '_show_download_dialog') as net:
+            card.update_to_version('v9.9.9')
+            inc.assert_called_once()
+            net.assert_not_called()
+
+    def test_update_to_version_falls_back_to_download(self):
+        card = self._card()
+        card.release = self.release
+        card._incremental = None
+        with patch.object(card, '_start_incremental') as inc, \
+             patch.object(card, '_show_download_dialog') as net:
+            card.update_to_version('v9.9.9')
+            inc.assert_not_called()
+            net.assert_called_once()
+
+    def test_up_to_date_hides_incremental(self):
+        card = self._card(current_version='v9.9.9')
+        card._apply_check_result((self.release, None, True))
+        self.assertTrue(card.incremental_button.isHidden())
+        self.assertTrue(card.download_button.isHidden())
+
     def test_update_to_version_opens_dialog(self):
         card = self._card()
         card.release = self.release

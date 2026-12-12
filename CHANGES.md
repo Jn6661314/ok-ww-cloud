@@ -9,6 +9,20 @@
 
 ---
 
+## 未发布（开发中，未实机验证）
+
+**在线增量更新（manifest + 多源）**：参照 Moore-king 的 OKWW-GB / coco-ww-GB / WuWa-Auto-Redeem 更新机制。
+为版本源码树生成逐文件 SHA256+大小清单，客户端只下变化文件、逐个校验，独立助手进程在主程序退出后换文件、失败回滚、按原命令重启；
+GitHub（raw）连不上自动回退 jsDelivr / fastly / CNB 国内源，失败源 10 分钟内降权。About 页发现新版本时优先显示「增量更新」，
+取不到清单或下载失败回退原有夸克/百度网盘二选一。落点是 `working/`，**账号/Cookie/配置/缓存/日志等用户数据永不纳入清单、永不覆盖或删除**；
+运行环境文件（requirements.txt）变化时提示下载整包。新增 `src/incremental_update.py`、`src/update_sources.py`、
+`src/apply_update_helper.py`，发版工具 `tools/release_manifest.py`、`tools/sync_update_index.py`，
+文档 `docs/incremental-update.md`。仓库已改名为 `Jn6661314/ok-ww-cloud`。
+单元/离线测试：增量核心 13 + 下载器/助手 9 + UI 17 + 发版工具 4 全通过。
+**尚未构建 update-index 源、未打包、未发版、未做实机网络更新验证**（按约定由用户确认）。
+
+---
+
 ## 2026-12-12
 
 - **v1.9.5 已发布**：接上终焉矩阵 + 冥歌海墟执行层（见下方条目）。详见 [`releases/v1.9.5.md`](releases/v1.9.5.md)。

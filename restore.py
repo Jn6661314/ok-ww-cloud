@@ -272,6 +272,11 @@ RELATIVE_FILES = [
     # 定制自动更新检查：GitHub Releases 解析/版本比较/网盘链接 + About 页卡片。
     'src/update_check.py',
     'src/gui/CustomUpdateCard.py',
+    # 增量更新（manifest 清单 + 多源下载 + 换文件助手 + 发版工具链）。
+    # 在线更新能覆盖 src/ok/config.py 等运行时文件，但不碰用户数据目录。
+    'src/incremental_update.py',
+    'src/update_sources.py',
+    'src/apply_update_helper.py',
 ]
 
 

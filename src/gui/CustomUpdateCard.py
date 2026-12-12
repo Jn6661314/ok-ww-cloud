@@ -8,6 +8,12 @@
 * ``check_for_updates(automatic)``   —— 按钮 / 启动自动检查
 * ``update_to_version(version)``     —— toast 的「更新」按钮
 
+新版本有两种更新方式，优先增量、失败回退网盘：
+
+* 增量更新：从 update-index 分支取文件清单，只下变化的文件、校验 SHA256，
+  由独立助手进程在程序退出后替换并重启（见 update_sources / apply_update_helper）。
+* 网盘下载：增量不可用时，弹窗让用户选夸克/百度自己下载整包。
+
 网盘链接只从 release 正文按白名单域名提取（见 update_check），提取不到用内置长期链接。
 远端文本一律当作数据显示，绝不执行。
 """
@@ -24,7 +30,7 @@ from ok.ui.qt.kit.feedback import ProgressRing, show_toast
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.theme import theme
 from ok.util.logger import Logger
-from src import update_check
+from src import update_check, update_sources
 
 logger = Logger.get_logger(__name__)
 
@@ -74,6 +80,8 @@ class CustomUpdateCard(QWidget):
     new_version_available = Signal(str)
     check_started = Signal()
     _check_finished = Signal(object)
+    _incremental_ready = Signal(object)  # (entry, index) 或 None；探测增量可用性完成
+    _incremental_result = Signal(object)  # (ok: bool, message: str)
 
     def __init__(self, parent=None, current_version=None, show_notes=True):
         super().__init__(parent)
@@ -83,6 +91,8 @@ class CustomUpdateCard(QWidget):
         self._busy = False
         self._automatic = False
         self.show_notes = show_notes
+        self._incremental = None  # 当前版本的 (entry, index)，可用时非空
+        self._updating = False
 
         self.version_label = Label(self.tr('当前版本：{version}').format(version=self.current_version),
                                    'secondary', self)
@@ -98,7 +108,13 @@ class CustomUpdateCard(QWidget):
         self.check_button.setObjectName('check_update_button')
         self.check_button.clicked.connect(lambda _checked=False: self.check_for_updates())
 
-        self.download_button = Button(self.tr('前往下载'), 'download', 'primary', parent=self)
+        self.incremental_button = Button(self.tr('增量更新'), 'refresh', 'primary', parent=self)
+        self.incremental_button.setObjectName('incremental_update_button')
+        self.incremental_button.setToolTip(self.tr('只下载变化的文件，自动校验并重启程序'))
+        self.incremental_button.hide()
+        self.incremental_button.clicked.connect(self._start_incremental)
+
+        self.download_button = Button(self.tr('网盘下载'), 'download', 'secondary', parent=self)
         self.download_button.setObjectName('goto_download_button')
         self.download_button.hide()
         self.download_button.clicked.connect(self._show_download_dialog)
@@ -110,6 +126,7 @@ class CustomUpdateCard(QWidget):
         controls.addWidget(self.status_label, 1)
         controls.addWidget(self.check_progress)
         controls.addWidget(self.check_button)
+        controls.addWidget(self.incremental_button)
         controls.addWidget(self.download_button)
 
         self.notes_label = Label('', 'body', self, word_wrap=True)
@@ -125,6 +142,8 @@ class CustomUpdateCard(QWidget):
         layout.addWidget(self.notes_label)
 
         self._check_finished.connect(self._apply_check_result)
+        self._incremental_ready.connect(self._apply_incremental_probe)
+        self._incremental_result.connect(self._apply_incremental_result)
         theme.install(self)
 
     # --- 对外接口（兼容 MainWindow）------------------------------------------
@@ -142,15 +161,17 @@ class CustomUpdateCard(QWidget):
                          daemon=True, name='custom-update-check').start()
 
     def update_to_version(self, version=None):
-        """toast 的「更新」按钮：打开网盘选择对话框。"""
-        # 若传进来的版本与已加载的不同，强制刷新一次再展示，避免拿旧链接。
-        if self.release is None or (version and str(version) != self.release.version):
+        """toast 的「更新」按钮：优先增量，增量不可用则打开网盘选择对话框。"""
+        if version and self.release and str(version) != self.release.version:
             self.release, self.error_message, _ = update_check.check(force=True)
         if self.release is None:
             self._set_status(self.error_message or self.tr('暂时无法获取下载地址，请稍后重试。'),
                              error=True)
             return
-        self._show_download_dialog()
+        if self._incremental:
+            self._start_incremental()
+        else:
+            self._show_download_dialog()
 
     # --- 内部 ----------------------------------------------------------------
 
@@ -169,9 +190,11 @@ class CustomUpdateCard(QWidget):
         self.release = release
         self.error_message = error
 
+        self._incremental = None
         if release is None:
             self.update_available_changed.emit(False)
             self._set_status(error or self.tr('检查失败，请稍后重试。'), error=True)
+            self.incremental_button.hide()
             self.download_button.hide()
             self.notes_label.hide()
             return
@@ -180,11 +203,13 @@ class CustomUpdateCard(QWidget):
         self.update_available_changed.emit(available)
 
         if available:
-            self._set_status(self.tr('发现新版本 {version}（当前 {current}）。')
+            self._set_status(self.tr('发现新版本 {version}（当前 {current}），正在检查增量更新…')
                              .format(version=release.version, current=self.current_version))
             self.download_button.show()
+            self._probe_incremental(release.version)
         else:
             self._set_status(self.tr('已是最新版本（{version}）。').format(version=release.version))
+            self.incremental_button.hide()
             self.download_button.hide()
 
         notes = release.title + ('\n\n' + release.notes if release.notes else '')
@@ -204,6 +229,89 @@ class CustomUpdateCard(QWidget):
         if self._automatic and available:
             self.new_version_available.emit(release.version)
         self._automatic = False
+
+    # --- 增量更新 ------------------------------------------------------------
+
+    def _probe_incremental(self, version):
+        """后台探测该版本是否有可用增量清单，结果通过信号回主线程。"""
+        def work():
+            try:
+                available, entry, index, _reason = update_sources.probe_incremental(
+                    version, current_version=self.current_version)
+                self._incremental_ready.emit((entry, index) if available else None)
+            except Exception as error:  # 探测失败不应打断检查更新主流程
+                logger.warning(f'incremental probe failed: {error}')
+                self._incremental_ready.emit(None)
+
+        threading.Thread(target=work, daemon=True, name='incremental-probe').start()
+
+    def _apply_incremental_probe(self, result):
+        """探测完成：有增量则亮出增量按钮，否则保持网盘按钮。"""
+        if result is None:
+            self._incremental = None
+            self.incremental_button.hide()
+            if self.release is not None:
+                self._set_status(self.tr('发现新版本 {version}（当前 {current}）。')
+                                 .format(version=self.release.version,
+                                         current=self.current_version))
+            return
+        entry, index = result
+        self._incremental = (entry, index)
+        self.incremental_button.show()
+        if self.release is not None:
+            self._set_status(self.tr('发现新版本 {version}，可增量更新（当前 {current}）。')
+                             .format(version=self.release.version, current=self.current_version))
+
+    def _start_incremental(self):
+        """后台下载校验增量文件并启动助手，完成后提示将重启。"""
+        if self._updating or not self._incremental:
+            return
+        entry, index = self._incremental
+        version = self.release.version if self.release else None
+        if not version:
+            return
+        self._updating = True
+        self.incremental_button.setEnabled(False)
+        self.download_button.setEnabled(False)
+        self._set_busy(True)
+        self._set_status(self.tr('正在下载增量更新…'))
+
+        def work():
+            try:
+                update_sources.start_incremental_update(
+                    version, current_version=self.current_version,
+                    entry=entry, index=index, spawn=True)
+                self._incremental_result.emit((True, self.tr('增量文件已就绪，程序即将重启完成更新。')))
+            except Exception as error:
+                logger.error(f'incremental update failed: {error}', error)
+                self._incremental_result.emit((False, str(error)))
+
+        threading.Thread(target=work, daemon=True, name='incremental-apply').start()
+
+    def _apply_incremental_result(self, result):
+        ok, message = result
+        self._updating = False
+        self._set_busy(False)
+        self.incremental_button.setEnabled(True)
+        self.download_button.setEnabled(True)
+        if ok:
+            self._set_status(message)
+            show_toast(self, message, title=self.tr('更新已就绪'), tone='success')
+            # 助手进程会等主程序退出后换文件并重启；这里请求主程序退出。
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(1200, self._request_quit)
+        else:
+            self._set_status(self.tr('增量更新失败：{error}；可改用网盘下载。')
+                             .format(error=message), error=True)
+            show_toast(self, self.tr('增量更新失败，请使用网盘下载。'),
+                       title=self.tr('更新失败'), tone='danger')
+
+    def _request_quit(self):
+        """请求主程序退出，让助手进程接管换文件。"""
+        from PySide6.QtWidgets import QApplication
+        app = QApplication.instance()
+        if app is not None:
+            app.quit()
 
     def _show_download_dialog(self):
         release = self.release
