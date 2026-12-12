@@ -9,7 +9,7 @@
 类别和号位、命座、漂泊者形态都是从工坊名字和说明里读出来的(作者写法五花八门, 见 parse_*), 读不准的在
 src/endgame/axis_overrides.json 里按文件名手工校正。
 """
-# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud-custom, 2026-12-10
+# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud, 2026-12-10
 import json
 import re
 from dataclasses import dataclass, field, replace

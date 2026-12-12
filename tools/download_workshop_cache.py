@@ -55,8 +55,8 @@ def main() -> int:
         mirror_names = {c['filename'] for t in mirror_index['teams'] for c in t['codes']}
 
         # 索引元数据: 说明这是定制版的离线快照, 而不是失效的上游站点
-        index['repository'] = 'ok-ww-cloud-custom (offline snapshot)'
-        index['pageUrl'] = 'https://github.com/Jn6661314/ok-ww-cloud-custom/tree/main/workshop_cache'
+        index['repository'] = 'ok-ww-cloud (offline snapshot)'
+        index['pageUrl'] = 'https://github.com/Jn6661314/ok-ww-cloud/tree/main/workshop_cache'
         index['jsonUrl'] = MIRROR_RAW + 'teams.json'
 
         TARGET.mkdir(parents=True, exist_ok=True)

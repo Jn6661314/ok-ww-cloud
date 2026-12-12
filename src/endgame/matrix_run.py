@@ -22,7 +22,7 @@
 没写「X抗性」的(比如每轮最后的宝箱怪)当不抗, 直接按分数挑; 读不出也当不抗(日志 matrix team page 里有原文)。
 自己的等级低于设定的人: 默认上场时从「模板角色」里选; 设成不上场就当列表里没有他。用户另外点名的人也从模板里选。
 """
-# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud-custom, 2026-12-12
+# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud, 2026-12-12
 import re
 from dataclasses import dataclass
 

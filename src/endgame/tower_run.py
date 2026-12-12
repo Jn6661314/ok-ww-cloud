@@ -5,7 +5,7 @@
   选塔页「逆境深塔」(左下「离开深境区」), 层列表「深境区 · 深境之塔」, 编队页「深境之塔 · 第3层」,
   索拉指南的周期挑战页「周期挑战」。OCR 有时吞掉中间的点, 有时读成「.」「-」, 正则都放宽。
 """
-# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 同步自 venusmariga/MaaWuwa-WSL2 v0.2.0; 移植修改: ok-ww-cloud-custom, 2026-12-12
+# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 同步自 venusmariga/MaaWuwa-WSL2 v0.2.0; 移植修改: ok-ww-cloud, 2026-12-12
 import re
 from dataclasses import dataclass
 

@@ -10,7 +10,7 @@
 认人时按它加载。configs/custom_teams 一个文件都不碰, 任务结束清掉覆盖就恢复, 中途崩了也不会留下换过去的状态,
 角色代码页显示的也还是原来那份。
 """
-# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 同步自 venusmariga/MaaWuwa-WSL2 v0.2.0; 移植修改: ok-ww-cloud-custom, 2026-12-12
+# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 同步自 venusmariga/MaaWuwa-WSL2 v0.2.0; 移植修改: ok-ww-cloud, 2026-12-12
 import time
 from contextlib import contextmanager
 from dataclasses import replace

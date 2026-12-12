@@ -4,7 +4,7 @@
 自动深塔/矩阵/海墟打完(report, 停下来也算)各写一次 cache/endgame/last_runs.json:
 {玩法: {'done': 打成了几层/几队, 'total': 这次排了几层(矩阵没有, 0), 'time': 时间戳, 'rehearsal': 只编队不开打}}
 """
-# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud-custom, 2026-12-10
+# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud, 2026-12-10
 import json
 import os
 import time

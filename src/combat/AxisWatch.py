@@ -15,7 +15,7 @@
     _f_last_press          物理 F 最近一次按下的时刻, 启动轴靠它重新武装
     _f_pressed_at          同一时刻, 给「按 F 开始战斗」(AutoCombatTask.last_f_press) 用
 """
-# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud-custom, 2026-12-10
+# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud, 2026-12-10
 import ctypes
 import threading
 import time

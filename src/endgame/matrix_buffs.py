@@ -7,7 +7,7 @@
 - 卡名是打本时在增幅回路页读的(OCR 偶尔读成繁体「強」「異」, 先归一再比), 存在 cache/endgame/matrix_buffs.json 给页面显示。
 没单独选的队用「自动矩阵」里设的默认第几个。
 """
-# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud-custom, 2026-12-12
+# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud, 2026-12-12
 import difflib
 import json
 import re

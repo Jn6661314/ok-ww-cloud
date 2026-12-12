@@ -18,7 +18,7 @@
 配队时还是按同一个人算(深塔共用疲劳、矩阵不能同时上两队), 以游戏内为准。
 第 1 版文件没有 rover_forms, 读进来按四种都有; 当时给漂泊者填的链数(没分形态)四种形态都先用它, 不对的在页面上改。
 """
-# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud-custom, 2026-12-10
+# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud, 2026-12-10
 import json
 from dataclasses import dataclass, field
 from pathlib import Path

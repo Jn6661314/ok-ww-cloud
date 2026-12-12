@@ -22,7 +22,7 @@ import urllib.parse
 import urllib.error
 import urllib.request
 
-REPO = 'Jn6661314/ok-ww-cloud-custom'
+REPO = 'Jn6661314/ok-ww-cloud'
 API = f'https://api.github.com/repos/{REPO}'
 RELEASES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'releases')
 
@@ -191,7 +191,7 @@ def upload_asset(release_id, token, local_path, asset_name):
         req.add_header('Authorization', f'Bearer {token}')
         req.add_header('Accept', 'application/vnd.github+json')
         req.add_header('X-GitHub-Api-Version', '2022-11-28')
-        req.add_header('User-Agent', 'ok-ww-cloud-custom-release-tool')
+        req.add_header('User-Agent', 'ok-ww-cloud-release-tool')
         req.add_header('Content-Type', 'application/octet-stream')
         req.add_header('Content-Length', str(size))
         try:
@@ -263,7 +263,7 @@ def api(method, path, token, payload=None):
     req.add_header('Authorization', f'Bearer {token}')
     req.add_header('Accept', 'application/vnd.github+json')
     req.add_header('X-GitHub-Api-Version', '2022-11-28')
-    req.add_header('User-Agent', 'ok-ww-cloud-custom-release-tool')
+    req.add_header('User-Agent', 'ok-ww-cloud-release-tool')
     if data:
         req.add_header('Content-Type', 'application/json')
     try:

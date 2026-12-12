@@ -1,5 +1,5 @@
 """自动打本的角色库: 漂泊者四种形态分开记、用谁和命座深塔 / 矩阵 / 海墟共用、没勾的人命座也记着、
-# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud-custom, 2026-12-10
+# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud, 2026-12-10
 老文件迁移(第 3 版按本分开勾的合起来)、存读一圈不丢东西。
 
 在 coco-ww 根目录跑:  python\\python.exe -X utf8 -m unittest tests.test_endgame_roster

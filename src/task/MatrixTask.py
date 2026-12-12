@@ -19,7 +19,7 @@
 还没核对的(对不上会停下, 画面存到 screenshots/matrix): 稳态协议, 当成和奇点扩张同一套页面。
 主页和结算页的「重新挑战」「重置全部」会清掉记录, 任何时候都不点; 弹出来的确认框里写着重置/清空的一律点取消。
 """
-# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud-custom, 2026-12-12
+# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud, 2026-12-12
 import os
 import re
 import time

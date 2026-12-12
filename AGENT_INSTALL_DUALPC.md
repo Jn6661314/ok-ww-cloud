@@ -75,7 +75,7 @@ https://github.com/xueyuannnn/okww-dualpc
     如果检测不到设备，把设备管理器里的采集卡名称和相关日志发我，不要自行改注册表或驱动。
 
 【重要边界：不要碰另一套安装】
-15. 不要运行 Jn6661314/ok-ww-cloud-custom 的 restore.py / install_to_local_app.py，
+15. 不要运行 Jn6661314/ok-ww-cloud 的 restore.py / install_to_local_app.py，
     不要修改 %LOCALAPPDATA%/ok-ww/ 下的任何文件，尤其是 app.json 与 working/repo；
     不要在两个目录之间复制 .py、配置或队伍代码。
 16. 卸载双机版只需删除你选的独立目录（先备份 native-full-data/），与 ok-ww 互不影响。

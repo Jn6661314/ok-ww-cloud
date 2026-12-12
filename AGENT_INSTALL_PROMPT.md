@@ -10,7 +10,7 @@
 
 ```text
 请帮我在本机安装 ok-wuthering-waves 的「云鸣潮定制补丁」，仓库：
-https://github.com/Jn6661314/ok-ww-cloud-custom
+https://github.com/Jn6661314/ok-ww-cloud
 
 这是非官方第三方补丁，依赖官方原版 ok-ww（上游：
 https://github.com/ok-oldking/ok-wuthering-waves）。请尽量自动完成，不要让我手动操作。

@@ -32,7 +32,7 @@
 ## 1. 证据来源
 
 - coco 源码：`_coco_study/coco`，git HEAD `ee01fa1 v2.0.0`，`LICENSE.txt` = AGPL-3.0 原文。
-- 我们的基线：`%LOCALAPPDATA%/ok-ww/data/apps/ok-ww/working`（v3.8.24 + 已 restore 的定制）与 `ok-ww-cloud-custom/`。
+- 我们的基线：`%LOCALAPPDATA%/ok-ww/data/apps/ok-ww/working`（v3.8.24 + 已 restore 的定制）与 `ok-ww-cloud/`。
 - 静态分析脚本（只读）：`_coco_study/analyze_deps.py`、`analyze_diff.py`；原始输出 `deps.txt`、`diffs.txt`。
 - 行数/diff 均为脚本实测（unified diff 的 `+/-` 行计数），不是估算。
 
@@ -214,7 +214,7 @@
 ### 5.1 隔离原则
 
 - 在 `_coco_study/` 里做，**不进 `restore.RELATIVE_FILES`**，直到单测全绿；
-- 新增文件先在 `ok-ww-cloud-custom/src/` 下用不同包名（如 `src/endgame/`）落地，
+- 新增文件先在 `ok-ww-cloud/src/` 下用不同包名（如 `src/endgame/`）落地，
   由 `restore.py` 统一部署（当前 60 个文件 → 预计 +18~25）；
 - 所有合并采用"逐方法移植 + 定制方法保留"，禁止整文件覆盖 `BaseWWTask/BaseCombatTask/BaseChar/CombatCheck`。
 
@@ -251,7 +251,7 @@
 
 | 义务 | 依据 | 具体做法 |
 |---|---|---|
-| **修改标注** | AGPL §5(a)：修改作品须带显著声明与相关日期 | 每个从 coco 复制/改写的 `.py` 文件头加一行注释：`# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 修改: ok-ww-cloud-custom, 2026-MM-DD`。**只在实际复用的文件加**，不要给仅参考思路的文件加 |
+| **修改标注** | AGPL §5(a)：修改作品须带显著声明与相关日期 | 每个从 coco 复制/改写的 `.py` 文件头加一行注释：`# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 修改: ok-ww-cloud, 2026-MM-DD`。**只在实际复用的文件加**，不要给仅参考思路的文件加 |
 | **许可证传递** | §5(b)/(c) | 成品包继续随附 `LICENSE.txt`（已有）；README 的协议说明补一句"自动打本相关代码来自 coco-ww v2.0.0，按 AGPL-3.0 授权" |
 | **署名表** | §5(b) "keep intact all notices" + 你的版权偏好 | README 现有"上游与致谢"表**新增一行**：`coco-ww v2.0.0 | https://github.com/wk321425/coco-ww | 自动打本(深塔/矩阵/海墟)与配队规划代码来源，AGPL-3.0`；不要堆砌它 README 里的整份致谢 |
 | **保留上游声明** | coco README §协议与致谢 | 保留其后 `ok-ww v3.8.0 派生` 的事实描述（一行即可）；`ok-script` 那行我们已经有，不重复 |

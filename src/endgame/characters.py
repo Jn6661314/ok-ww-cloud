@@ -6,7 +6,7 @@
 漂泊者在框架里四种形态是同一个类(Rover, 战斗时按协奏环颜色认形态), 配队要分开:
 光主/风主/暗主/雷主 各有各的共鸣链、各配各的轴(心雷穗是雷主, 卡夏风是风主, 赞菲光是光主)。
 """
-# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud-custom, 2026-12-10
+# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud, 2026-12-10
 from dataclasses import dataclass, field
 from functools import lru_cache
 

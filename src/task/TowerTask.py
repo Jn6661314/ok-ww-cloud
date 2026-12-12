@@ -14,7 +14,7 @@
 每层用配队里那份轴: 打之前把这一层的队伍代码覆盖挂到任务上(工坊才有的先下到存档), 打完撤掉,
 configs/custom_teams 一个文件都不动。不从任务页启动, 从「自动打本」页的「开始自动深塔」启动。
 """
-# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 同步自 venusmariga/MaaWuwa-WSL2 v0.2.0; 移植修改: ok-ww-cloud-custom, 2026-12-12
+# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 同步自 venusmariga/MaaWuwa-WSL2 v0.2.0; 移植修改: ok-ww-cloud, 2026-12-12
 import os
 import re
 import time

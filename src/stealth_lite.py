@@ -58,7 +58,7 @@ _state = {
 # 日志里要替换的产品/路径特征（长串在前，避免短的先命中）。
 _REPLACEMENTS = [
     ('ok-wuthering-waves', '<app>'),
-    ('ok-ww-cloud-custom', '<app>'),
+    ('ok-ww-cloud', '<app>'),
     ('ok-ww', '<app>'),
     ('Wuthering Waves', '<game>'),
     ('鸣潮', '<game>'),

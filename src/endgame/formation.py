@@ -30,7 +30,7 @@
 预览(右下角三个圆头像, 一二三号位): 圆心 (1384,1104) (1544,1104) (1700,1104), 头像约 140 见方;
 认准的分 0.79~0.95, 和第二像的差 0.39 以上。
 """
-# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 同步自 venusmariga/MaaWuwa-WSL2 v0.2.0; 移植修改: ok-ww-cloud-custom, 2026-12-12
+# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 同步自 venusmariga/MaaWuwa-WSL2 v0.2.0; 移植修改: ok-ww-cloud, 2026-12-12
 import re
 from dataclasses import dataclass
 from pathlib import Path

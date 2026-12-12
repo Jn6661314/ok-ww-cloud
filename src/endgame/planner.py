@@ -35,7 +35,7 @@
 这些出处只记在这里, 不写到页面上(页面只放操作要用的字)。
 实跑时以编队界面读到的剩余疲劳为准, 每层重排(plan_tower 的 fatigue 参数)。
 """
-# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud-custom, 2026-12-10
+# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud, 2026-12-10
 import itertools
 from dataclasses import dataclass, field, replace
 from functools import lru_cache

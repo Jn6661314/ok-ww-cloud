@@ -4,7 +4,7 @@
 (页面每改一处马上存盘)。这里只读不写: 任务那边不能把用户的选项文件写坏。
 深塔、矩阵、海墟的选项各存各的(mode_options); 12-09 以前三个玩法共用的那两项留在顶层, 哪个玩法还没单独改过就照它。
 """
-# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud-custom, 2026-12-10
+# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud, 2026-12-10
 import json
 from pathlib import Path
 

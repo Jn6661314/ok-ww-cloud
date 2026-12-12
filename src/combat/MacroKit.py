@@ -17,7 +17,7 @@
   模块级名字也别和队伍代码里的撞 (内联后在同一个模块里)。
 - 队伍代码转成用这里: tools/macrokit_convert.py (只删和这里逐字一样的方法, 删前删后逐个方法比对)。
 """
-# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud-custom, 2026-12-10
+# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud, 2026-12-10
 
 import ctypes
 import time

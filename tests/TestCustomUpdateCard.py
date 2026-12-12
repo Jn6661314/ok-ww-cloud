@@ -21,7 +21,7 @@ class TestCustomUpdateCard(unittest.TestCase):
             version='v9.9.9',
             title='v9.9.9 新版本',
             notes='修复若干问题',
-            url='https://github.com/Jn6661314/ok-ww-cloud-custom/releases/tag/v9.9.9',
+            url='https://github.com/Jn6661314/ok-ww-cloud/releases/tag/v9.9.9',
             published_at='2026-12-13T00:00:00Z',
             quark_url='https://pan.quark.cn/s/testquark',
             baidu_url='https://pan.baidu.com/s/testbaidu?pwd=1234',

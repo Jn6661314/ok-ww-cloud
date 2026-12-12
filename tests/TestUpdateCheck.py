@@ -18,7 +18,7 @@ def fake_release(tag='v1.9.4', body=None, draft=False, prerelease=False):
         'tag_name': tag,
         'name': f'{tag} 测试版本',
         'body': body if body is not None else '更新说明',
-        'html_url': f'https://github.com/Jn6661314/ok-ww-cloud-custom/releases/tag/{tag}',
+        'html_url': f'https://github.com/Jn6661314/ok-ww-cloud/releases/tag/{tag}',
         'published_at': '2026-12-13T00:00:00Z',
         'draft': draft,
         'prerelease': prerelease,

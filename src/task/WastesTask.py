@@ -12,7 +12,7 @@
 换队、换信物不清成绩。开打以后(进场、上下半过图换队、结算)还没实机过: 认不出的画面存到 screenshots/wastes, 停在那一层。
 海域详情右下「重置」清成绩, 任何时候都不点(列表开着时那个位置是「角色详情」)。
 """
-# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud-custom, 2026-12-12
+# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud, 2026-12-12
 import os
 import re
 import time

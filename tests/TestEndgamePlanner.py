@@ -1,5 +1,5 @@
 """自动打本的配队: 打分和排除、同一支队只留一份、深塔疲劳、矩阵不重人、海墟分层分半和信物。
-# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud-custom, 2026-12-10
+# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud, 2026-12-10
 
 在 coco-ww 根目录跑:  python\\python.exe -X utf8 -m unittest tests.test_endgame_planner
 """

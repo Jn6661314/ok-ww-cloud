@@ -2,7 +2,7 @@
 
 设计要点
 --------
-* 只读取公开 GitHub Releases API（Jn6661314/ok-ww-cloud-custom），不下载、不执行任何远端内容。
+* 只读取公开 GitHub Releases API（Jn6661314/ok-ww-cloud），不下载、不执行任何远端内容。
 * 远端 release 里的一切文本（标题、正文、链接）都只当作**数据**展示，绝不作为指令执行；
   网盘链接只从正文里按白名单域名提取，提取不到就用内置常量。
 * 当前版本用 ``CURRENT_VERSION``（定制版号，如 v1.9.5），与框架基线 ``config.py::version``
@@ -22,8 +22,8 @@ import urllib.request
 from dataclasses import dataclass, asdict
 from pathlib import Path
 
-API_URL = 'https://api.github.com/repos/Jn6661314/ok-ww-cloud-custom/releases/latest'
-USER_AGENT = 'ok-ww-cloud-custom-update-check'
+API_URL = 'https://api.github.com/repos/Jn6661314/ok-ww-cloud/releases/latest'
+USER_AGENT = 'ok-ww-cloud-update-check'
 
 # 内置兜底：release 正文里解析不到时使用（这两个分享链接是长期的，传新文件不换链接）。
 FALLBACK_QUARK_URL = 'https://pan.quark.cn/s/af01698e3241'

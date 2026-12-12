@@ -5,7 +5,7 @@
 第一阶段只规划；现接入深塔/终焉矩阵/冥歌海墟三个执行层（从各自按钮启动，默认不进每日任务链）。
 工坊轴从随包种子离线解包，不联网。
 """
-# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud-custom, 2026-12-10
+# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud, 2026-12-10
 import json
 from pathlib import Path
 

@@ -49,26 +49,26 @@ Rust 业务内核 + Qt 界面，基线为 ok-ww-enhanced 与老版 ok-script）�
 
 ## 更新日志
 
-完整逐版明细见 [`CHANGES.md`](CHANGES.md)，发布正文见 [Releases](https://github.com/Jn6661314/ok-ww-cloud-custom/releases)（中英双语）。
+完整逐版明细见 [`CHANGES.md`](CHANGES.md)，发布正文见 [Releases](https://github.com/Jn6661314/ok-ww-cloud/releases)（中英双语）。
 
 | 版本 | 摘要 |
 | --- | --- |
-| [v1.9.5](https://github.com/Jn6661314/ok-ww-cloud-custom/releases/tag/v1.9.5) | **coco 三大终局玩法执行层全部接入（逆境深塔/终焉矩阵/冥歌海墟）**：继深塔后把矩阵、海墟执行层按同范式融入底座，新增「开始打终焉矩阵」「开始打冥歌海墟」按钮与「只编队不开打」选项；三玩法共用设备守卫，云游戏/投屏下拒绝启动。5 个 coco 文件 AGPL 署名，任务 `visible=False` 不进每日链。定制层 973 + 框架 236 单测通过，未实机验证 |
-| [v1.9.4](https://github.com/Jn6661314/ok-ww-cloud-custom/releases/tag/v1.9.4)(https://github.com/Jn6661314/ok-ww-cloud-custom/releases/tag/v1.9.4) | **合入官方 v3.8.25→v3.8.28（ok-script 3.0.27b1 / CDP 抓帧）+ 兑换码节流修复 + 程序内检查更新改为本仓库 Releases**：三码零间隔只成功第一个改为码间 3 秒冷却；About 页检查更新改为解析本仓库 GitHub Releases，弹窗自选夸克/百度网盘，不自动覆盖；旧配置/登录态沿用。定制层 954 + 框架 236 单测通过，未做实机验证 |
-| [v1.9.3](https://github.com/Jn6661314/ok-ww-cloud-custom/releases/tag/v1.9.3) | **深塔执行层垂直切片 + 减特征四层开关搬进 UI + 云游戏设置并入设置菜单并可搜索**：coco 深塔轴离线解包、仅本地 PC 启动、未实机验证；新增「减特征设置」页，四层默认关闭、不承诺防封；设置页新增搜索栏，顺带修框架 GUI 页签残留报错。定制层 901 + 框架 236 单测通过，未做实机验证 |
-| [v1.9.2](https://github.com/Jn6661314/ok-ww-cloud-custom/releases/tag/v1.9.2) | **云游戏兼容模式 + 分辨率可配置、自动打本配队规划第一阶段、coco 工坊 31 队离线种子、引入 MacroKit/AxisWatch**：默认关闭的兼容模式修云端重复 ESC 与识别框偏移；配队页只规划不注册打本任务；工坊轴 21/21 可导入。定制层 861 + 框架 236 单测通过，未做实机验证 |
-| [v1.9.1](https://github.com/Jn6661314/ok-ww-cloud-custom/releases/tag/v1.9.1) | **合入官方 v3.8.22/v3.8.23/v3.8.24（基线 v3.8.24）+ 工坊离线快照扩到 57 队/94 配置**：ok-script 3.0.23、GalGame 离开活动首页确认、副本刷芬莱克跳过首领传送、培养目标跳过已满足材料、YOLO 缺 onnxruntime 回退 OpenVINO；工坊补 12 个配置并统一 raw.githubusercontent.com 白名单 URL、保留最全署名。**手机投屏依旧未完成**，仅单元测试通过（748 + 236），未做实机验证 |
-| [v1.9.0](https://github.com/Jn6661314/ok-ww-cloud-custom/releases/tag/v1.9.0) | **合入官方 v3.8.20/v3.8.21 + 默认关闭的低侵入减特征层**：ok-script 3.0.19、重锁敌等生效再看新帧、CD OCR 跨槽位修复；新增 `stealth_lite`（日志脱敏/关遥测/输入抖动/句柄权限收敛），需 `stealth_lite.json` 显式开启、默认仅本地 PC exe 生效，不承诺防封、不做内存/内核隐藏。**手机投屏依旧未完成**，仅单元测试通过（748 + 236），未做实机验证 |
-| [v1.8.39](https://github.com/Jn6661314/ok-ww-cloud-custom/releases/tag/v1.8.39) | **手机投屏在线刷新修复 + 战斗划屏/无音区点击修正**：旧会话残留的 `preferred=browser` 不再挡住投屏刷新，不用切云网页再切回；战斗禁方向输入、锁敌改 `y`、桌面端跳过中键，避免划屏退出；按钮/摇杆自动定位、远程串流热更新、无音区子分类按模板定位。**手机投屏依旧未完成**，仅单元测试通过（723 + 236），未做实机验证 |
-| [v1.8.38](https://github.com/Jn6661314/ok-ww-cloud-custom/releases/tag/v1.8.38) | **投屏菜单三合一 + 低清战斗识别适配**：三个游戏标签合并为「手机投屏/远程串流」并自动迁移旧配置；编队下拉支持中英文搜索、手动识别后自动写回并弹报告；桌面端开关收敛到远程串流、校准窗口仅在有画面时可打开；协奏环/技能/大招/回路/任务栏等阈值按低清投屏放宽、修高频横跳与两头像补第三位。**手机投屏依旧未完成**，仅单元测试通过（659 + 236），未做实机验证 |
-| 更早版本 | 见 [`CHANGES.md`](CHANGES.md) 或 [Releases](https://github.com/Jn6661314/ok-ww-cloud-custom/releases) |
+| [v1.9.5](https://github.com/Jn6661314/ok-ww-cloud/releases/tag/v1.9.5) | **coco 三大终局玩法执行层全部接入（逆境深塔/终焉矩阵/冥歌海墟）**：继深塔后把矩阵、海墟执行层按同范式融入底座，新增「开始打终焉矩阵」「开始打冥歌海墟」按钮与「只编队不开打」选项；三玩法共用设备守卫，云游戏/投屏下拒绝启动。5 个 coco 文件 AGPL 署名，任务 `visible=False` 不进每日链。定制层 973 + 框架 236 单测通过，未实机验证 |
+| [v1.9.4](https://github.com/Jn6661314/ok-ww-cloud/releases/tag/v1.9.4)(https://github.com/Jn6661314/ok-ww-cloud/releases/tag/v1.9.4) | **合入官方 v3.8.25→v3.8.28（ok-script 3.0.27b1 / CDP 抓帧）+ 兑换码节流修复 + 程序内检查更新改为本仓库 Releases**：三码零间隔只成功第一个改为码间 3 秒冷却；About 页检查更新改为解析本仓库 GitHub Releases，弹窗自选夸克/百度网盘，不自动覆盖；旧配置/登录态沿用。定制层 954 + 框架 236 单测通过，未做实机验证 |
+| [v1.9.3](https://github.com/Jn6661314/ok-ww-cloud/releases/tag/v1.9.3) | **深塔执行层垂直切片 + 减特征四层开关搬进 UI + 云游戏设置并入设置菜单并可搜索**：coco 深塔轴离线解包、仅本地 PC 启动、未实机验证；新增「减特征设置」页，四层默认关闭、不承诺防封；设置页新增搜索栏，顺带修框架 GUI 页签残留报错。定制层 901 + 框架 236 单测通过，未做实机验证 |
+| [v1.9.2](https://github.com/Jn6661314/ok-ww-cloud/releases/tag/v1.9.2) | **云游戏兼容模式 + 分辨率可配置、自动打本配队规划第一阶段、coco 工坊 31 队离线种子、引入 MacroKit/AxisWatch**：默认关闭的兼容模式修云端重复 ESC 与识别框偏移；配队页只规划不注册打本任务；工坊轴 21/21 可导入。定制层 861 + 框架 236 单测通过，未做实机验证 |
+| [v1.9.1](https://github.com/Jn6661314/ok-ww-cloud/releases/tag/v1.9.1) | **合入官方 v3.8.22/v3.8.23/v3.8.24（基线 v3.8.24）+ 工坊离线快照扩到 57 队/94 配置**：ok-script 3.0.23、GalGame 离开活动首页确认、副本刷芬莱克跳过首领传送、培养目标跳过已满足材料、YOLO 缺 onnxruntime 回退 OpenVINO；工坊补 12 个配置并统一 raw.githubusercontent.com 白名单 URL、保留最全署名。**手机投屏依旧未完成**，仅单元测试通过（748 + 236），未做实机验证 |
+| [v1.9.0](https://github.com/Jn6661314/ok-ww-cloud/releases/tag/v1.9.0) | **合入官方 v3.8.20/v3.8.21 + 默认关闭的低侵入减特征层**：ok-script 3.0.19、重锁敌等生效再看新帧、CD OCR 跨槽位修复；新增 `stealth_lite`（日志脱敏/关遥测/输入抖动/句柄权限收敛），需 `stealth_lite.json` 显式开启、默认仅本地 PC exe 生效，不承诺防封、不做内存/内核隐藏。**手机投屏依旧未完成**，仅单元测试通过（748 + 236），未做实机验证 |
+| [v1.8.39](https://github.com/Jn6661314/ok-ww-cloud/releases/tag/v1.8.39) | **手机投屏在线刷新修复 + 战斗划屏/无音区点击修正**：旧会话残留的 `preferred=browser` 不再挡住投屏刷新，不用切云网页再切回；战斗禁方向输入、锁敌改 `y`、桌面端跳过中键，避免划屏退出；按钮/摇杆自动定位、远程串流热更新、无音区子分类按模板定位。**手机投屏依旧未完成**，仅单元测试通过（723 + 236），未做实机验证 |
+| [v1.8.38](https://github.com/Jn6661314/ok-ww-cloud/releases/tag/v1.8.38) | **投屏菜单三合一 + 低清战斗识别适配**：三个游戏标签合并为「手机投屏/远程串流」并自动迁移旧配置；编队下拉支持中英文搜索、手动识别后自动写回并弹报告；桌面端开关收敛到远程串流、校准窗口仅在有画面时可打开；协奏环/技能/大招/回路/任务栏等阈值按低清投屏放宽、修高频横跳与两头像补第三位。**手机投屏依旧未完成**，仅单元测试通过（659 + 236），未做实机验证 |
+| 更早版本 | 见 [`CHANGES.md`](CHANGES.md) 或 [Releases](https://github.com/Jn6661314/ok-ww-cloud/releases) |
 
 # ok-wuthering-waves 云鸣潮定制补丁
 
 > 非官方第三方定制补丁集，仅包含相对于上游项目新增/修改的文件，**不是**完整程序。
 > 使用前请先安装官方原版 ok-wuthering-waves。
 >
-> **不想折腾？** 从 [Releases](https://github.com/Jn6661314/ok-ww-cloud-custom/releases/latest)
+> **不想折腾？** 从 [Releases](https://github.com/Jn6661314/ok-ww-cloud/releases/latest)
 > 或 [夸克网盘「okww定制版」](https://pan.quark.cn/s/af01698e3241)（公开链接、无需提取码，含全部历史版本）
 > 或 [百度网盘「okww定制版」](https://pan.baidu.com/s/1faot6HdV_PhcGAKEdNrohQ?pwd=9r4l)（提取码 `9r4l`，永久有效，含已上传版本）
 > 下载 `ok-ww-custom-vX.Y.Z-full.7z`（绿色包，含 Python 环境与官方当前基线全部文件），

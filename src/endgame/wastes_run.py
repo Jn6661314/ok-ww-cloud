@@ -21,7 +21,7 @@
     次数整个冥歌海墟一期共用(禁忌海域、再生海域里看到的一样)。✦ → 共鸣模态临时切换(页签 队伍一/队伍二)。
     右上 X 回地图(esc 在这页没用)。换队、换信物不清成绩(实机看过)。
 """
-# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud-custom, 2026-12-12
+# 来源: wk321425/coco-ww v2.0.0 (AGPL-3.0); 移植修改: ok-ww-cloud, 2026-12-12
 import datetime
 import json
 import re
