@@ -113,7 +113,7 @@ PLAN = [
 ASSETS = {
     'v1.9.6': [
         ('../_pkg/ok-ww-custom-v1.9.6-full.7z', 'ok-ww-custom-v1.9.6-full.7z'),
-        ('../ok-ww-cloud-custom/dist/update-manifest.json', 'update-manifest.json'),
+        ('dist/update-manifest.json', 'update-manifest.json'),
     ],
     'v1.9.5': [
         ('../_pkg/ok-ww-custom-v1.9.5-full.7z', 'ok-ww-custom-v1.9.5-full.7z'),
