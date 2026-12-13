@@ -9,11 +9,11 @@
 
 ---
 
-## 2026-12-13 战斗收手后脱战保护（未发布，未实机验证）
+## 2026-12-13 v1.9.7（未实机验证）
 
 - 修复工坊持宏轴「明明没敌人了还在攻击」：心锁守_奉眠等脚本自带 `mark_busy()`/`MacroBroken`，读不到怪 5 秒后自己抛 `MacroBroken`，`perform_loop()` 只记 `loop broke ... 收手` 就返回，外层 `while self.in_combat()` 仍被 scene 缓存判成战斗中，下一帧又重新进 loop（日志里 L1~L34 连续空挥）。
 - 修复放在框架层而不是用户数据 zip：`CombatCheck` 把 `_ww_macro_busy` / `_three_fire_macro_busy` 做成属性，拦住宏交回框架的那一刻；两面忙标记全部释放就请求一次真实战斗复检，清掉 scene 战斗缓存与过期的无敌人计时器。宏运行中 `skip_combat_check=True` 的行为完全不变；仍有怪时复检会继续战斗，云游戏血条宽限也不缩短。
-- 新增 `tests/TestMacroCombatRecheck.py` 8 项回归测试：忙标记释放/新宏取消旧请求/旧 latch 不再续命/有目标继续/云宽限不误伤/计时器重置。按约定**只做静态/单元验证，未实机验证**。
+- 新增 `tests/TestMacroCombatRecheck.py` 8 项回归测试：忙标记释放/新宏取消旧请求/旧 latch 不再续命/有目标继续/云宽限不误伤/计时器重置。全量 1016 passed / 1 skipped。按约定**只做静态/单元验证，未实机验证**；详见 [`releases/v1.9.7.md`](releases/v1.9.7.md)。
 
 ---
 

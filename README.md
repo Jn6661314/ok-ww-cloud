@@ -53,6 +53,7 @@ Rust 业务内核 + Qt 界面，基线为 ok-ww-enhanced 与老版 ok-script）�
 
 | 版本 | 摘要 |
 | --- | --- |
+| [v1.9.7](https://github.com/Jn6661314/ok-ww-cloud/releases/tag/v1.9.7) | **修复工坊持宏轴「没敌人还在攻击」**：框架层在宏交回框架那一刻强制战斗复检、清掉 scene 战斗缓存与过期无敌人计时器；宏运行中 `skip_combat_check=True` 行为不变，仍有目标继续战斗、云游戏血条宽限不缩短。新增 8 项回归测试，全量 1016 项通过，未实机验证 |
 | [v1.9.6](https://github.com/Jn6661314/ok-ww-cloud/releases/tag/v1.9.6) | **在线增量更新上线（manifest 清单 + GitHub/国内中转双源）**：仿 Moore-king 机制，About 页发现新版本优先显示「增量更新」——只下变化文件、逐个 SHA256 校验、独立助手进程换文件/失败回滚/自动重启；源顺序 raw → jsDelivr → fastly → gh-proxy → ghproxy.net（后两个免注册免令牌、代理同一 GitHub 仓库），失败源 10 分钟内降权，取不到清单则回退夸克/百度网盘整包。账号/Cookie/配置/缓存/日志永不纳入清单。新增发版工具链与 `docs/incremental-update.md`。全量 1005 项单测通过，未实机验证 |
 | [v1.9.5](https://github.com/Jn6661314/ok-ww-cloud/releases/tag/v1.9.5) | **coco 三大终局玩法执行层全部接入（逆境深塔/终焉矩阵/冥歌海墟）**：继深塔后把矩阵、海墟执行层按同范式融入底座，新增「开始打终焉矩阵」「开始打冥歌海墟」按钮与「只编队不开打」选项；三玩法共用设备守卫，云游戏/投屏下拒绝启动。5 个 coco 文件 AGPL 署名，任务 `visible=False` 不进每日链。定制层 973 + 框架 236 单测通过，未实机验证 |
 | [v1.9.4](https://github.com/Jn6661314/ok-ww-cloud/releases/tag/v1.9.4) | **合入官方 v3.8.25→v3.8.28（ok-script 3.0.27b1 / CDP 抓帧）+ 兑换码节流修复 + 程序内检查更新改为本仓库 Releases**：三码零间隔只成功第一个改为码间 3 秒冷却；About 页检查更新改为解析本仓库 GitHub Releases，弹窗自选夸克/百度网盘，不自动覆盖；旧配置/登录态沿用。定制层 954 + 框架 236 单测通过，未做实机验证 |
