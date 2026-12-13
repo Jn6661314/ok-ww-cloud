@@ -106,6 +106,68 @@ class CombatCheck(BaseWWTask):
         self.target_enemy_retry_timeout = 5
         self.target_lost_give_up = False
         self._target_retried_this_episode = False
+        # 工坊持宏轴（心锁守等）把忙标记直接写到 task 上。它们自己吞掉 MacroBroken，
+        # 只退出当前一圈；外层 while self.in_combat() 还被 scene 缓存判成战斗中，
+        # 下一帧又进 loop —— 表现就是没敌人还在空挥。忙标记全部释放时请求一次真复检。
+        self.__dict__.setdefault('_ww_macro_busy_flag', False)
+        self.__dict__.setdefault('_three_fire_macro_busy_flag', False)
+        self._combat_recheck_pending = False
+        self._combat_recheck_reason = ''
+
+    # ---- 宏交回框架后的战斗复检 ----
+    # 这两个属性是 deliberately 的属性而不是普通字段：工坊脚本自带的 mark_busy()
+    # 会绕开 MacroKit，直接写 task._ww_macro_busy / task._three_fire_macro_busy。
+    # 用属性拦住 False 的那一刻，框架才能在下一帧强制重新判战斗。
+    @property
+    def _ww_macro_busy(self):
+        return bool(self.__dict__.get('_ww_macro_busy_flag', False))
+
+    @_ww_macro_busy.setter
+    def _ww_macro_busy(self, value):
+        self._set_macro_busy_flag('_ww_macro_busy_flag', value)
+
+    @property
+    def _three_fire_macro_busy(self):
+        return bool(self.__dict__.get('_three_fire_macro_busy_flag', False))
+
+    @_three_fire_macro_busy.setter
+    def _three_fire_macro_busy(self, value):
+        self._set_macro_busy_flag('_three_fire_macro_busy_flag', value)
+
+    def _set_macro_busy_flag(self, key, value):
+        old = bool(self.__dict__.get(key, False))
+        new = bool(value)
+        if old == new:
+            return
+        self.__dict__[key] = new
+        other = ('_three_fire_macro_busy_flag' if key == '_ww_macro_busy_flag'
+                 else '_ww_macro_busy_flag')
+        if new:
+            # 新一轮宏开始：上一轮遗留的复检请求作废。
+            self._combat_recheck_pending = False
+            self._combat_recheck_reason = ''
+            return
+        if bool(self.__dict__.get(other, False)):
+            # 还有一面忙标记没释放（Hsin 先清 _ww 再清 _three_fire）。
+            return
+        self.request_combat_recheck('macro released')
+
+    def clear_scene_combat_cache(self):
+        """清掉 scene 层的战斗中缓存，让下一次 in_combat() 真的判一次。"""
+        scene = getattr(self, 'scene', None)
+        if scene is None:
+            return
+        clearer = getattr(scene, 'clear_in_combat', None)
+        if callable(clearer):
+            clearer()
+        elif hasattr(scene, '_in_combat'):
+            scene._in_combat = None
+
+    def request_combat_recheck(self, reason='combat recheck'):
+        """宏收手后标记需要复检；实际判定在 do_check_in_combat() 里消费。"""
+        self._combat_recheck_pending = True
+        self._combat_recheck_reason = reason
+        self.clear_scene_combat_cache()
 
     def tap_target(self, **kwargs):
         """锁敌: PC/云游戏用鼠标中键; 安卓端(MuMu/手机投屏)用 Y 键。
@@ -384,6 +446,15 @@ class CombatCheck(BaseWWTask):
             return self.reset_to_false(reason='android disconnected')
         if self.is_adb() and self._android_frame_is_dead():
             return self.scene.set_in_combat()
+        if getattr(self, '_combat_recheck_pending', False):
+            reason = self._combat_recheck_reason
+            self._combat_recheck_pending = False
+            self._combat_recheck_reason = ''
+            # 宏里 skip_combat_check=True 时框架判据整圈关着；交回框架后必须把
+            # scene 缓存和无敌人计时器一起重置，否则会带着旧状态直接续命。
+            self.clear_scene_combat_cache()
+            self.reset_no_enemy_timers()
+            logger.info(f'macro released, recheck combat ({reason})')
         if self.in_liberation:
             return True
         if self._in_combat:
