@@ -13,7 +13,7 @@
 
 **在线增量更新（manifest + 多源）**：参照 Moore-king 的 OKWW-GB / coco-ww-GB / WuWa-Auto-Redeem 更新机制。
 为版本源码树生成逐文件 SHA256+大小清单，客户端只下变化文件、逐个校验，独立助手进程在主程序退出后换文件、失败回滚、按原命令重启；
-GitHub（raw）连不上自动回退 jsDelivr / fastly / CNB 国内源，失败源 10 分钟内降权。About 页发现新版本时优先显示「增量更新」，
+GitHub（raw）连不上自动回退 jsDelivr / gh-proxy / ghproxy.net 国内中转镜像（免注册免令牌、代理同一仓库，维护者只需推 GitHub），失败源 10 分钟内降权。About 页发现新版本时优先显示「增量更新」，
 取不到清单或下载失败回退原有夸克/百度网盘二选一。落点是 `working/`，**账号/Cookie/配置/缓存/日志等用户数据永不纳入清单、永不覆盖或删除**；
 运行环境文件（requirements.txt）变化时提示下载整包。新增 `src/incremental_update.py`、`src/update_sources.py`、
 `src/apply_update_helper.py`，发版工具 `tools/release_manifest.py`、`tools/sync_update_index.py`，

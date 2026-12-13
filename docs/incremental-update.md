@@ -19,7 +19,7 @@
 | 文件 | 职责 |
 | --- | --- |
 | `src/incremental_update.py` | 生成/校验清单、比对本地文件得出下载/删除计划、路径安全、用户数据保护 |
-| `src/update_sources.py` | 多源下载（raw → jsDelivr → fastly → CNB）、失败源降权、SHA256 校验、写 plan.json、启动助手 |
+| `src/update_sources.py` | 多源下载（raw → jsDelivr → fastly → gh-proxy → ghproxy.net）、失败源降权、SHA256 校验、写 plan.json、启动助手 |
 | `src/apply_update_helper.py` | 独立进程：等主程序退出 → 换文件 → 失败回滚 → 按原命令重启 |
 | `src/gui/CustomUpdateCard.py` | UI：探测增量可用性、下载、提示重启、失败回退网盘 |
 | `tools/release_manifest.py` | 发版时对一个 commit 生成 update-manifest.json |
@@ -68,17 +68,21 @@
 
 ## 多源与国内镜像
 
+全部指向**同一个 GitHub 仓库** `Jn6661314/ok-ww-cloud`，只是入口不同。
 按顺序试，逐文件按 SHA256 校验，内容不对就换下一个源：
 
 ```
-https://raw.githubusercontent.com/Jn6661314/ok-ww-cloud/<commit>/<path>
-https://cdn.jsdelivr.net/gh/Jn6661314/ok-ww-cloud@<commit>/<path>
-https://fastly.jsdelivr.net/gh/Jn6661314/ok-ww-cloud@<commit>/<path>
-https://cnb.cool/Jn6661314/ok-ww-cloud/-/git/raw/<commit>/<path>
+https://raw.githubusercontent.com/Jn6661314/ok-ww-cloud/<commit>/<path>          # 官方源
+https://cdn.jsdelivr.net/gh/Jn6661314/ok-ww-cloud@<commit>/<path>               # jsDelivr CDN
+https://fastly.jsdelivr.net/gh/Jn6661314/ok-ww-cloud@<commit>/<path>            # jsDelivr 备用节点
+https://gh-proxy.com/https://raw.githubusercontent.com/Jn6661314/ok-ww-cloud/<commit>/<path>    # 国内中转
+https://ghproxy.net/https://raw.githubusercontent.com/Jn6661314/ok-ww-cloud/<commit>/<path>     # 国内中转备用
 ```
 
+前两个是官方源 / 正规 CDN；后两个是国内 GitHub 中转镜像，**免登录、免令牌**，
+代理的就是上面这个仓库。因此维护者只需推 GitHub，镜像会自动同步。
 连不上的域名 10 分钟内排到最后（`SOURCE_PENALTY`），避免每个文件都先等它超时。
-AtomGit 作为可选源，配置了令牌后由 `sync_update_index.py` 推送。
+中转镜像只影响下载速度与可用性，内容一律按 manifest 的 SHA256 校验，返回错误内容会被丢弃。
 
 ## 发版流程（维护者）
 
@@ -89,7 +93,7 @@ python tools/release_manifest.py dist --commit HEAD --version v1.9.6
 # 2) 构建 update-index（先本地看，确认版本列表和 manifest_ref）
 python tools/sync_update_index.py --build-only --manifest dist/update-manifest.json
 
-# 3) 推送到 GitHub / CNB / AtomGit（凭据见下）
+# 3) 推送 update-index 到 GitHub（凭据见下；国内中转镜像无需推送）
 python tools/sync_update_index.py --manifest dist/update-manifest.json
 
 # 4) 照常打包整包、发 GitHub Release（把 update-manifest.json 作为附件）
@@ -98,11 +102,11 @@ python tools/sync_update_index.py --manifest dist/update-manifest.json
 凭据：
 
 - GitHub：`GITHUB_TOKEN` / `GH_TOKEN` 环境变量，或本机 `git credential manager`（push 过一次即有）。
-- CNB / AtomGit：工作区根目录 `.tokens/令牌填这里.txt`，每行 `KEY=VALUE`：
-  `CNB_TOKEN`、`CNB_USER`（CNB）；`ATOMGIT_TOKEN`、`ATOMGIT_USER`、`ATOMGIT_NS`（AtomGit）。
-  没配的源自动跳过，不影响其它源。令牌文件不入库、脚本不打印令牌。
+  脚本不打印令牌。
+- 国内中转（gh-proxy / ghproxy.net）：无需注册、无需令牌、无需单独推送——它们代理的
+  就是上面的 GitHub 仓库，推完 GitHub 即可从这些入口拉到同一份内容。
 
-`sync_update_index.py` 只推 `update-index` 分支，不动源码主分支；主分支照常用 `git push`。
+`sync_update_index.py` 只推 GitHub 的 `update-index` 分支，不动源码主分支；主分支照常用 `git push`。
 
 ## 安全边界
 

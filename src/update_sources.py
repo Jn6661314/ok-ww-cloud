@@ -1,4 +1,4 @@
-"""增量更新的多源下载：从 GitHub / jsDelivr / CNB 取版本清单与文件。
+"""增量更新的多源下载：从 GitHub 官方 / CDN / 国内中转镜像取清单与文件。
 
 纯标准库。职责边界：
 
@@ -6,9 +6,11 @@
 * 本模块 —— 联网取 releases 索引 / manifest / 文件，逐文件 SHA256 校验，写 plan.json；
 * apply_update_helper.py —— 独立进程，等主程序退出后换文件、失败回滚、重启。
 
-多源顺序（国内可用性从低到高，按顺序试、失败源降权）：
-  raw.githubusercontent → cdn.jsdelivr → fastly.jsdelivr → cnb.cool
-每个文件都按 manifest 里的 SHA256 校验，备用源只管能不能下到正确内容。
+多源顺序（都是同一个 GitHub 仓库的不同入口，按顺序试、失败源降权）：
+  raw.githubusercontent → cdn.jsdelivr → fastly.jsdelivr → gh-proxy → ghproxy.net
+前两个是官方源 / 正规 CDN；后两个是国内 GitHub 中转镜像（免登录、免令牌，
+代理的是同一个 GitHub 仓库，所以维护者只需推 GitHub，镜像自动同步）。
+每个文件都按 manifest 里的 SHA256 校验，中转镜像只管能不能下到正确内容。
 """
 
 import hashlib
@@ -34,17 +36,20 @@ MANIFEST_FORMAT = 1
 INDEX_FORMAT = 1
 
 # 按 commit 取文件；同一份内容多个入口，按顺序试。
+# 全部指向同一个 GitHub 仓库：官方 raw → 两个 jsDelivr CDN → 两个国内中转镜像。
 FILE_SOURCES = (
     'https://raw.githubusercontent.com/{repo}/{commit}/{path}',
     'https://cdn.jsdelivr.net/gh/{repo}@{commit}/{path}',
     'https://fastly.jsdelivr.net/gh/{repo}@{commit}/{path}',
-    'https://cnb.cool/{repo}/-/git/raw/{commit}/{path}',
+    'https://gh-proxy.com/https://raw.githubusercontent.com/{repo}/{commit}/{path}',
+    'https://ghproxy.net/https://raw.githubusercontent.com/{repo}/{commit}/{path}',
 )
 INDEX_SOURCES = (
     'https://raw.githubusercontent.com/{repo}/{ref}/{path}',
     'https://cdn.jsdelivr.net/gh/{repo}@{ref}/{path}',
     'https://fastly.jsdelivr.net/gh/{repo}@{ref}/{path}',
-    'https://cnb.cool/{repo}/-/git/raw/{ref}/{path}',
+    'https://gh-proxy.com/https://raw.githubusercontent.com/{repo}/{ref}/{path}',
+    'https://ghproxy.net/https://raw.githubusercontent.com/{repo}/{ref}/{path}',
 )
 USER_AGENT = 'ok-ww-cloud-incremental-updater'
 TIMEOUT = 20

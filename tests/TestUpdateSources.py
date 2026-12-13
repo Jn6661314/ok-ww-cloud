@@ -54,6 +54,31 @@ def index_json():
     }).encode('utf-8')
 
 
+class SourceTemplatesTest(unittest.TestCase):
+    """所有下载源都指向同一个 GitHub 仓库；国内中转只是拉取侧代理。"""
+
+    def test_all_sources_point_to_same_repo(self):
+        for templates in (us.FILE_SOURCES, us.INDEX_SOURCES):
+            self.assertGreaterEqual(len(templates), 4)
+            for tpl in templates:
+                url = tpl.format(repo=us.REPO, commit='a' * 40, ref='main', path='config.py')
+                self.assertIn('ok-ww-cloud', url)
+                self.assertTrue(url.startswith('https://'))
+
+    def test_cn_mirrors_proxy_same_raw_repo(self):
+        # 两个国内中转都代理 raw.githubusercontent.com 的同一仓库，不是独立源。
+        cn = [t for t in us.FILE_SOURCES if 'gh-proxy.com' in t or 'ghproxy.net' in t]
+        self.assertEqual(len(cn), 2)
+        for tpl in cn:
+            self.assertIn('raw.githubusercontent.com/{repo}', tpl)
+
+    def test_no_legacy_cnb_or_atomgit(self):
+        for templates in (us.FILE_SOURCES, us.INDEX_SOURCES):
+            for tpl in templates:
+                self.assertNotIn('cnb.cool', tpl)
+                self.assertNotIn('atomgit', tpl)
+
+
 class FetchIndexTest(unittest.TestCase):
     def setUp(self):
         us._failed_hosts.clear()

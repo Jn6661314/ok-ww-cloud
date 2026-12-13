@@ -6,18 +6,20 @@ update-index 分支内容：
   releases.json              —— 版本列表 + 每个版本的 manifest 引用
   manifests/<版本>.json      —— 每个版本的 update-manifest.json
 
-客户端按 raw → jsDelivr → fastly → CNB → AtomGit 顺序读这些文件；清单按提交号
-引用，绕开 jsDelivr 对分支内容的 12 小时缓存。
+客户端按 raw → jsDelivr → fastly → gh-proxy → ghproxy.net 顺序读这些文件；
+其中 gh-proxy / ghproxy.net 是国内中转镜像，代理的都是本 GitHub 仓库，
+所以维护者只需推 GitHub，镜像自动同步、不需要任何令牌。清单按提交号引用，
+绕开 jsDelivr 对分支内容的 12 小时缓存。
 
 用法:
   python tools/sync_update_index.py --build-only --manifest dist/update-manifest.json
   python tools/sync_update_index.py --dry-run --manifest dist/update-manifest.json
   python tools/sync_update_index.py --manifest dist/update-manifest.json   # 构建并推送
 
-凭据：GitHub 用 git credential manager 或 GITHUB_TOKEN；CNB/AtomGit 从
-``.tokens/令牌填这里.txt`` 读取（不入库、不打印）。没配的源跳过，不影响其它源。
+凭据：GitHub 用 git credential manager 或 GITHUB_TOKEN / GH_TOKEN 环境变量，
+脚本不打印令牌。
 
-本脚本只推 update-index 分支，不动源码主分支（主分支照常用 git push）。
+本脚本只推 GitHub 的 update-index 分支，不动源码主分支（主分支照常用 git push）。
 """
 import argparse
 import json
@@ -35,7 +37,6 @@ sys.path.insert(0, str(ROOT))
 from src import incremental_update as iu  # noqa: E402
 
 REPO = 'Jn6661314/ok-ww-cloud'
-REPO_NAME = 'ok-ww-cloud'
 INDEX_BRANCH = 'update-index'
 INDEX_FILE = 'releases.json'
 MANIFEST_ASSET = 'update-manifest.json'
@@ -43,7 +44,6 @@ INDEX_FORMAT = 1
 COMMIT_RE = re.compile(r'^[0-9a-f]{40}$')
 SAFE_TAG_RE = iu._SAFE_TAG_RE
 
-TOKEN_FILE = ROOT.parent / '.tokens' / '令牌填这里.txt'
 CTX = ssl._create_unverified_context()
 
 
@@ -64,17 +64,6 @@ def github_token():
         if line.startswith('password='):
             return line.split('=', 1)[1].strip()
     return ''  # 没有 token 时仍可用普通 git push（凭据管理器）
-
-
-def read_tokens():
-    tokens = {}
-    if TOKEN_FILE.is_file():
-        for line in TOKEN_FILE.read_text(encoding='utf-8').splitlines():
-            m = re.match(r'^(CNB_TOKEN|CNB_USER|ATOMGIT_TOKEN|ATOMGIT_USER|ATOMGIT_NS)=(\S+)',
-                         line.strip())
-            if m:
-                tokens[m.group(1)] = m.group(2)
-    return tokens
 
 
 def api_json(url, token=''):
@@ -166,24 +155,17 @@ def commit_all(git_dir, message):
     return True
 
 
-def push_targets(git_dir, token, tokens):
-    """推 update-index 到各源；返回 {源: 是否成功}。没配的源跳过。"""
-    results = {}
-    # GitHub：用带 token 的 URL（有则快），否则用已配置的 origin
+def push_targets(git_dir, token):
+    """推 update-index 到 GitHub；国内中转镜像代理同一仓库，无需单独推送。
+
+    返回 {源: 是否成功}。
+    """
+    # 用带 token 的 URL（有则快），否则用已配置的 origin / 凭据管理器
     gh_url = f'https://{token}@github.com/{REPO}.git' if token else \
         f'https://github.com/{REPO}.git'
-    results['GitHub'] = git('push', gh_url, f'+HEAD:refs/heads/{INDEX_BRANCH}',
-                            cwd=git_dir, check=False).returncode == 0
-    if tokens.get('CNB_TOKEN'):
-        url = f"https://cnb:{tokens['CNB_TOKEN']}@cnb.cool/{REPO}.git"
-        results['CNB'] = git('push', url, f'+HEAD:refs/heads/{INDEX_BRANCH}',
-                             cwd=git_dir, check=False).returncode == 0
-    if tokens.get('ATOMGIT_TOKEN') and tokens.get('ATOMGIT_USER') and tokens.get('ATOMGIT_NS'):
-        url = (f"https://{tokens['ATOMGIT_USER']}:{tokens['ATOMGIT_TOKEN']}"
-               f"@atomgit.com/{tokens['ATOMGIT_NS']}/{REPO_NAME}.git")
-        results['AtomGit'] = git('push', url, f'+HEAD:refs/heads/{INDEX_BRANCH}',
-                                 cwd=git_dir, check=False).returncode == 0
-    return results
+    ok = git('push', gh_url, f'+HEAD:refs/heads/{INDEX_BRANCH}',
+             cwd=git_dir, check=False).returncode == 0
+    return {'GitHub': ok}
 
 
 def main():
@@ -196,7 +178,6 @@ def main():
     args = parser.parse_args()
 
     token = github_token()
-    tokens = read_tokens()
 
     # 当版清单
     local = load_local_manifest(args.manifest) if args.manifest else None
@@ -260,7 +241,7 @@ def main():
     if args.dry_run or args.build_only:
         print('--dry-run/--build-only：未推送')
         return
-    results = push_targets(git_dir, token, tokens)
+    results = push_targets(git_dir, token)
     for source, ok in results.items():
         print(f"  [{'OK' if ok else 'FAIL'}] push {source} {INDEX_BRANCH}")
     if not all(results.values()):
