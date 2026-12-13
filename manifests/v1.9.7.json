@@ -1,0 +1,743 @@
+{
+"commit": "12f2722e237f2e01d82b8d054b2be008bf47e836",
+"files": {
+"bin/nectarlink-sidecar.exe": {
+"sha256": "50264dee32a59552d8f8e5d56888f26b20f82660447f25e0e8cc9e6ee277f390",
+"size": 26898432
+},
+"config.py": {
+"sha256": "60d6946e31f6ced75f1f9e26526283f7dc422d9c5887f3d41ebb6748f4f5522e",
+"size": 36102
+},
+"ok/core/screenshot.py": {
+"sha256": "d2cfc7137d99f4c9fdb9ff7abb60c475b5e8ffd5369e4f4a71fb467f4b6c0ab1",
+"size": 11842
+},
+"ok/device/DeviceManager.py": {
+"sha256": "9f6d3a90fddb4b8bfe40af80a95ea39ea3e4e1f0cc80fd2e09d86e73a3388022",
+"size": 106144
+},
+"ok/device/capture_methods/browser.py": {
+"sha256": "54ba37f253d4a1c0c05df7c9b3a12b5dbaca0a2887762f63f6f75fa269fc896a",
+"size": 25612
+},
+"ok/device/capture_methods/nemu_ipc.py": {
+"sha256": "cf0798cf50eae2e24ccd1f57585c2d689a25722a4eb931a18841e8a854416141",
+"size": 6507
+},
+"ok/device/capture_methods/phone_mirror.py": {
+"sha256": "dc0f54958e9eb62543d28e174824700737116cbaf56ee4c20fe15347372f77d0",
+"size": 6638
+},
+"ok/device/capture_methods/phone_mirror_socket.py": {
+"sha256": "5214140d88b72f7d8293ec65ff07b50ec32cea28613581e4685cf23d8a989cf1",
+"size": 21911
+},
+"ok/device/capture_methods/windows_graphics.py": {
+"sha256": "d5a10d65981d63a375f34a5e81a52222d84527afe86757c90a44bc500e8c6e4e",
+"size": 20594
+},
+"ok/device/interaction_methods/keys.py": {
+"sha256": "71e958781b289ba191f6a30567dbc99458cf825eeeb093890f41145da1add946",
+"size": 6300
+},
+"ok/device/interaction_methods/phone_mirror.py": {
+"sha256": "839ce4b0e17f976617a4220faff1745a792837c79e2165dd9e92a840112d9c1c",
+"size": 11383
+},
+"ok/device/interaction_methods/phone_mirror_desktop.py": {
+"sha256": "fbaafe7b2a00febafcf4a96b6e5a1aa24f81302d880c895aac32801332956135",
+"size": 15300
+},
+"ok/ui/qt/MainWindow.py": {
+"sha256": "f77ea44c14b8d782766812741f26725bb2aadef285700c1159b4331c29e3691b",
+"size": 39758
+},
+"ok/ui/qt/about/AboutTab.py": {
+"sha256": "5abfadfdecd8431dbe7e71abb78600012eba2b488eee8857d7373c5ef61c6d57",
+"size": 13244
+},
+"ok/ui/qt/settings/config_section.py": {
+"sha256": "74a769f1ca6517888aaa3d48527772e1077583c1bd10072a9a54f2d295b33d61",
+"size": 7236
+},
+"ok/ui/qt/settings/settings_page.py": {
+"sha256": "d9869fca89bce9e688d19eea0a3ffe77102b878164880023068e59cd86ed33ef",
+"size": 11517
+},
+"ok/ui/qt/shell/connection.py": {
+"sha256": "9ac8b14fdeb95d412466910cad11bb029d1bedb62bccbf30b1f04163cf2d80d3",
+"size": 14459
+},
+"ok/ui/qt/tasks/config_editors.py": {
+"sha256": "3f7188a588b0a560a428d760dc961dece71938484ace6c6ed733a05b283867a2",
+"size": 23835
+},
+"ok/ui/qt/util/touch_scroll.py": {
+"sha256": "7e7af2ddf634c8fdb1e8f79168befefbf7fae39fe6c95e5d3935870f7ec3b023",
+"size": 4412
+},
+"ok/util/config.py": {
+"sha256": "9bfc3f937acbe593e53640f9e27650d67652c4e180a95fbe9655a356cb5170e4",
+"size": 5711
+},
+"ok/util/window.py": {
+"sha256": "8fce39d43aaf9626137ec4f43c1d2a0787e04a44ca615a8c021db9f8a8d2dc4f",
+"size": 18690
+},
+"src/android_team_detect.py": {
+"sha256": "30bfb1335cf3d758d11f54c7504c35f1be0a823518a9a9b5c7c53dcaab76fb91",
+"size": 7357
+},
+"src/apply_update_helper.py": {
+"sha256": "a9fa935d6674a5b5d66675b4c9effbc8c2374d636140135ab775d1361939e248",
+"size": 6130
+},
+"src/char/Aemeath.py": {
+"sha256": "10b6addd3cb660a9b50ce53c69acb4647583f340f6e517c3dd38fb268360a47d",
+"size": 5041
+},
+"src/char/BaseChar.py": {
+"sha256": "cb8b37a5ddea14c762b75692efff6549fa87910d89662328cf35d18c63b1a303",
+"size": 47018
+},
+"src/char/CharFactory.py": {
+"sha256": "14d607c3387042a0b2614b3070cf0004422406cebc415f60411d218acaec7fe7",
+"size": 21100
+},
+"src/char/CustomCharLoader.py": {
+"sha256": "276a3a10d104c6bcbb253ab8f674ccf78d3bdcc6e58e5c17fe6ed0da57b8453b",
+"size": 32133
+},
+"src/char/base_char_color_helper.py": {
+"sha256": "e30b195982f392dc7ce080d87a7da876c2c071af857a2bbdcfe2732173211937",
+"size": 1069
+},
+"src/cloud_browser.py": {
+"sha256": "0dcc9a7c2187cceb1e8bd215582bb24d5d058e2cad19dc28cbe2758ac327025f",
+"size": 21235
+},
+"src/cloud_compat.py": {
+"sha256": "39a0de4c1dbd37800c517552432f4cfb50b097bfd50b7bda499718156515fc66",
+"size": 6123
+},
+"src/cloud_recovery.py": {
+"sha256": "9b5ab9b86e3e081d5254ac585270b1d6f05af27d9cf44cb28b40d9b9462c79a6",
+"size": 14058
+},
+"src/combat/AxisWatch.py": {
+"sha256": "e17b7bc995a7bc317058b7bcf275cf640318873a860404c5927705df2e6ca4da",
+"size": 5621
+},
+"src/combat/CombatCheck.py": {
+"sha256": "40b97695c9186e0e54f0b3a2ed7ab1b528326b46f99ffe1987ff84017e14340b",
+"size": 44134
+},
+"src/combat/MacroKit.py": {
+"sha256": "bcb1313135a9a58d468cb0e8b141ff54c07aaafc08ab8b05b301ace0f6744ccb",
+"size": 78610
+},
+"src/endgame/__init__.py": {
+"sha256": "b46f0ccf0561bd30a7a68cda6c96641dea3055c8466ab2f310f23b76f21bc523",
+"size": 306
+},
+"src/endgame/axis_catalog.py": {
+"sha256": "adea999e0c41a0cf7e427288f16fa0c5d06efc97f7c6067ca539d412310e35c3",
+"size": 31759
+},
+"src/endgame/axis_overrides.json": {
+"sha256": "9faad6e5750e05569b047a6f0ed071f2b51209e4f7c1d194aed407b2fda56c54",
+"size": 1295
+},
+"src/endgame/characters.py": {
+"sha256": "884ea56a9b45c5b9bfaebb99704b80171037f0cd1e67e15fccb35d2481d4a376",
+"size": 9771
+},
+"src/endgame/formation.py": {
+"sha256": "b42628ab756e378e2faf8434a4f86b160a7f38c469c39a26e262a643470a2ff1",
+"size": 59461
+},
+"src/endgame/last_runs.py": {
+"sha256": "1ecb175d3bf51623aa553b1a6aab951fb5c181c45170f230c5eca5615d7ac2aa",
+"size": 2660
+},
+"src/endgame/matrix_buffs.py": {
+"sha256": "baa4470da5402505639e4852abeb51fba6aa7039d607167a269d601d687107ef",
+"size": 7874
+},
+"src/endgame/matrix_run.py": {
+"sha256": "262e4c0f49e1c3c666a8a2f6a1cbd36b758c07a4b88a635c3bd878211ccb539b",
+"size": 18595
+},
+"src/endgame/planner.py": {
+"sha256": "ea3dce94262400e7da5de60a9574af1f93580b99c6c483dd81fee30bb5e77f7e",
+"size": 68334
+},
+"src/endgame/roster.py": {
+"sha256": "fd2b0112195c432a15530a7bf71f228a74c089be666f89f2ad48a03127c3d32d",
+"size": 12260
+},
+"src/endgame/settings.py": {
+"sha256": "75de47c96543445166f74e3442aa449d59886be181f81a86743e4abebba6fa5d",
+"size": 9194
+},
+"src/endgame/team_code.py": {
+"sha256": "f07a02bb68b36e200dde13a09dd924cb8e646df04eb3ae3e0531c44776949f0f",
+"size": 6623
+},
+"src/endgame/tower_run.py": {
+"sha256": "19323994e89a5aff313e85b6d6d377d86f0cb38bd1f96bf958f071b602f8f7cb",
+"size": 5018
+},
+"src/endgame/wastes_run.py": {
+"sha256": "dc2d5383ede3afc821395e6428782ab2dd7eb772813d554e9047ef4deea15ec7",
+"size": 36628
+},
+"src/endgame/wastes_tokens.py": {
+"sha256": "82852c6becc079b719414bad9bad69c997083596cac9991678370907a6b1add8",
+"size": 11278
+},
+"src/globals.py": {
+"sha256": "9118dc622bb48643b9d9db78b2099772cdd39d0958a31050b78f2351215bb3db",
+"size": 12900
+},
+"src/gui/CharacterCodeTab.py": {
+"sha256": "30e916a9a061db64abf57fc0577b396455dc7752021f35427871a7bb1bb2e495",
+"size": 99566
+},
+"src/gui/CustomUpdateCard.py": {
+"sha256": "37be9275be529c2504dfad77e56551e0ab69975a6b2f8c575ebc1a92b3bcedb3",
+"size": 15921
+},
+"src/gui/EndgamePlanTab.py": {
+"sha256": "61103c405885f64d62575ffbb52a80c3dc447e41989c420c20d9c941178228f0",
+"size": 18318
+},
+"src/gui/MultiAccountConfigDialog.py": {
+"sha256": "454cceed389566b66db0e016e42cff1ad78e3fa283a147f856c1ede0d5dfb417",
+"size": 1572
+},
+"src/gui/MultiAccountConfigTab.py": {
+"sha256": "9950d9c8cc548d34994ebc9a6dc37a32735f28cf0f8876576b189e1df0b342f2",
+"size": 20714
+},
+"src/gui/StealthLiteTab.py": {
+"sha256": "f52a0e83d159fee725949ef44a002c5bee219402da05e5b94b7f97c2a8d6d086",
+"size": 4794
+},
+"src/incremental_update.py": {
+"sha256": "106977c84a1edb35601de717b0452e7f1e3f8a68574e75a5e66234d03c8d9437",
+"size": 10686
+},
+"src/mirror_stream_config.py": {
+"sha256": "7ed347998ad05da0e8db594b66738a66489b650d11aceaa50c8a164b0ac3b7b9",
+"size": 5276
+},
+"src/phone_mirror.py": {
+"sha256": "d69ec80d913c512a24301d9bb59dee49b1533e6fcb12139d2832f5b81e04c06e",
+"size": 10905
+},
+"src/phone_mirror_button_detect.py": {
+"sha256": "09d918fc6dcc912e6a6c7e9d8c79ff1128a5977977ddbc61027a82ceead0f0f8",
+"size": 15393
+},
+"src/phone_mirror_config.py": {
+"sha256": "00ae0f3712fc2220459d197d1c04da44e42ddfa0b662cb5f8ad411ad69168e5f",
+"size": 6771
+},
+"src/phone_mirror_engine.py": {
+"sha256": "48572208abb209c67b1b83966e0428a89fed13c01e48d33de7eed1dff372939f",
+"size": 34226
+},
+"src/phone_mirror_frames.py": {
+"sha256": "135ad8d5a6100e5f0fbf42dc8635b5f382ab398c80f1bdf75fc6d135c87b923a",
+"size": 8811
+},
+"src/phone_mirror_keymap.py": {
+"sha256": "38f095810a76826feb2407ba95cc91e6c0b4db17b2cab3a75999609ba6da2fb9",
+"size": 15387
+},
+"src/phone_mirror_keymap_ui.py": {
+"sha256": "a5189dc78341ae9099a80cb448866636dfedaa1749da8dcae11b4a0f56397b81",
+"size": 17508
+},
+"src/phone_mirror_pairing.py": {
+"sha256": "53982b307f33c2395e0575e8e9fa043df83777e64b6302e1fa05ffc17a25a886",
+"size": 8036
+},
+"src/phone_mirror_preview.py": {
+"sha256": "56ea339977ffe3afb1e5c1cb4795ec9edd6396a235fc0b59d846383d889bebb1",
+"size": 7123
+},
+"src/reward_dungeon_recovery.py": {
+"sha256": "a17e809b175147cadea12604cdf533c134973306cb9833c3ea2666855e1b36a6",
+"size": 7732
+},
+"src/stealth_lite.py": {
+"sha256": "48862d8da579deb5a2fe2c0abc54ca13fa08ecb4d57cc34f01b5b8de37011b12",
+"size": 29907
+},
+"src/stealth_lite_native.py": {
+"sha256": "81085b1439849f5ab0767965e18245bf4b254544eb6f8fcbc9199af71cf49bf8",
+"size": 22480
+},
+"src/stream_window.py": {
+"sha256": "a7e49c17912e544c2d48a7a84b2154f5713ce1510049253e272ac7f852075c1d",
+"size": 9124
+},
+"src/task/AndroidDailyTask.py": {
+"sha256": "b01a347caa3909306678fb9ad51e161418752fb5be3802e446bbccb68ff56169",
+"size": 1862
+},
+"src/task/AutoCombatTask.py": {
+"sha256": "c13c198879404b883c39e2dc3ef8b69287b7704ba1470297c25ed34b1c63b8b1",
+"size": 6951
+},
+"src/task/BaseCombatTask.py": {
+"sha256": "76f7a9f22f9e646f560b2200872e194f330da78973dbe31dcf80b6daf1ed4114",
+"size": 85205
+},
+"src/task/BaseWWTask.py": {
+"sha256": "174c976d7397f19e303fc8bc3444bfaa5192d7329afad5b594375b9f790ed262",
+"size": 152951
+},
+"src/task/DailyTask.py": {
+"sha256": "e51bb2ac870cc9578a3e2dd8430be7feff9a97a6ea7c98987dd7668f59bea00c",
+"size": 29371
+},
+"src/task/MatrixTask.py": {
+"sha256": "6a09afdbd753e7b29a5bdde650991576f91e205b86822a81117791285e4cf607",
+"size": 59338
+},
+"src/task/MouseResetTask.py": {
+"sha256": "f21bc08074c9d310707f6a3ebef1b15faf1276b14709f372c7164cb63c25a977",
+"size": 2499
+},
+"src/task/MultiAccountDailyTask.py": {
+"sha256": "8d9676ec4049b6828445e1931f52dbc4809479302e48a4f2728e619cbb9091da",
+"size": 27765
+},
+"src/task/NightmareNestTask.py": {
+"sha256": "308038c00817ff6fbb4a4bf04a2662f36df6787dd9f20e515389af70b27dcf8a",
+"size": 15284
+},
+"src/task/RahaiBlocksTask.py": {
+"sha256": "67daa7e3bb7c9a617ce1880b021613a22334d79fc442ad9263579a3a162863f3",
+"size": 39091
+},
+"src/task/RedeemCodeTask.py": {
+"sha256": "a8b323d0f328debcfbadb3dfd1072a66a8647fe646e2c2bca3dc0c748f79a9f8",
+"size": 6869
+},
+"src/task/TowerTask.py": {
+"sha256": "7f2f8a3e01fb9055a52f8108dd3c1795d94b5cb017ec54bb6ce8ec11f5460bbd",
+"size": 53467
+},
+"src/task/WastesTask.py": {
+"sha256": "e0714eade2f429c2fd54cff1ae757d78217453139e48d3e5c2b9e4cae5da5c4a",
+"size": 42320
+},
+"src/task/account/MultiAccountConfigStore.py": {
+"sha256": "7df85b6a517a64556b34997863a97087723b8fa551a8f6ba27272d85c7e956ab",
+"size": 8381
+},
+"src/task/android_book.py": {
+"sha256": "9a15d99fab392f088b4b93a0097d7efacf1fcd35acefaeb1015a972a24847aab",
+"size": 12408
+},
+"src/task/android_world.py": {
+"sha256": "8ac255348f42395a82f3e906dd471287778a9e1089e684aa6af4eefa0c363d20",
+"size": 11844
+},
+"src/task/multi_touch.py": {
+"sha256": "c1540d6bee75f69865c8e04d2486dc296779794e7069a920ef4af70bebcf8128",
+"size": 17831
+},
+"src/task/rahai_blocks.py": {
+"sha256": "02ec40dd1755b73809ce83311259fb10fd6d113f4056afafe10d8279e89dfb83",
+"size": 11841
+},
+"src/task/redeem_codes.py": {
+"sha256": "61b65592cd91c9a24b41388a20ad9820328df3abe0a67a20a6f5c7830e4b324a",
+"size": 1586
+},
+"src/task/touch_mode.py": {
+"sha256": "e7e2bdcebebd7e34f009fa794618f3ad42a47f31c322701417abb8464862e218",
+"size": 10546
+},
+"src/update_check.py": {
+"sha256": "36a82e03c0ce8db43fd683e6b7fb9c6e982615fbbdbdb971f2b995a2beaac108",
+"size": 9261
+},
+"src/update_sources.py": {
+"sha256": "1fd9d72c5c08badcebbddd6425f8fc90a2ba7d6aa4918e52b0cbaef284eaf4c5",
+"size": 14946
+},
+"workshop_cache/WORKSHOP-NOTICES.md": {
+"sha256": "d4288bf8acd6d33e02629e8eedaadc5e10e4468a33202802c5c097159b367828",
+"size": 3945
+},
+"workshop_cache/coco_codes/Aemeath_Chisa_Denia_1.0.1.zip": {
+"sha256": "9b8639ec91d5e3afde0d36c1cf90b1d7f8666e974409648de753b6825afa9f19",
+"size": 81575
+},
+"workshop_cache/coco_codes/Aemeath_Linnai_Mornye_2.0.0.zip": {
+"sha256": "bc6982ff6ad24a269d4741fe3af3759f61bc5f0b24fb5c4b1186d5f8430e5163",
+"size": 118058
+},
+"workshop_cache/coco_codes/Augusta_Iuno_ShoreKeeper_2.1.1.zip": {
+"sha256": "c3a723c2f3f419609c07849f285fd6cc3ebf171d7dcecf5727d01f89a47e51d9",
+"size": 50459
+},
+"workshop_cache/coco_codes/Brant_Changli_Lupa_1.0.0.zip": {
+"sha256": "075dee42a662155790d28057edf4c0b3973813ee1670a8a817fb226492154599",
+"size": 53119
+},
+"workshop_cache/coco_codes/Camellya_Sanhua_Verina_1.0.0.zip": {
+"sha256": "bf23d0a5f461b123af1d3f9587508fb6e79ac6afdaca2720006ffea36b27b6b8",
+"size": 10832
+},
+"workshop_cache/coco_codes/Cantarella_Douling_Phrolova_1.1.0.zip": {
+"sha256": "e3ea936945a2c185d8d82abbb5c8520dea95eafcba01a7dc42f74e748b9d85b8",
+"size": 110780
+},
+"workshop_cache/coco_codes/Cantarella_Mornye_Phrolova_1.1.1.zip": {
+"sha256": "c9821dac19d6a3397b499a041cb32f9a21b3eccddf71edbca07e6765e97ce87e",
+"size": 98228
+},
+"workshop_cache/coco_codes/Carlotta_Douling_Zhezhi_1.0.zip": {
+"sha256": "bb54a35058bd208dd53f69da13bcd406a92ff3ea903e2fa0b8f0fb0586fa5399",
+"size": 43247
+},
+"workshop_cache/coco_codes/Cartethyia_Ciaccona_Rover_1.0.zip": {
+"sha256": "ad2c96d0cabb3c19e9bb27bff5657610bd3fb4118507eb6b7aed7bb1483b2f6b",
+"size": 58050
+},
+"workshop_cache/coco_codes/Cartethyia_Ciaccona_Youhu_1.0.0.zip": {
+"sha256": "ad09b52a7da8b2fb2b5f0df9ca15ea76038d68b096dacf4fd6e45c83faf2979d",
+"size": 19868
+},
+"workshop_cache/coco_codes/Changli_Hiyuki_Jinhsi_1.3.2.zip": {
+"sha256": "a44c9e2309c9d35b0b5307c4b2612e6dc5668491659453b80fa033db66c4f403",
+"size": 51739
+},
+"workshop_cache/coco_codes/Changli_Jinhsi_Verina_2.0.0.zip": {
+"sha256": "b5b4c759d23f387d8df1e690e0028ebee197dcac9f77084fafdab8e320527816",
+"size": 26041
+},
+"workshop_cache/coco_codes/Chisa_Suisui_YangYangSp_4.1.0.zip": {
+"sha256": "d62c07be1b63282bb2972bb8736a41d1288e1a970c1c78a99eaa079c6b3987a1",
+"size": 66088
+},
+"workshop_cache/coco_codes/Chixia_Hiyuki_Youhu_1.0.0.zip": {
+"sha256": "e3b6f5704eaaee6e37f7ec33d78ece46736e78ac36d37b1af21444d0ac11587e",
+"size": 9902
+},
+"workshop_cache/coco_codes/Denia_Mornye_Qingxiao_unknown.zip": {
+"sha256": "3dc0348d466afdc9f4a0e42da2e52c689d89a163f13444c5ac702029c08a16fe",
+"size": 78618
+},
+"workshop_cache/coco_codes/Douling_Hsin_Suisui_1.2.0.zip": {
+"sha256": "a6a5b04919d7c0541aa4d9eb699dd6ac8d0681634caa067ed7c6eb1bb9ebcbc1",
+"size": 49068
+},
+"workshop_cache/coco_codes/Douling_Lucy_Rebecca_1.0.0.zip": {
+"sha256": "791f4f5b947c7eae618bc5036ceef1f0c7df9a572b5095c22a903e4e2f220894",
+"size": 45083
+},
+"workshop_cache/coco_codes/Galbrena_Lupa_Mornye_1.1.0.zip": {
+"sha256": "7df3066b29ba4f3595c12b3ad60b7e653c59a3b4ba98271025d6bc11f8b7c074",
+"size": 30486
+},
+"workshop_cache/coco_codes/Galbrena_Qiuyuan_ShoreKeeper_1.0.0.zip": {
+"sha256": "c1941103a97a229fe1ab8a87b650ca6e05031d6b3301c20f1d7251090b2b9d28",
+"size": 41064
+},
+"workshop_cache/coco_codes/Hiyuki_Lucilla_Suisui_1.1.1.zip": {
+"sha256": "97fa3006e3910d0b5fe14bfd67de2d44459236ff5e9d8c6241f7d4c928e9f7df",
+"size": 36847
+},
+"workshop_cache/coco_codes/Hsin_Jinhsi_ShoreKeeper_1.1.0.zip": {
+"sha256": "5bf02bf9309ca19dd270ace3583e1d51aac78d4f6cff2b9cf8cccccd84e0527f",
+"size": 45906
+},
+"workshop_cache/coco_codes/Hsin_Lily_Suoming_0.2.14.zip": {
+"sha256": "5e2c198dee628eb9967a1b1896208452b130272c2f9d0aec908ed8b70c0675ad",
+"size": 65747
+},
+"workshop_cache/coco_codes/Hsin_Rover_Suisui_1.1.0.zip": {
+"sha256": "e6ef05c8b1e4f083008a24c0d0e3665024003c2139c1e2f03d100d6597626473",
+"size": 39746
+},
+"workshop_cache/coco_codes/Hsin_ShoreKeeper_Suoming_2.0.0.zip": {
+"sha256": "4d91e2cad6f2561f64488f2defbb2f438acefd8384f8bf3b7b1faf11be2ee799",
+"size": 64029
+},
+"workshop_cache/coco_codes/Iuno_JingRan_ShoreKeeper_1.0.0.zip": {
+"sha256": "ec62d0bdba9c777a2a10d72db5399e25e6d3f1dc4325d01bcefc011bae712acc",
+"size": 29261
+},
+"workshop_cache/coco_codes/Lucy_Mornye_Rebecca_1.0.0.zip": {
+"sha256": "f928cc824d329c0a8af3dfc8c525c31ea75e2545b5f1d6852d6363ce0183493c",
+"size": 37864
+},
+"workshop_cache/coco_codes/Lucy_Rebecca_ShoreKeeper_1.0.0.zip": {
+"sha256": "4085fa9e6f04f174b91d27c077e09e9cecdd62c52356ae0d411c4e8fb3a5cbc2",
+"size": 32407
+},
+"workshop_cache/coco_codes/Lucy_Rebecca_Verina_1.0.0.zip": {
+"sha256": "9461140b6dc3cb2692854faf3c946570e4c0d5c43ad46faf828002f9607d942d",
+"size": 35475
+},
+"workshop_cache/coco_codes/Phoebe_Verina_Zani_1.0.2.zip": {
+"sha256": "d739236ad8a922233ad5f60081167f562e435bc292a088448c580f49202ebc25",
+"size": 64824
+},
+"workshop_cache/coco_codes/Qiuyuan_ShoreKeeper_Xigelika_unknown.zip": {
+"sha256": "4f5b3b78e7b9ea6e1804253298c94ccb2bf70b83217f7f3361d5611b91a41d2e",
+"size": 57143
+},
+"workshop_cache/coco_codes/Sanhua_Suoming_Verina_1.0.0.zip": {
+"sha256": "46a6637d1880427a99c765b53bd804c76f7b86094d32bbf1146276f6da10e6fc",
+"size": 34269
+},
+"workshop_cache/coco_index.json": {
+"sha256": "96b7c102070927d6f35edc9f246a6eb01aa1871580a91463d0e52813124a7d95",
+"size": 43865
+},
+"workshop_cache/teams.json": {
+"sha256": "c9aa810e99ce7289dda1699e75ca3c027c417f53982ba0a8685fdbea5ec6fd7b",
+"size": 206520
+},
+"workshop_cache/teams/Aemeath_Augusta_Baizhi.json": {
+"sha256": "9412abdef35a1ef5f5736990dc5ed340b9416bff61291f69e13550a7e37dfa84",
+"size": 1102
+},
+"workshop_cache/teams/Aemeath_Brant_Calcharo.json": {
+"sha256": "1a69c09480247700224a92b26298144761069e789ee93929a0ca5f60ca45ea7e",
+"size": 1097
+},
+"workshop_cache/teams/Aemeath_Cartethyia_Denia.json": {
+"sha256": "ad066a4a7ffa0843a22f240ff52e30056042014c840ac8f5a5b4247106c5ecd3",
+"size": 5558
+},
+"workshop_cache/teams/Aemeath_Chisa_Denia.json": {
+"sha256": "2b4d232f0799b865ee3d101b0691b0c067ebf9c484bea0e109331c2cb4d76965",
+"size": 5583
+},
+"workshop_cache/teams/Aemeath_Denia_Mornye.json": {
+"sha256": "55cc690ffb2cbdff22da39f63c384423c03a517587b460efc0b011ae624a8045",
+"size": 1212
+},
+"workshop_cache/teams/Aemeath_Lynae_Mornye.json": {
+"sha256": "6cab8b12c95f2aded7d93028ed3cfb3f42f77ac2a6024cdfcd7b5db26746cc47",
+"size": 15227
+},
+"workshop_cache/teams/Augusta_Baizhi_Buling.json": {
+"sha256": "02afa7f3daf462bef9a01d1bbe804de7f09aaaff4b62bf63bed750ec735735e8",
+"size": 1087
+},
+"workshop_cache/teams/Augusta_Iuno_Shorekeeper.json": {
+"sha256": "96ab75a568d97ebbefc1274c7c8762fc97a1b87bd51a0cb84d2915b9511525a4",
+"size": 3272
+},
+"workshop_cache/teams/Baizhi_Phrolova_Verina.json": {
+"sha256": "47cc4208bef26ad0cfef49ca45e41e3fc2d37a4fd667f5f7c6e0f56f0d7cf5f8",
+"size": 4772
+},
+"workshop_cache/teams/Brant_Changli_Lupa.json": {
+"sha256": "a6d2e4a51bb38fe312439f5a4377bbdcf8900798e54a24ba68bb7bde4d371177",
+"size": 1826
+},
+"workshop_cache/teams/Buling_Cantarella_Phrolova.json": {
+"sha256": "8fa2c32d8a163167ff9a522f2ca6c93059c6de02dd27a7df75df5339b45ed9a7",
+"size": 1854
+},
+"workshop_cache/teams/Buling_Carlotta_Zhezhi.json": {
+"sha256": "0cbf4f9a7b0792a1c03b6b909636476c5c2ef1082af993fd46e4782d09237878",
+"size": 1589
+},
+"workshop_cache/teams/Buling_Hsin_Rover.json": {
+"sha256": "9697040d4d2a520f15165de4e62d8cb07b5b1ad59fdb6392fac4ac4fe58c8d7a",
+"size": 3269
+},
+"workshop_cache/teams/Buling_Hsin_Suisui.json": {
+"sha256": "385844a020f99e8850bd4e0a3396074d05b51e7a9b944389a0602a55bfea6f03",
+"size": 4222
+},
+"workshop_cache/teams/Buling_Hsin_Suoming.json": {
+"sha256": "ce6ea55f2800a329371f12981b85ea6f51bea203f5e705c4db0abfda23f39d98",
+"size": 5148
+},
+"workshop_cache/teams/Buling_Lucy_Rebecca.json": {
+"sha256": "10a08c44396aec5be37e064ca9c876832eaa6d0a81cfcb7a21d641c6c6b22fcc",
+"size": 1604
+},
+"workshop_cache/teams/Buling_Phrolova_Verina.json": {
+"sha256": "4c56ecc7d6e7e398f21926d7938bf759454f5f33366632b2e71b3d8ecd748ff9",
+"size": 3303
+},
+"workshop_cache/teams/Camellya_Sanhua_Verina.json": {
+"sha256": "3d17045b29bc6cbbb581a25257fa3d6c043af3548f6f806b359a0c2927d636be",
+"size": 1896
+},
+"workshop_cache/teams/Cantarella_Galbrena_Phrolova.json": {
+"sha256": "54f8d9315bd7a4ac9fb49edddde67773f5044439c02bf42818b02212bc07dcdd",
+"size": 1533
+},
+"workshop_cache/teams/Cantarella_Jinhsi_Phrolova.json": {
+"sha256": "eeb00cf5e299021303284efbaff5defe150f7a74c5df09078f7c8ddccc9cc838",
+"size": 2853
+},
+"workshop_cache/teams/Cantarella_Mornye_Phrolova.json": {
+"sha256": "d961fd9202972a18a60841095031cff3fde35a88162336a3b88e3a4b9b6cf583",
+"size": 2421
+},
+"workshop_cache/teams/Carlotta_Shorekeeper_Zhezhi.json": {
+"sha256": "3b2c228e89268d11d5561e965d1c7a2099094885356e7bba360baa56a83e45f0",
+"size": 1832
+},
+"workshop_cache/teams/Cartethyia_Chisa_Ciaccona.json": {
+"sha256": "ec123992d776201037222f69661e2c1da4f77af9c0123ec7bdcb893d8c4327d0",
+"size": 11882
+},
+"workshop_cache/teams/Cartethyia_Ciaccona_Rover.json": {
+"sha256": "2a558399753cdcfd7a81b8bd8b559a1cb4d71609396e0a4337f8f6b564e4cb38",
+"size": 2127
+},
+"workshop_cache/teams/Cartethyia_Ciaccona_Youhu.json": {
+"sha256": "14e7cc39d8c452ab3a0c0f3d8f71021f542387a03ac470d7b26bb708e77bdefb",
+"size": 1555
+},
+"workshop_cache/teams/Changli_Hiyuki_Jinhsi.json": {
+"sha256": "3686123533a029fa7da827273721d396d76ef696f52333b8477942ba1ce3d586",
+"size": 1695
+},
+"workshop_cache/teams/Changli_Jinhsi_Verina.json": {
+"sha256": "798492d005663f248bb3b36eed4a5dac0879932515dd5541eb86436f51bb7e88",
+"size": 1433
+},
+"workshop_cache/teams/Chisa_Hiyuki_Lucilla.json": {
+"sha256": "209257d60c7e96a6a6bda98c2f3d700c0149978e2b60621b84f926086afcb30d",
+"size": 1821
+},
+"workshop_cache/teams/Chisa_Suisui_Yangyang_Xuanling.json": {
+"sha256": "e90d3a618c1d751a0364064363a0981642cc86437e0d5119e4e4b1329c59b226",
+"size": 2899
+},
+"workshop_cache/teams/Chixia_Hiyuki_Youhu.json": {
+"sha256": "a2b45232b7354251189a3ba310a9a06ef91a87da446f5d4b78899da4ca906f68",
+"size": 1278
+},
+"workshop_cache/teams/Chixia_Phrolova_Verina.json": {
+"sha256": "8b7087182b7a98e59fb69762ded42a987805240ddcce9e6489136b8d509ee844",
+"size": 2009
+},
+"workshop_cache/teams/Denia_Mornye_Qingxiao.json": {
+"sha256": "2797c9243ad07851e37198574a769d2a4ff07769ff6577e0f7245c974f907709",
+"size": 5308
+},
+"workshop_cache/teams/Galbrena_Lupa_Mornye.json": {
+"sha256": "d341083a5bb9534c6de0d1c453edc3470fced82398531326a97533a11c88f41a",
+"size": 1512
+},
+"workshop_cache/teams/Galbrena_Qiuyuan_Shorekeeper.json": {
+"sha256": "dc988536e14d90b38310031fdc45747aa1ca4b04aaa695f2dbfc296b077333dc",
+"size": 1484
+},
+"workshop_cache/teams/Hiyuki_Lucilla_Suisui.json": {
+"sha256": "f9e81af725f2be7f0c4fcba3d9cb713e05ea7506fcb25e7177c54b0e6cf4ba54",
+"size": 8805
+},
+"workshop_cache/teams/Hiyuki_Lucilla_Verina.json": {
+"sha256": "12a944eec5163359b88cd4136703d190ce75b0636443341036fd35df01479dfc",
+"size": 1349
+},
+"workshop_cache/teams/Hiyuki_Lynae_Suisui.json": {
+"sha256": "119fbfcfaf051cdc1d5c19b1eca9d03add9e2ef9670b24e8da9d22fc20730aba",
+"size": 1496
+},
+"workshop_cache/teams/Hiyuki_Sanhua_Verina.json": {
+"sha256": "9c480e18f8b1f312589d387bad3715a8934bfecefd4f1e92d27be1ad96c39fe8",
+"size": 1282
+},
+"workshop_cache/teams/Hiyuki_Shorekeeper_Verina.json": {
+"sha256": "dd221a69d20297a1c88e24e60b9c30dbf7bf74cc6d7b13f6fecf312f7a45be28",
+"size": 6501
+},
+"workshop_cache/teams/Hiyuki_Suisui_Verina.json": {
+"sha256": "75c9d2889a6c7704afe882a2d5b15b73f66138b2902ab99fe942a4582a0797b9",
+"size": 10680
+},
+"workshop_cache/teams/Hsin_Jinhsi_Shorekeeper.json": {
+"sha256": "5ea5bea754e29cdee32df19e92a0438623846c21cdaededfca6224b15acceb3e",
+"size": 2564
+},
+"workshop_cache/teams/Hsin_Lily_Suoming.json": {
+"sha256": "06a1fefe89688e91b6cc3235645e4c4de0b4862c32d9eef91297a82296d661de",
+"size": 5262
+},
+"workshop_cache/teams/Hsin_Rover_Suisui.json": {
+"sha256": "73fe6bafc9856325afa0d1797104e296d543fec3f0964e796be31b7a657059eb",
+"size": 5481
+},
+"workshop_cache/teams/Hsin_Shorekeeper_Suoming.json": {
+"sha256": "6ba97ab668dcc4f965ea6457df17bd8383564cc4581d457d441ffdc03c5025f9",
+"size": 10812
+},
+"workshop_cache/teams/Hsin_Suoming_Verina.json": {
+"sha256": "ae7c1a961438377fc686789ea69509a25df66d3f7085151505b2463789158b73",
+"size": 6119
+},
+"workshop_cache/teams/Iuno_JingRan_Shorekeeper.json": {
+"sha256": "d2e01b937825eef0470f31cc6814999a4e08a0a382feafe8b9d105698b2f220e",
+"size": 1596
+},
+"workshop_cache/teams/Iuno_Lynae_Verina.json": {
+"sha256": "935b8d04e2baed8fc560f2d54d8578bf8dfb8231130f39ad3784a82c3e97770d",
+"size": 2738
+},
+"workshop_cache/teams/Jiyan_Mortefi_Verina.json": {
+"sha256": "91508085eae0ad8fcef34318cd39489a6c5302615c5206697a8dbc527a14794f",
+"size": 2786
+},
+"workshop_cache/teams/Lucy_Mornye_Rebecca.json": {
+"sha256": "844c68726b83ea6ffe8626e31a5f3511b5252cf8a9bcb2243827a192a9e40e0a",
+"size": 3410
+},
+"workshop_cache/teams/Lucy_Rebecca_Shorekeeper.json": {
+"sha256": "47eef3bcb9f06158fd73174a8d3678af063bc5269b80bfdb01b459e1dd88940d",
+"size": 1606
+},
+"workshop_cache/teams/Lucy_Rebecca_Verina.json": {
+"sha256": "18309b203f4f61c2fb0d6f3256916fd6843cd8e71afd983726a6290cb8971380",
+"size": 1674
+},
+"workshop_cache/teams/Mortefi_Suisui_Yangyang_Xuanling.json": {
+"sha256": "b3bd9a25a3c300fcad8f81a8fba426cffc709078d0adffdc4d6bb456f349359a",
+"size": 2090
+},
+"workshop_cache/teams/Phoebe_Rover_Zani.json": {
+"sha256": "09c9cb9310f7cfeded34dc05565c1a9b959586afbf6c2607d5ca6be5ffa2980b",
+"size": 5269
+},
+"workshop_cache/teams/Phoebe_Verina_Zani.json": {
+"sha256": "f92c83ddf2cc59df7cd185632f9028f3c730667ba8af5452a454515d9c1b2b0b",
+"size": 1702
+},
+"workshop_cache/teams/Qiuyuan_Shorekeeper_Sigrika.json": {
+"sha256": "1e39262a169e63748fc5d5fc93ba82fb0e86768fef3fb318a86ed0739ae6fed6",
+"size": 1673
+},
+"workshop_cache/teams/Qiuyuan_Sigrika_Verina.json": {
+"sha256": "5a8804c2867d341e596c4bfa7bcd1fbd1e30aa20da65241bdf743562d7e43b70",
+"size": 1850
+},
+"workshop_cache/teams/Sanhua_Suoming_Verina.json": {
+"sha256": "a86eeab17d54ad28080db8dac056c7e38a8b58bd63ac251475f3a6b4f891a187",
+"size": 1595
+}
+},
+"format": 1,
+"version": "v1.9.7"
+}
