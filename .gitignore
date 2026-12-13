@@ -24,3 +24,6 @@ workshop_cache/codes/
 
 # Rust 构建产物（内置投屏内核源码）
 nectarlink-sidecar-src/target/
+
+# 在线增量更新清单构建产物（发版时临时生成，作为 Release 附件，不入库）
+dist/
