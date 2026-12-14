@@ -113,6 +113,10 @@ class CombatCheck(BaseWWTask):
         self.__dict__.setdefault('_three_fire_macro_busy_flag', False)
         self._combat_recheck_pending = False
         self._combat_recheck_reason = ''
+        # 宏收手后的当帧双重确认：宏已连续 NO_ENEMY_ABORT 秒读不到怪才交回，
+        # 框架当帧若也读不到任何目标/血条/boss 就立即脱战，不再让云宽限从零
+        # 重计时（否则宏每 5 秒收手一次、云窗口 3+6=9 秒永远到不了期 -> 空挥）。
+        self._macro_released_confirm = False
 
     # ---- 宏交回框架后的战斗复检 ----
     # 这两个属性是 deliberately 的属性而不是普通字段：工坊脚本自带的 mark_busy()
@@ -146,6 +150,7 @@ class CombatCheck(BaseWWTask):
             # 新一轮宏开始：上一轮遗留的复检请求作废。
             self._combat_recheck_pending = False
             self._combat_recheck_reason = ''
+            self._macro_released_confirm = False
             return
         if bool(self.__dict__.get(other, False)):
             # 还有一面忙标记没释放（Hsin 先清 _ww 再清 _three_fire）。
@@ -167,6 +172,10 @@ class CombatCheck(BaseWWTask):
         """宏收手后标记需要复检；实际判定在 do_check_in_combat() 里消费。"""
         self._combat_recheck_pending = True
         self._combat_recheck_reason = reason
+        if reason == 'macro released':
+            # 宏自己已连续 NO_ENEMY_ABORT 秒读不到怪才交回；当帧再做一次严格
+            # 确认即可脱战，不必把云宽限从零重计时（那会和宏周期错配成空挥）。
+            self._macro_released_confirm = True
         self.clear_scene_combat_cache()
 
     def tap_target(self, **kwargs):
@@ -451,9 +460,26 @@ class CombatCheck(BaseWWTask):
             self._combat_recheck_pending = False
             self._combat_recheck_reason = ''
             # 宏里 skip_combat_check=True 时框架判据整圈关着；交回框架后必须把
-            # scene 缓存和无敌人计时器一起重置，否则会带着旧状态直接续命。
+            # scene 缓存清掉，否则旧的 in_combat=True 会让这次复检直接短路。
             self.clear_scene_combat_cache()
-            self.reset_no_enemy_timers()
+            if getattr(self, '_macro_released_confirm', False):
+                self._macro_released_confirm = False
+                # 宏自己连续 NO_ENEMY_ABORT 秒(奉眠轴 5s)读不到怪、中键重锁也
+                # 失败才 MacroBroken 交回 —— 这是比框架判据更强、更及时的信号。
+                # 当帧再做一次严格确认(锁定目标/血条/boss 任一在就继续打)；
+                # 若确实什么都没有，立即脱战。绝不能走后面的云宽限重计时:
+                # 云游戏 3s 血条宽限 + 6s 无敌人窗口 = 9s，而宏每 5s 就收手
+                # 一次并 reset 计时器，窗口永远到不了期 -> L1~L34 无限空挥。
+                # check_health_bar() 内部已含 is_boss()，无需重复调用。
+                has_health = self.check_health_bar()
+                if not self.has_target() and not has_health:
+                    logger.info('macro released, no target/health/boss on recheck, exit combat')
+                    return self.reset_to_false(reason='macro released no enemy')
+                logger.info('macro released but target/health still visible, keep fighting')
+                self.reset_no_enemy_timers()
+            else:
+                # 非宏收手的复检(手动重新判): 保持原有重置宽限行为。
+                self.reset_no_enemy_timers()
             logger.info(f'macro released, recheck combat ({reason})')
         if self.in_liberation:
             return True
