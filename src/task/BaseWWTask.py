@@ -2630,6 +2630,22 @@ class BaseWWTask(BaseTask):
             f'in_team(android): in world ({reason}), team_size={team_size}, current={current_index}')
         return True, current_index, team_size
 
+    def android_maybe_learn_team_bar(self, slots, frame, min_score=0.85, interval=120):
+        """认对队伍栏时顺手把这两个头像学成模板, 下次认这三个人更稳。
+
+        只在"已经能确定当前角色(可见两人互不重复且恰好缺一人)"时调用, 标签来自
+        本局编队, 所以不会像全局识别那样把爱弥斯学成漂泊者; 同一分钟内只学一次。
+        """
+        now = time.time()
+        if now - getattr(self, '_android_bar_learn_at', 0.0) < interval:
+            return 0
+        self._android_bar_learn_at = now
+        try:
+            return self.android_learn_visible_avatars(slots, frame, min_score=min_score)
+        except Exception as e:
+            self.log_debug(f'手机投屏: 学队伍栏头像失败 {e}')
+            return 0
+
     def android_current_char_from_team_bar(self):
         """从队伍栏反推当前出战角色, 返回配置编队里的下标; 认不准返回 None。
 
@@ -2659,6 +2675,8 @@ class BaseWWTask(BaseTask):
         missing = [i for i, name in enumerate(norm_cfg) if name not in visible]
         if len(missing) == 1:
             self.log_debug(f'手机投屏: 队伍栏可见 {visible}, 当前角色={configured[missing[0]]}')
+            # 这次认对了: 把看得见的两个头像按编队标签学下来, 越用越准。
+            self.android_maybe_learn_team_bar(slots, _frame)
             return missing[0]
         return None
 

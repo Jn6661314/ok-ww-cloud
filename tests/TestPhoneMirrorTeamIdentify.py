@@ -1,21 +1,22 @@
+import importlib.util
 import os
-import sys
 import unittest
 
 import numpy as np
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if REPO not in sys.path:
-    sys.path.insert(0, REPO)
+MODULE_PATH = os.path.join(REPO, 'src', 'android_team_avatars.py')
 
-from src import android_team_avatars as ava  # noqa: E402
+# 注意: 直接 `from src import ...` 会命中已安装的开发副本(不是仓库这份), 必须按路径加载。
+_spec = importlib.util.spec_from_file_location('repo_android_team_avatars', MODULE_PATH)
+ava = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(ava)
 
 
 def _portrait(seed):
     """造一张有纹理的"头像", 不同 seed 纹理不同, 用来做模板匹配。"""
     rng = np.random.RandomState(seed)
-    img = rng.randint(40, 210, (60, 60, 3)).astype(np.uint8)
-    return img
+    return rng.randint(40, 210, (60, 60, 3)).astype(np.uint8)
 
 
 class _FakeStore:
@@ -33,7 +34,7 @@ class TestNormCharName(unittest.TestCase):
     def test_template_filename(self):
         self.assertEqual(ava.norm_char_name('char_aemeath_512x512_1_1.png'), 'aemeath')
 
-    def test_labels_prefix_and_case(self):
+    def test_labels_prefix(self):
         self.assertEqual(ava.norm_char_name('Labels.char_Shorekeeper'), 'shorekeeper')
 
     def test_empty(self):
