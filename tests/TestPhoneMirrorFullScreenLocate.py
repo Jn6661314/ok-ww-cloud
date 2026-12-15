@@ -101,8 +101,9 @@ class ContentLocateTest(unittest.TestCase):
 
     def test_no_strip_still_works(self):
         """没有工具条(整窗就是画面)也能定位。"""
-        frame = make_scene(canvas=(1920, 1080), rect=(0, 0, 1920, 1080))
-        self.assertRectClose(pm.locate_picture_rect(frame), (0, 0, 1920, 1080), delta=4)
+        # 用真实手机横屏比例(≈2.16)，16:9 不在内容定位器的手机比例筛选范围内。
+        frame = make_scene(canvas=(1920, 889), rect=(0, 0, 1920, 889))
+        self.assertRectClose(pm.locate_picture_rect(frame), (0, 0, 1920, 889), delta=4)
 
 
 class FullScreenLocateTest(unittest.TestCase):

@@ -179,6 +179,15 @@ class FakeInnerCapture:
 
 class PhoneMirrorCaptureMethodTest(unittest.TestCase):
 
+    def setUp(self):
+        # 合成帧的宽高比与真实手机并不总一致，内容定位器会按手机比例筛掉它。
+        # 这里固定用旧规则测裁剪/坐标换算本身，避免真实桌面截屏或比例筛选干扰。
+        patcher = patch(
+            'ok.device.capture_methods.phone_mirror.locate_picture_rect_smart',
+            side_effect=lambda frame, **kwargs: phone_mirror.detect_picture_rect_legacy(frame))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def _capture(self, **kwargs):
         frame = make_frame(**kwargs)
         inner = FakeInnerCapture(frame)

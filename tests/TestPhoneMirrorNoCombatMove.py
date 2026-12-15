@@ -99,18 +99,24 @@ class TapTargetTest(unittest.TestCase):
         check.is_adb = Mock(return_value=is_adb)
         check.send_key = Mock(return_value=True)
         check.middle_click = Mock(return_value=True)
+        check.click = Mock(return_value=True)
         check.tap_target()
         return check
 
-    def test_phone_mirror_uses_y_key_not_middle_click(self):
-        check = self._check(phone_mirror=True, is_adb=False)
-        check.send_key.assert_called_once_with('y')
+    def test_phone_mirror_uses_normal_attack_not_middle_click(self):
+        # 手游靠普攻自动索敌；键位表已删掉 y，投屏下只能补一次普攻。
+        with patch('src.phone_mirror_keymap.lookup', return_value=None):
+            check = self._check(phone_mirror=True, is_adb=False)
+        check.click.assert_called_once()
+        check.send_key.assert_not_called()
         check.middle_click.assert_not_called()
 
-    def test_phone_mirror_uses_y_even_if_is_adb_flaky(self):
+    def test_phone_mirror_uses_attack_even_if_is_adb_flaky(self):
         """设备刷新间隙 is_adb() 为 False 也不能滑到中键。"""
-        check = self._check(phone_mirror=True, is_adb=False)
+        with patch('src.phone_mirror_keymap.lookup', return_value=None):
+            check = self._check(phone_mirror=True, is_adb=False)
         check.middle_click.assert_not_called()
+        check.click.assert_called_once()
 
     def test_pc_still_uses_middle_click(self):
         check = self._check(phone_mirror=False, is_adb=False)
@@ -121,6 +127,7 @@ class TapTargetTest(unittest.TestCase):
         check = self._check(phone_mirror=False, is_adb=True)
         check.send_key.assert_called_once_with('y')
         check.middle_click.assert_not_called()
+        check.click.assert_not_called()
 
 
 class DesktopMiddleClickTest(unittest.TestCase):
