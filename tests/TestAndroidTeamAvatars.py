@@ -72,6 +72,29 @@ class FindSlotBarsTest(unittest.TestCase):
         self.assertEqual(len(bars), 2)
         self.assertLess(bars[0][0], bars[1][0])
 
+    def test_bars_found_over_bright_saturated_background(self):
+        # 实机 2026-12-15: 右侧是金色草地 + 青色晶体, 老写法"每行取最长亮段"
+        # 被背景抢走, 两条血条一条都找不到。饱和的高亮背景不该影响血条。
+        frame = _team_frame()
+        h, w = frame.shape[:2]
+        frame[int(0.10 * h):int(0.80 * h), int(0.82 * w):] = (20, 150, 235)  # 金色草
+        frame[int(0.40 * h):int(0.52 * h), int(0.93 * w):] = (235, 200, 60)  # 青色晶体
+        for bar_y, bar_cx in ((320, 2165), (458, 2165)):
+            _draw_bar(frame, bar_y, bar_cx, 96)
+        bars = ava.find_slot_bars(frame)
+        self.assertEqual(len(bars), 2, bars)
+        self.assertAlmostEqual(bars[0][0], 320, delta=2)
+        self.assertAlmostEqual(bars[1][0], 458, delta=2)
+
+    def test_bright_white_panel_is_not_a_bar(self):
+        # 一大块近白面板(尺寸远超血条)不能被当成血条。
+        frame = _team_frame(seeds=(1,))
+        h, w = frame.shape[:2]
+        frame[int(0.55 * h):int(0.75 * h), int(0.86 * w):int(0.99 * w)] = 245
+        bars = ava.find_slot_bars(frame)
+        self.assertEqual(len(bars), 1, bars)
+        self.assertAlmostEqual(bars[0][0], 320, delta=2)
+
     def test_short_energy_bar_is_dropped(self):
         frame = _team_frame()
         # 一条明显更短的亮线(能量条/等级条), 不能顶掉真血条

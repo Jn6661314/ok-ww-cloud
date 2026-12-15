@@ -39,6 +39,9 @@ STRIP_Y = (0.10, 0.80)
 BAR_MIN_LEN_RATIO = 0.033
 BAR_MAX_LEN_RATIO = 0.065
 BAR_MIN_BRIGHTNESS = 165      # 血条本身偏白, 背景一般更暗
+BAR_MAX_SAT = 90              # 血条是近白色; 金色草地/青色晶体饱和度高, 靠这挡掉
+BAR_MIN_ROWS = 2              # 血条高 3~4px, 至少要有两行对齐才算横条
+BAR_ALIGN_PX = 8              # 相邻行的 x 起点/长度容差(像素)
 BAR_MAX_ROWS = 12             # 血条只有几个像素高
 BAR_ROW_GAP = 3               # 相邻行差 <=3px 视为同一条血条
 BAR_MIN_SPACING_RATIO = 0.08  # 两条血条的垂直间距下限(相对帧高)
@@ -116,58 +119,64 @@ def find_slot_bars(frame):
     """找队伍栏里的血条, 返回 [(bar_y, bar_cx, bar_len), ...] 按 y 升序。
 
     血条是本模块唯一的位置锚点: 有血条 = 有这个队员, 血条数 = 队伍人数。
+
+    血条是**近白、低饱和、只有几像素高**的横段。老写法每行只取"最长亮段",
+    一旦右侧是金色草地/青色晶体/白色面板(实机 2026-12-15 就是这样), 最长亮段
+    被背景抢走, 两条血条一条都找不到。现在改成: 收集所有长度合格的白段,
+    要求相邻行里 x 起点与长度都对得上(≥2 行)才算一条横条, 背景杂乱亮块凑
+    不出这种对齐。
     """
     h, w = frame.shape[:2]
     x0, x1 = int(STRIP_X[0] * w), int(STRIP_X[1] * w)
     y0, y1 = int(STRIP_Y[0] * h), int(STRIP_Y[1] * h)
-    strip = _gray(frame[y0:y1, x0:x1])
+    strip = frame[y0:y1, x0:x1]
+    hsv = cv2.cvtColor(strip, cv2.COLOR_BGR2HSV)
+    white = ((hsv[..., 2] >= BAR_MIN_BRIGHTNESS)
+             & (hsv[..., 1] <= BAR_MAX_SAT)).astype(np.int8)
 
     min_len = BAR_MIN_LEN_RATIO * w
     max_len = BAR_MAX_LEN_RATIO * w
-    rows = []
-    for r in range(strip.shape[0]):
-        row = strip[r]
-        mask = row > 150
-        if not mask.any():
-            continue
-        padded = np.concatenate(([0], mask.astype(np.int8), [0]))
+    runs = []
+    for r in range(white.shape[0]):
+        padded = np.concatenate(([0], white[r], [0]))
         diff = np.diff(padded)
-        starts = np.where(diff == 1)[0]
-        ends = np.where(diff == -1)[0]
-        if len(starts) == 0:
-            continue
-        lengths = ends - starts
-        i = int(np.argmax(lengths))
-        seg_len = int(lengths[i])
-        if seg_len < min_len or seg_len > max_len:
-            continue
-        seg = row[starts[i]:ends[i]]
-        if float(seg.mean()) < BAR_MIN_BRIGHTNESS:
-            continue
-        rows.append((r + y0, int(starts[i] + x0), seg_len))
+        for start, end in zip(np.where(diff == 1)[0], np.where(diff == -1)[0]):
+            length = int(end - start)
+            if min_len <= length <= max_len:
+                runs.append((r + y0, int(start + x0), length))
 
-    clusters = []
-    for item in rows:
-        if clusters and item[0] - clusters[-1][-1][0] <= BAR_ROW_GAP:
-            clusters[-1].append(item)
+    # 把"x 起点、长度都对得上且行相邻"的白段并成一条横条。
+    groups = []
+    for run in sorted(runs):
+        for group in groups:
+            if (run[0] - group['last_y'] <= BAR_ROW_GAP
+                    and abs(run[1] - group['x']) <= BAR_ALIGN_PX
+                    and abs(run[2] - group['len']) <= BAR_ALIGN_PX):
+                group['rows'].append(run)
+                group['last_y'] = run[0]
+                group['x'] = run[1]
+                group['len'] = max(group['len'], run[2])
+                break
         else:
-            clusters.append([item])
+            groups.append({'rows': [run], 'last_y': run[0], 'x': run[1], 'len': run[2]})
 
     bars = []
-    for cluster in clusters:
-        if len(cluster) > BAR_MAX_ROWS:
+    for group in groups:
+        rows = group['rows']
+        if len(rows) > BAR_MAX_ROWS or len(rows) < BAR_MIN_ROWS:
             continue
-        ys = [c[0] for c in cluster]
-        xs = [c[1] for c in cluster]
-        ls = [c[2] for c in cluster]
-        bars.append((sum(ys) / len(ys), sum(xs) / len(xs) + max(ls) / 2.0, float(max(ls))))
+        ys = [r[0] for r in rows]
+        xs = [r[1] for r in rows]
+        lens = [r[2] for r in rows]
+        widest = float(max(lens))
+        bars.append((sum(ys) / len(ys), sum(xs) / len(xs) + widest / 2.0, widest))
 
     bars.sort(key=lambda b: b[0])
     if not bars:
         return []
     # 同队血条等宽: 明显更短的是能量条/等级条, 丢掉。
-    widest = max(b[2] for b in bars)
-    bars = [b for b in bars if b[2] >= widest * BAR_MIN_WIDTH_RATIO_TO_MAX]
+    widest_bar = max(b[2] for b in bars)
+    bars = [b for b in bars if b[2] >= widest_bar * BAR_MIN_WIDTH_RATIO_TO_MAX]
     # 间距过滤: 真正的队伍槽位之间距离稳定, 杂散亮线不会恰好落在节奏上。
     min_gap = BAR_MIN_SPACING_RATIO * h
     max_gap = BAR_MAX_SPACING_RATIO * h

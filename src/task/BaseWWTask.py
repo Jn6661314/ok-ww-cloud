@@ -87,10 +87,22 @@ CLOUD_START_COOLDOWNS = (0, 8, 30, CLOUD_START_COOLDOWN)
 #      「快速旅行」按钮, PC 模板在上面完全匹配不上(实测最高匹配度只有 0.02~0.28,
 #      阈值 0.7 永远达不到), 只能靠 OCR 认字定位。
 #      OCR 文本可能是"快速旅行", 也可能夹空格, 所以精确串 + 容错正则一起用。
-TRAVEL_BUTTON_TEXTS = ('快速旅行', re.compile(r'快\s*速\s*旅\s*行'))
+#      **手机投屏地图详情页的按钮其实写的是「前往」**(2026-12-15 实机确认:
+#      右侧面板底部两个按钮 = 追踪 / 前往, 全画面 OCR 根本读不到"快速旅行"),
+#      这就是刷 4C 时 wait_click_travel 10s 超时的根因。
+TRAVEL_BUTTON_TEXTS = ('快速旅行', '快速传送', '前往',
+                       re.compile(r'快\s*速\s*[旅传]\s*[行送]'), re.compile(r'前\s*往'))
 TRAVEL_BUTTON_SEARCH_BOX = (0.4, 0.55, 1.0, 1.0)
 # 投屏 UI 改版后按钮可能上移；先用原区域保证不误认，找不到再扩大右下区域。
 TRAVEL_BUTTON_SEARCH_BOX_WIDE = (0.35, 0.25, 1.0, 1.0)
+# 手机投屏的地图详情页布局跟 PC 差很远, 按钮可能在左侧或中间; 上面两块都空了
+# 再全画面找一次(只认"快速旅行/快速传送"整串, 不会把地图上的地名误当按钮)。
+TRAVEL_BUTTON_SEARCH_BOX_FULL = (0.0, 0.0, 1.0, 1.0)
+# 「是否快速旅行至附近信标并追踪目标」弹窗: 勾选框"本次登录不再提示" + 确认按钮。
+# 实机 2400x1080 归一化坐标(弹窗居中, 勾选框在中间那行左侧)。
+PHONE_TRAVEL_CONFIRM_CHECKBOX = (0.454, 0.556)
+# 弹窗一般 0.3s 内就出来; 10 次 x 0.3s = 3s 足够, 不要在这里长时间阻塞。
+PHONE_TRAVEL_CONFIRM_RETRIES = 10
 # 传送确认弹窗: PC 有 confirm_btn_* 模板, 移动端/新界面模板同样匹配不上, 用 OCR 兜底。
 CONFIRM_BUTTON_TEXTS = ('确认', '確定', '确定', re.compile(r'确\s*认|確\s*認'))
 CONFIRM_BUTTON_SEARCH_BOX = (0.3, 0.3, 0.7, 0.85)
@@ -2892,7 +2904,7 @@ class BaseWWTask(BaseTask):
                     self.wait_click_skip_dialog_confirm()
                 return True
 
-        # 手机投屏下点开残像聚落/首领, 详情面板底部是黑底白字的「快速旅行」按钮,
+        # 手机投屏下点开残像聚落/首领, 详情面板底部是黑底白字的「前往」按钮,
         # PC 的三个模板一个都匹配不上(实测最高 0.28), 只能靠 OCR 认字。
         # 只在投屏下走这条兜底, PC/云游戏/MuMu 保持官方原逻辑。
         if getattr(getattr(self, 'touch', None), 'is_phone_mirror', False):
@@ -2900,7 +2912,27 @@ class BaseWWTask(BaseTask):
             if travel:
                 self.log_info(self.tr('投屏：OCR 找到快速旅行按钮 {box}').format(box=travel))
                 self.click(travel, after_sleep=1)
+                self.click_phone_travel_confirm()
                 return True
+
+    def click_phone_travel_confirm(self, retries=PHONE_TRAVEL_CONFIRM_RETRIES):
+        """手机端点「前往」后会弹「是否快速旅行至附近信标并追踪目标」。
+
+        弹窗里有 取消 / 确认 和「本次登录不再提示」勾选框。不处理它, 后面的
+        传送、走路全部卡在这个弹窗上(实机 2026-12-15 抓帧确认)。
+        """
+        confirm = None
+        for _ in range(max(1, retries)):
+            confirm = self.find_confirm_button()
+            if confirm:
+                break
+            self.sleep(0.3)
+        if not confirm:
+            return False
+        self.click(*PHONE_TRAVEL_CONFIRM_CHECKBOX, after_sleep=0.3)  # 本次登录不再提示
+        self.click(confirm, after_sleep=0.5)
+        self.log_info(self.tr('投屏：已确认快速旅行弹窗'))
+        return True
 
     def find_travel_button(self, threshold=0.7):
         """定位「传送」按钮。
@@ -2919,9 +2951,11 @@ class BaseWWTask(BaseTask):
         """OCR 找「快速旅行」按钮(右侧详情页底部的黑底白字按钮)。
 
         先搜原右下区域，避免把地图上其它字误认成按钮；投屏 UI 改版把按钮
-        上移时再扩大搜索区。实机出现过按钮在 y≈0.5 导致 10s 等待超时。
+        上移时再扩大搜索区，最后全画面兜底(手机地图详情页布局和 PC 差很远)。
+        实机出现过按钮在 y≈0.5 导致 10s 等待超时。
         """
-        for search_box in (TRAVEL_BUTTON_SEARCH_BOX, TRAVEL_BUTTON_SEARCH_BOX_WIDE):
+        for search_box in (TRAVEL_BUTTON_SEARCH_BOX, TRAVEL_BUTTON_SEARCH_BOX_WIDE,
+                           TRAVEL_BUTTON_SEARCH_BOX_FULL):
             for box in self.ocr(*search_box, match=list(TRAVEL_BUTTON_TEXTS)):
                 self.log_debug(f'travel button by ocr: {box}')
                 return box

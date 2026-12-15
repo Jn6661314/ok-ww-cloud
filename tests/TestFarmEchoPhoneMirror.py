@@ -187,6 +187,7 @@ class TravelButtonTest(unittest.TestCase):
         task.sleep = Mock()
         task.click = Mock()
         task.find_travel_button_by_ocr = Mock(return_value=None)
+        task.find_confirm_button = Mock(return_value=None)
         task.wait_click_skip_dialog_confirm = Mock()
         task.wait_feature = Mock(return_value=None)
         task.click_confirm = Mock()
