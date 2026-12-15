@@ -235,6 +235,49 @@ class PhoneMirrorCaptureMethodTest(unittest.TestCase):
         capture.close()
         self.assertTrue(inner.closed)
 
+    def test_small_picture_jitter_keeps_frame_size_stable(self):
+        """窗口微调让画面区在 2412~2417 间抖动时不能换帧尺寸。
+
+        每次换尺寸都会让框架的 FeatureSet 清空全部模板特征, 队伍头像和指南
+        图标随之识别不到 —— 这正是 2026-12-15 实机日志里反复出现
+        "Width and height changed from 2416x1080 to 2417x1080" 的原因。
+        """
+        capture = PhoneMirrorCaptureMethod(FakeInnerCapture(make_frame()))
+        widths = []
+        for client_w, client_h, pic_w, pic_h in (
+                (2560, 1494, 2528, 1130),
+                (2542, 1591, 2506, 1122),
+                (2560, 1528, 2528, 1130),
+                (2560, 1494, 2529, 1131),
+        ):
+            frame = make_frame(width=client_w, height=client_h,
+                               picture_rect=(16, 182, pic_w, pic_h))
+            adapted = capture.adapt_frame(frame)
+            widths.append(adapted.shape[1])
+        self.assertEqual(len(set(widths)), 1,
+                         f'画面区几像素抖动不应改变归一化帧宽: {widths}')
+
+    def test_real_resolution_change_updates_stable_size(self):
+        """横竖屏这类真实尺寸变化必须更新, 不能被滞后锁死。"""
+        capture = PhoneMirrorCaptureMethod(FakeInnerCapture(make_frame()))
+        capture.adapt_frame(make_frame(width=2560, height=1494,
+                                       picture_rect=(16, 182, 2528, 1130)))
+        self.assertGreater(capture._stable_size[0], 2000)
+        portrait = capture.adapt_frame(make_frame(width=630, height=1290,
+                                                  picture_rect=(0, 96, 630, 1100)))
+        self.assertLess(portrait.shape[1], 1000, '竖屏帧必须真的换尺寸')
+        self.assertLess(capture._stable_size[0], 1000)
+
+    def test_click_mapping_uses_independent_axes_when_size_locked(self):
+        """锁定帧宽后横纵坐标必须各用各的比例, 否则点击整体横移。"""
+        inner = FakeInnerCapture(make_frame())
+        capture = PhoneMirrorCaptureMethod(inner)
+        capture.picture_rect = (16, 182, 2506, 1122)
+        capture._stable_size = (2416, 1080)
+        x, y = capture.get_abs_cords(2416, 1080)
+        self.assertAlmostEqual(x, inner.origin[0] + 16 + 2506, places=3)
+        self.assertAlmostEqual(y, inner.origin[1] + 182 + 1122, places=3)
+
 
 class SocketFrameDecodeTest(unittest.TestCase):
     """内置引擎的解码开销不能压在任务线程上(桌面端 WGC 直接给 BGR)。"""

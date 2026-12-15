@@ -21,6 +21,12 @@ from src.phone_mirror import NORMALIZED_HEIGHT, detect_picture_rect, normalize_p
 
 logger = Logger.get_logger(__name__)
 
+# 归一化尺寸的滞后阈值(px)。投屏窗口在 WGC 重建/客户区微调时, 画面区宽度
+# 会在 2412~2417 之间一帧一变; 归一化宽度跟着变会让框架的 FeatureSet 认为
+# "分辨率变了", 每帧清空全部模板特征 —— 头像/指南图标随之识别不到, 点击也
+# 会跟着漂。这个差值远小于真实横竖屏切换, 用滞后锁住首个稳定尺寸即可。
+NORMALIZED_WIDTH_HYSTERESIS = 24
+
 
 class PhoneMirrorCaptureMethod(BaseWindowsCaptureMethod):
     """投屏窗口抓屏: 裁到手机画面区 + 归一化分辨率 + 坐标换算。
@@ -43,6 +49,8 @@ class PhoneMirrorCaptureMethod(BaseWindowsCaptureMethod):
         self.rect_key = None
         # 归一化缩放系数(目标高 / 原高)
         self.scale = 1.0
+        # 滞后锁定后的归一化尺寸; 一旦定下就不会被几像素的抖动推翻。
+        self._stable_size = None
 
     # ------------------------------------------------------------------
     # 代理: 框架会用到抓屏方法的这些接口
@@ -148,6 +156,13 @@ class PhoneMirrorCaptureMethod(BaseWindowsCaptureMethod):
 
         picture = frame[y:y + h, x:x + w]
         target_width, target_height = normalize_picture_size((w, h), self.target_height)
+        # 微小抖动不换帧尺寸: 否则 FeatureSet 每帧清缓存, 模板识别全废。
+        stable = self._stable_size
+        if (stable is not None and stable[1] == target_height
+                and abs(target_width - stable[0]) <= NORMALIZED_WIDTH_HYSTERESIS):
+            target_width, target_height = stable
+        else:
+            self._stable_size = (target_width, target_height)
         if (target_width, target_height) != (w, h):
             interpolation = cv2.INTER_AREA if target_height < h else cv2.INTER_LINEAR
             picture = cv2.resize(picture, (target_width, target_height), interpolation=interpolation)
@@ -159,12 +174,19 @@ class PhoneMirrorCaptureMethod(BaseWindowsCaptureMethod):
     # ------------------------------------------------------------------
 
     def get_abs_cords(self, x, y):
-        """帧坐标 -> 屏幕绝对坐标(把裁剪与归一化都还原回去)。"""
+        """帧坐标 -> 屏幕绝对坐标(把裁剪与归一化都还原回去)。
+
+        x/y 必须各自用「原画面区尺寸 / 归一化帧尺寸」换算: 滞后锁定后帧宽与
+        实际画面宽可能差几像素, 仍共用 y 方向的 scale 会让横坐标整体偏移。
+        """
         rect = self.picture_rect
         if rect is None:
             return self.inner.get_abs_cords(x, y)
-        scale = self.scale or 1.0
-        return self.inner.get_abs_cords(x / scale + rect[0], y / scale + rect[1])
+        source_w, source_h = rect[2], rect[3]
+        target_w, target_h = self._stable_size or (source_w, source_h)
+        scale_x = source_w / max(1, target_w)
+        scale_y = source_h / max(1, target_h)
+        return self.inner.get_abs_cords(x * scale_x + rect[0], y * scale_y + rect[1])
 
     def picture_size(self):
         """当前画面区在客户区里的尺寸, 没认出来时返回 None。"""

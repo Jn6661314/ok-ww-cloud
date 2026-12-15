@@ -94,9 +94,9 @@ class SlotYCandidatesTest(unittest.TestCase):
 
     def test_has_multiple_ratio_candidates(self):
         self.assertGreaterEqual(len(bwt.ANDROID_CHAR_SLOT_Y_CANDIDATES), 2)
-        # 第一组必须是 2026-12-05 实机标定(用户头像截图模板验证)
-        self.assertAlmostEqual(bwt.ANDROID_CHAR_SLOT_Y_CANDIDATES[0][0], 0.277, places=2)
-        self.assertAlmostEqual(bwt.ANDROID_CHAR_SLOT_Y_CANDIDATES[0][1], 0.417, places=2)
+        # 第一组必须是 2026-12-15 实机抓帧标定(旧 0.277/0.417 帧上偏低)
+        self.assertAlmostEqual(bwt.ANDROID_CHAR_SLOT_Y_CANDIDATES[0][0], 0.240, places=2)
+        self.assertAlmostEqual(bwt.ANDROID_CHAR_SLOT_Y_CANDIDATES[0][1], 0.366, places=2)
 
     def test_x_candidates_exist(self):
         # 实机 x=0.880(2.1:1 帧), 旧标定 0.909(2.2:1 帧) 都要保留

@@ -93,6 +93,17 @@ CONFIRM_BUTTON_TEXTS = ('确认', '確定', '确定', re.compile(r'确\s*认|確
 CONFIRM_BUTTON_SEARCH_BOX = (0.3, 0.3, 0.7, 0.85)
 # 安卓索拉指南左列的类别图标(PC 模板), 用于判断书是否已经打开
 ANDROID_BOOK_TAB_FEATURES = ('gray_book_quest', 'gray_book_boss', 'gray_book_weekly', 'gray_book_all_monsters')
+# 左列四个类别图标在归一化帧上的预期纵向位置(相对帧高)。实测 808 高画面里
+# 分别是 y≈191/323/461/729。笔画 IoU 只有 0.4 出头时经常把「每日」匹配到
+# 下面几行的图标上(实测 quest 命中 y=717), 点进去自然是错的页面。低置信
+# 匹配必须再做一次位置合理性校验, 超过半个行距就判为误匹配。
+ANDROID_BOOK_TAB_Y_RATIOS = {
+    'gray_book_quest': 191 / 808,
+    'gray_book_boss': 323 / 808,
+    'gray_book_weekly': 461 / 808,
+    'gray_book_all_monsters': 729 / 808,
+}
+ANDROID_BOOK_TAB_Y_TOLERANCE = 0.09
 # 首领书里的「无音区」子分类: PC 端 open_boss_book 点写死 (0.24, 0.73),
 # 但移动端(手机投屏)书页布局完全不同 —— 实测日志 2026-12-02:
 #   left_click wuyin (461, 788) -> can't find boss_proceed -> 每日任务中断
@@ -148,15 +159,21 @@ ANDROID_TEAM_BAR_SCALE = 0.58  # 手游头像缩放到 PC 头像尺度的系数
 # 投屏画面区比例会在 2.2:1 与 2.1:1 之间抖动, 同一头像在不同比例帧里的
 # 归一化 y 会整体偏移; 因此给出多组候选(本次实测组排第一), 识别时逐组
 # 尝试并选"认出头像最多且置信度最高"的一组, 不再只信单一标定。
-ANDROID_CHAR_SLOT_CENTER_Y = (0.277, 0.417, 0.558)
+ANDROID_CHAR_SLOT_CENTER_Y = (0.240, 0.366, 0.492)
 ANDROID_CHAR_SLOT_Y_CANDIDATES = (
-    (0.277, 0.417, 0.558),  # 2026-12-05 实机标定(用户头像截图模板验证, 当前主用)
-    (0.259, 0.403, 0.547),  # 旧标定, 实测也很接近(差 9~11px), 兼容
+    # 2026-12-15 实机标定(最大化 2560x1494 投屏窗, 20:9 横屏): 队伍栏两个
+    # 头像中心落在归一化 1080 帧的 y≈259/395, 比旧标定高 40~55px。搜索框半
+    # 径只有 40px, 旧值只能擦到头像边缘, 平方根识别不到 —— 新值排第一。
+    (0.240, 0.366, 0.492),
+    (0.277, 0.417, 0.558),  # 2026-12-05 旧标定(在本次画面上偏低)
+    (0.259, 0.403, 0.547),  # 更早的标定, 兼容
     (0.166, 0.305, 0.444),  # 早期误标(缓存帧), 留作其它画面比例兜底
     (0.154, 0.300, 0.446),
 )
-# 头像中心 x 比例候选(相对帧宽)。实机 2.1:1 帧实测 0.880, 早期 2.2:1 标定 0.909。
-ANDROID_CHAR_CENTER_X_CANDIDATES = (0.880, 0.909)
+# 头像中心 x 比例候选(相对帧宽)。2026-12-15 抓真实投屏帧核对: 0.909 正对
+# 头像中心, 0.880 偏左约 73px —— 搜索框半径只有 40px, 用它必然擦不到头像,
+# 这就是"只认出 2 个头像/认不出当前角色"的直接原因。0.880 留作其它画面比例兜底。
+ANDROID_CHAR_CENTER_X_CANDIDATES = (0.909, 0.880)
 ANDROID_TEAM_VOTE_WINDOW = 7  # 投票窗口(最近 N 次识别)
 ANDROID_TEAM_LOCK_MIN_VOTES = 3  # 连续一致次数达到即锁定
 ANDROID_TEAM_RECHECK_INTERVAL = 15  # 已锁定后复检间隔(秒), 用于自动跟随换队
@@ -2428,6 +2445,17 @@ class BaseWWTask(BaseTask):
 
     def claim_mail(self):
         self.info_set('current task', 'claim mail')
+        if self.is_adb():
+            # 手机端邮件入口的位置与 PC 完全不同, 下面两个固定点是 PC 布局;
+            # 在投屏画面上点下去会落到别的按钮, 之后 ensure_main 回不来,
+            # 整条每日任务报"请在大世界并在队伍中开始"。没有邮件图标模板时
+            # 宁可跳过, 也不能盲点破坏后续任务。
+            if self.in_team_and_world():
+                self.log_info('安卓/投屏端跳过邮件领取: 无可用邮件图标模板, '
+                              '避免 PC 固定坐标误点导致每日任务中断')
+                return
+            self.ensure_main(time_out=10)
+            return
         self.back(after_sleep=1.5)
         self.click(0.64, 0.95, after_sleep=1)
         self.click(0.14, 0.9, after_sleep=1)
@@ -2632,6 +2660,17 @@ class BaseWWTask(BaseTask):
             self.log_debug(f'find_android_book_tab: {feature} not matched in the left column')
             return None
         x, y, width, height, score = hit
+        # 低置信匹配必须核对纵向位置: 实测 quest(IoU=0.44)曾命中 y=717,
+        # 落在 weekly/all_monsters 那几行上, 点进去是错的类别, 之后的领取
+        # 坐标全错。正确图标的预期 y 是固定的, 偏出半个行距就当没找到。
+        expected = ANDROID_BOOK_TAB_Y_RATIOS.get(feature)
+        if expected is not None:
+            ratio = y / max(1, frame.shape[0])
+            if abs(ratio - expected) > ANDROID_BOOK_TAB_Y_TOLERANCE:
+                self.log_debug(
+                    f'find_android_book_tab: {feature} rejected @ y={y} '
+                    f'(ratio={ratio:.3f}, expected={expected:.3f}, iou={score:.3f})')
+                return None
         self.log_debug(f'find_android_book_tab: {feature} @ ({x},{y}) iou={score:.3f}')
         return Box(x=x - width // 2, y=y - height // 2, width=width, height=height,
                    confidence=score, name=feature)

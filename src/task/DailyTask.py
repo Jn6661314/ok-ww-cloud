@@ -575,6 +575,15 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
 
     def claim_mail(self):
         self.info_set('current task', 'claim mail')
+        if self.is_adb():
+            # 手机投屏不是 PC 布局, 固定坐标 (0.64,0.95)/(0.14,0.9) 会点在
+            # 别的按钮上, 随后 ensure_main 超时 -> "请在大世界并在队伍中开始"。
+            # 详见 BaseWWTask.claim_mail 的说明。
+            if self.in_team_and_world():
+                self.log_info('安卓/投屏端跳过邮件领取(避免 PC 固定坐标误点)')
+                return
+            self.ensure_main(time_out=10)
+            return
         self.back(after_sleep=1.5)
         self.click(0.64, 0.95, after_sleep=1)
         self.click(0.14, 0.9, after_sleep=1)
