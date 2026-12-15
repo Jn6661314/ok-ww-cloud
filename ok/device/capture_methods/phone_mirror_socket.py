@@ -31,7 +31,8 @@ import numpy as np
 from ok.device.capture_methods.base import BaseCaptureMethod
 from ok.util.logger import Logger
 
-from src.phone_mirror import NORMALIZED_HEIGHT, detect_picture_rect, normalize_picture_size
+from src.phone_mirror import (NORMALIZED_HEIGHT, detect_picture_rect, detect_picture_rect_legacy,
+                              normalize_picture_size)
 
 logger = Logger.get_logger(__name__)
 
@@ -430,19 +431,42 @@ class PhoneMirrorSocketCaptureMethod(BaseCaptureMethod):
             logger.warning(f'手机投屏: NV12 转色失败({e})')
             return None
 
+    @staticmethod
+    def _rect_is_valid(rect, width, height):
+        """画面区矩形必须在整幅之内, 否则归一化/换算全错。"""
+        if rect is None:
+            return False
+        x, y, w, h = rect
+        return (w > 0 and h > 0 and x >= 0 and y >= 0
+                and x + w <= width and y + h <= height)
+
     def adapt_frame(self, frame):
         """裁到手机画面区(去黑边)并归一化分辨率。"""
         height, width = frame.shape[:2]
         key = (width, height)
-        if key != self.rect_key:
-            self.rect_key = key
-            self.picture_rect = detect_picture_rect(frame)
-            if self.picture_rect is None:
-                logger.warning(f'手机投屏: 认不出画面区({width}x{height}), 先按整幅处理')
-            else:
-                x, y, w, h = self.picture_rect
-                logger.info(f'手机投屏画面区: x={x} y={y} {w}x{h} (整幅 {width}x{height}, '
-                            f'比例 {w / max(1, h):.3f})')
+        # 认不出画面区时**不要缓存失败结果**, 也不要留下"半成功"状态:
+        # 投屏窗口刚打开/手机还没投出画面时首帧是全黑, 定位当然失败; 帧尺寸不变的话
+        # rect_key 再也不会变, picture_rect 会永久停在 None —— 之后所有坐标都按
+        # "整幅"换算, 触点在手机上偏到边角(实测触点比例恒为 1.0)。
+        # 另外定位结果可能越界(工具条/浏览器边框被当成画面), 那种矩形同样不能用:
+        # 越界时先退到旧规则, 仍不行就丢缓存 0.5s 后重试。
+        if key != self.rect_key or self.picture_rect is None:
+            now = time.monotonic()
+            if key != self.rect_key or now - self._rect_retry_at >= 0.5:
+                self._rect_retry_at = now
+                found = detect_picture_rect(frame)
+                if not self._rect_is_valid(found, width, height):
+                    found = detect_picture_rect_legacy(frame)
+                if self._rect_is_valid(found, width, height):
+                    self.picture_rect = found
+                    self.rect_key = key
+                    x, y, w, h = found
+                    logger.info(f'手机投屏画面区: x={x} y={y} {w}x{h} (整幅 {width}x{height}, '
+                                f'比例 {w / max(1, h):.3f})')
+                else:
+                    self.picture_rect = None
+                    self.rect_key = None
+                    logger.warning(f'手机投屏: 认不出画面区({width}x{height}), 先按整幅处理')
         rect = self.picture_rect
         if rect is None:
             self.scale = 1.0

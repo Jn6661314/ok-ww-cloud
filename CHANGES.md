@@ -9,13 +9,14 @@
 
 ---
 
-## 2026-12-15 v1.9.9 手机投屏：大招释放 / 编队识别 / 书页等级与开始挑战（部分实机验证）
+## 2026-12-15 v1.10.0 手机投屏：大招释放 / 编队识别 / 书页等级与开始挑战（部分实机验证）
 
 - **角色整局不放大招**：投屏画面里 PC 的 `box_liberation`（能量白点）和冷却框都落在空地上，白点占比恒 0、`has_cd('liberation')` 也读同一块空框，于是角色脚本里的"能不能放"永远失真，一局下来一次解放都不放。改成手游不猜能量：`BaseChar.phone_mirror_click_liberation()` 先点一次 `r`（`phone_mirror_keymap` 已校准的触点），再看有没有进入解放动画，1.8s 内没动画就安静返回 False（不报警、不判脱战）；`BaseCombatTask.phone_mirror_try_liberation()` 在 `combat_once` 循环里每 3.5s 兜底盲点一次，能量没满时游戏自己忽略这一下，满了就当场放。
 - **编队/当前角色认成「漂泊者、yuanwu、忌炎」**：一是全局模板库几百张脸一起排名，手游小头像经常把爱弥斯认成漂泊者、达妮娅认成 yuanwu；二更重要的是配置里的编队还是老默认值 `Rover,Yuanwu,Jiyan`，识别结果照着这份错编队去比对。新增 `android_team_avatars.identify_slot_in()` / `norm_char_name()`：只在本局编队这三个人里挑，配队外名字一律不返回；`read_team(..., allowed=)` 与 `android_current_char_from_team_bar()` 同步改成归一化比较，并要求"可见两人互不重复 + 恰好缺一人"才下结论。用户当前编队已写入配置：`Aemeath / Chisa / Shorekeeper`。实机日志已从"认错人"变为 `队伍栏显示当前角色是 Labels.char_aemeath, 纠正脚本下标 1 -> 0`。
 - **战歌重奏等模式点完「直接挑战」卡住**：点完直接挑战弹的是详情页——左列「推荐等级40/50/…/90」、右下「单人挑战」，不点这两个按钮永远进不了队伍界面。新增 `book_level_boxes()`（OCR 认「推荐等级NN」按等级排序）与 `select_book_challenge_level()`（点最高等级 → 点「单人挑战」/「开始挑战」），`click_on_book_target()` 在投屏分支里先走这一步再等队伍界面；没有详情页的模式（直接进队伍）会自动跳过。
 - **开打十几秒就被判脱战**：`target_visible()` 只看 PC 的锁定标志，投屏只有敌人头顶血条 → `target_enemy` 连续失败后 `reset_to_false`。改为投屏也接受"血条可见即视为有目标"，并在重锁失败时多等 2s 再确认一次（`phone mirror retarget retry`）。
 - 键位表 `y`（锁敌）已删除（手游靠普攻自动索敌）；`phone_mirror_keymap` 校准项 18 → 17。
+- **投屏触点全偏（点哪都飞到边角）**：`ok/device/capture_methods/phone_mirror_socket.py` 的 `adapt_frame()` 把「认不出画面区」当成一次性的、可缓存的结果 —— 投屏窗口刚打开或手机还没投出画面时首帧全黑，定位失败后 `rect_key` 已按帧尺寸记下，函数再也不会重试，`picture_rect` 永久停在 `None`，之后所有坐标都按「整幅」换算，触点被 clamp 到屏幕边角（单测里触点比例恒为 1.0 就是这么来的）。另外定位可能返回越界矩形（工具条/边框被当成画面），旧代码会保留这个坏矩形、只是不裁切，坐标同样错。现在改成：定位结果先过 `_rect_is_valid()`（必须在整幅之内），越界就退到 `detect_picture_rect_legacy()`；仍认不出就清掉 `rect_key` + `picture_rect`，0.5s 限频重试，绝不留半成功状态。新增 `tests/TestPhoneMirrorRectRetry.py` 2 项回归（首帧全黑 → 有画面后必须重新定位成功、触点比例回到画面区中心）。
 - 实机验证到的部分：书页 OCR 全链路（讨伐强敌 → 直接挑战 → 队伍界面 → 开启挑战）、自动战斗持续普攻并造成伤害、队伍栏当前角色纠正、投屏点击坐标按客户区实际尺寸换算。**手机被收走后大招盲点、详情页选等级、吸收按钮、多轮循环未再实机复跑**，等下次插上手机确认。
 
 ---
