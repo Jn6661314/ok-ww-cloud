@@ -606,6 +606,37 @@ class BaseChar:
         self._echo_available = False
         self._resonance_available = False
 
+    def phone_mirror_click_liberation(self, send_click=False, wait=1.8, retry_gap=1.2):
+        """投屏专用: 盲点一次大招按钮, 用解放动画判断有没有放出去。
+
+        Args:
+            send_click: 等待期间是否顺带普攻(部分角色的解放需要点一下才起手)
+            wait: 点完后最多等多久的解放动画
+            retry_gap: 两次盲点之间的最小间隔, 避免每帧都去点
+
+        Returns:
+            bool: 真的进入了解放动画返回 True, 否则 False(不报警)
+        """
+        now = time.time()
+        if now - getattr(self, '_lib_try_at', 0) < retry_gap:
+            return False
+        self._lib_try_at = now
+        sent = self.send_liberation_key()
+        if sent is False:
+            self.logger.debug('投屏: 大招键未送达(未校准 r 键?)')
+            return False
+        start = time.time()
+        while time.time() - start < wait:
+            if self.task.in_liberation:
+                self.logger.debug('投屏: 大招已释放(检测到解放动画)')
+                return True
+            if send_click:
+                self.click(interval=0.2)
+            else:
+                self.task.next_frame()
+                self.task.sleep(0.1)
+        return False
+
     def click_liberation(self, con_less_than=-1, send_click=False, wait_if_cd_ready=0.1,
                          animation_min_duration=0, click_f=True):
         """尝试点击并释放共鸣解放。
@@ -625,6 +656,14 @@ class BaseChar:
         if con_less_than > 0:
             if self.get_current_con() > con_less_than:
                 return False
+        if base_char_color_helper.is_phone_mirror(self.task) and not self.task.in_liberation:
+            # 投屏下判"大招能不能放"这条路根本走不通: 能量白点读的是 PC 布局的
+            # box_liberation, 冷却判定 get_cd 也是 PC 的那个框, 手游画面上两块
+            # 全是空地 -> 结果就是整局一次解放都不放(用户: "还是不会放大招")。
+            # 手游里点到一个没好按钮只是白点一下, 没有任何副作用, 所以这里改成
+            # 盲点: 每次轮转最多试一次, 点完看有没有进入解放动画; 没有就安静
+            # 返回 False, 不报警也不判定脱战。
+            return self.phone_mirror_click_liberation(send_click=send_click)
         self.logger.debug(f'click_liberation start')
         start = time.time()
         last_click = 0
@@ -976,8 +1015,22 @@ class BaseChar:
                                                     self.task.get_box_by_name('box_echo'))
 
     def current_liberation(self):
-        """获取当前共鸣解放UI白色像素百分比。"""
+        """获取当前共鸣解放UI白色像素百分比。
+
+        投屏下按已校准的 r 键位取样(见 base_char_color_helper.liberation_box):
+        PC 的 ``box_liberation`` 在手游画面上落在场地中央, 永远读到 0 白点 ->
+        大招判定为不可用, 整局都不放解放。
+        """
         color = base_char_color_helper.skill_color(self.task, text_white_color)
+        if base_char_color_helper.is_phone_mirror(self.task):
+            box = base_char_color_helper.liberation_box(self.task)
+            if box is not None:
+                percent = self.task.calculate_color_percentage(color, box)
+                now = time.time()
+                if now - getattr(self, '_lib_pct_log_at', 0) > 2:
+                    self._lib_pct_log_at = now
+                    self.logger.debug(f'投屏大招按钮白色占比 {percent:.3f}')
+                return percent
         return self.task.calculate_color_percentage(color, self.task.get_box_by_name('box_liberation'))
 
     def flying(self):

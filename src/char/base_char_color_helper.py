@@ -24,3 +24,26 @@ def skill_color(task, color):
     for channel, (low, high) in color.items():
         widened[channel] = (max(0, low - WHITE_TOLERANCE), min(255, high + WHITE_TOLERANCE))
     return widened
+
+
+def liberation_box(task, half=0.030):
+    """投屏下大招按钮的取样框: 围绕已校准的 r 键位画一个小方框。
+
+    ``box_liberation`` 是 PC 布局的固定框, 投屏画面上它落在场地中央,
+    读到的白色占比恒为 0 -> ``liberation_available()`` 永远 False ->
+    角色从头到尾不放共鸣解放(用户: "怎么不会放大招")。
+    手游的大招就是右下那个圆形按钮, 而它的位置键位表里已经校准过, 直接用它。
+    """
+    try:
+        from src import phone_mirror_keymap as keymap
+        point = keymap.lookup('r')
+    except Exception:
+        point = None
+    if point is None:
+        return None
+    box_of_screen = getattr(task, 'box_of_screen', None)
+    if not callable(box_of_screen):
+        return None
+    x, y = float(point[0]), float(point[1])
+    return box_of_screen(max(0.0, x - half), max(0.0, y - half),
+                         min(1.0, x + half), min(1.0, y + half))

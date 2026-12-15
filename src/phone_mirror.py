@@ -318,7 +318,10 @@ def normalized_frame_size(frame_size, target_height=NORMALIZED_HEIGHT):
 # 用一个较宽的区间覆盖, 再由"最大连通域"这一条把工具条/小图标排除掉。
 PHONE_ASPECT_LANDSCAPE = 2.16
 PHONE_ASPECT_PORTRAIT = 1.0 / PHONE_ASPECT_LANDSCAPE
-ASPECT_TOLERANCE = 0.5
+# 容差不能再放大: 0.5 时整个客户区(2560x1494, 比例 1.714)也会被当成"手机
+# 画面", 帧被纵向拉伸 1.3 倍, 识图退化、点击整体下移(实机 2026-12-15
+# 刷4C 就是这样点到 (0.699,0.824) 而不是 (0.676,0.681))。
+ASPECT_TOLERANCE = 0.25
 
 # 画面区至少占整幅的多少, 才当成"手机画面"(排除窗口里的小控件)。
 MIN_PICTURE_AREA_RATIO = 0.25
@@ -327,7 +330,15 @@ MIN_PICTURE_AREA_RATIO = 0.25
 EDGE_DARK_MAX = 48
 EDGE_FLAT_STD = 8
 EDGE_MIN_BAND = 24
-EDGE_MAX_BAND = 150
+# 投屏窗口最大化后上下黑边各约 171px(客户区 1494 高), 原来只裁 150px
+# 根本裁不到画面, 于是整条黑边留在帧里把比例带偏。
+EDGE_MAX_BAND = 300
+
+# 黑边(letterbox)识别: 整行/整列里 >=BAR_DARK_COVER 的像素都接近纯黑,
+# 就认为是黑边。NectarLink 的手机画面永远是"上下黑边包着画面", 比靠内容
+# 连通域猜要稳得多。
+BAR_DARK_MAX = 10
+BAR_DARK_COVER = 0.9
 
 
 def grab_full_screen(grab=None):
@@ -399,6 +410,51 @@ def _trim_uniform_edges(gray, rect, dark_max=EDGE_DARK_MAX, flat_std=EDGE_FLAT_S
     if abs(new_ratio - target) < abs(old_ratio - target):
         return (x, top, w, bottom - top)
     return rect
+
+
+def locate_picture_rect_by_bars(frame, dark_max=BAR_DARK_MAX, cover=BAR_DARK_COVER,
+                                min_ratio=MIN_PICTURE_AREA_RATIO):
+    """按"上下/左右纯黑边"直接切出手机画面区。
+
+    NectarLink 桌面端的手机画面永远嵌在纯黑背景里(实机 2026-12-15:
+    客户区 2560x1494, 画面区 (0,171,2560,1152), 上下各 171px 纯黑)。
+    比"按内容找最大连通域"稳: 游戏里大片的暗色场景不会让结果跑偏,
+    窗口没最大化/换了分辨率也能自适应。
+
+    Returns:
+        (x, y, w, h) 相对传入帧; 没有明显黑边或结果不像手机比例时返回 None。
+    """
+    gray = to_gray(frame)
+    if gray is None or gray.size == 0:
+        return None
+    height, width = gray.shape[:2]
+    if height < 32 or width < 32:
+        return None
+    dark = gray <= dark_max
+    rows = dark.mean(axis=1)
+    cols = dark.mean(axis=0)
+    top = 0
+    while top < height and rows[top] >= cover:
+        top += 1
+    bottom = height
+    while bottom > top and rows[bottom - 1] >= cover:
+        bottom -= 1
+    left = 0
+    while left < width and cols[left] >= cover:
+        left += 1
+    right = width
+    while right > left and cols[right - 1] >= cover:
+        right -= 1
+    w, h = right - left, bottom - top
+    if w < width * min_ratio or h < height * min_ratio:
+        return None
+    if (top == 0 and bottom == height and left == 0 and right == width):
+        return None  # 整幅都不是黑边包着的, 交给内容定位
+    ratio = w / float(max(1, h))
+    nearest = min(abs(ratio - a) for a in (PHONE_ASPECT_LANDSCAPE, PHONE_ASPECT_PORTRAIT))
+    if nearest > ASPECT_TOLERANCE:
+        return None
+    return (int(left), int(top), int(w), int(h))
 
 
 def locate_picture_rect(frame, aspects=None, aspect_tolerance=ASPECT_TOLERANCE,
@@ -542,9 +598,16 @@ def locate_picture_rect_smart(frame, window=None, prefer_full_screen=False,
         if rect is None:
             return False
         x, y, w, h = rect
-        return (w >= width * 0.25 and h >= height * 0.25
+        if not (w >= width * 0.25 and h >= height * 0.25
                 and x >= -2 and y >= -2
-                and x + w <= width + 2 and y + h <= height + 2)
+                and x + w <= width + 2 and y + h <= height + 2):
+            return False
+        # 比例必须真的像手机: 整块客户区(1.714)绝不能当画面区, 否则帧被拉伸、
+        # 点击整体偏移(见 ASPECT_TOLERANCE 注释)。
+        ratio = w / float(max(1, h))
+        nearest = min(abs(ratio - a)
+                      for a in (PHONE_ASPECT_LANDSCAPE, PHONE_ASPECT_PORTRAIT))
+        return nearest <= ASPECT_TOLERANCE
 
     # 第 1 层: 截全屏 -> 在窗口范围内定位 -> 换算回客户区。
     if prefer_full_screen:
@@ -566,6 +629,12 @@ def locate_picture_rect_smart(frame, window=None, prefer_full_screen=False,
                     return rect
         except Exception as e:
             _log(f'投屏画面区: 全屏定位失败, 回退内容定位({e})')
+
+    # 第 1 层半: 直接按上下黑边切。投屏窗口无论最大化与否都适用, 也最快。
+    rect = locate_picture_rect_by_bars(frame)
+    if acceptable(rect):
+        _log(f'投屏画面区(黑边定位): {rect} 客户区 {width}x{height}')
+        return rect
 
     # 第 2 层: 客户区帧内容定位。
     rect = locate_picture_rect(frame)

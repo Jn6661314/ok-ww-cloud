@@ -61,7 +61,10 @@ CALIBRATION_KEYS = [
     ('f2', '索拉指南 F2'),
     ('battle_pass', '先约电台'),
     ('space', '跳跃'),
-    ('y', '锁敌 Y'),
+    # 手游没有「锁敌键」按钮: 锁敌是自动的(普攻/技能命中即锁)。
+    # 以前这一项会被校准到左下摇杆区, 每轮重锁都往空地连点,
+    # 表现就是「一直按一个莫名其妙的位置」。
+    # 已移除 -> CombatCheck.tap_target 在投屏下改用一次普攻代替锁敌。
     # 普攻不是 send_key, 但同样需要屏幕坐标; 自动定位会填它, 手动也能点。
     ('attack', '普攻按钮'),
     # 移动摇杆的四个方向。手游只认触点, w/a/s/d 的 keydown/keyup 会变成
@@ -128,7 +131,13 @@ def shared_path():
     绿色包每次升级都解压到新目录, 而键位表原本只放在各自目录的 configs 下,
     于是"上次明明保存了, 下次打开又没了"。写一份到用户目录, 新目录第一次
     启动时从那里接回来；两边都写, 后续哪边改了都能对上。
+
+    ``OKWW_KEYMAP_SHARED_DIR`` 可以把共享份指到临时目录(测试用), 这样既能
+    测"本地/共享哪份新用哪份", 又不会碰用户真实的键位表。
     """
+    override = os.environ.get('OKWW_KEYMAP_SHARED_DIR')
+    if override:
+        return os.path.join(override, f'{KEYMAP_FILE_NAME}.json')
     if os.environ.get('OKWW_CONFIG_DIR') or os.environ.get('OKWW_KEYMAP_NO_SHARED'):
         # 测试把配置目录指到临时目录(或显式禁用了共享份),
         # 绝不能顺手读写真实用户目录里的那份。
@@ -187,27 +196,36 @@ def _parse_file(path):
 def _read_file():
     """读盘(带 mtime 节流)。
 
-    本地 configs 里没有时回退到用户目录那份 —— 换版本目录后首次启动就能
-    接回上次的键位, 不会"保存过又没了"。
+    本地 configs 与用户目录共用一份时**按修改时间取新的那份**:
+    以前固定"本地优先", 于是绿色包目录里留着一份旧的自动定位结果时,
+    用户后来在校准窗口里手点的键(写到了更新的用户目录那份)完全不生效
+    —— 表现就是"自定义映射失效"。两份都没有时返回空表, 并且清掉缓存,
+    免得用上已经清掉的键位。
     """
     path = keymap_path()
-    try:
-        mtime = os.path.getmtime(path)
-    except OSError:
-        shared = shared_path()
-        if shared and shared != path and os.path.isfile(shared):
-            mapping, offset = _parse_file(shared)
-            _cache['offset'] = offset
-            return None, mapping
-        # 文件被删掉(测试/用户清理)时不能留着上一次的映射/偏移, 否则后续
-        # 点击会莫名整体挪一下, 或者用上已经清掉的键位。
+    candidates = [(path, None)]
+    shared = shared_path()
+    if shared and shared != path:
+        candidates.append((shared, None))
+    best = None
+    for candidate, _ in candidates:
+        try:
+            mtime = os.path.getmtime(candidate)
+        except OSError:
+            continue
+        if not os.path.isfile(candidate):
+            continue
+        if best is None or mtime > best[0]:
+            best = (mtime, candidate)
+    if best is None:
         _cache['mtime'] = None
         _cache['map'] = {}
         _cache['offset'] = (0.0, 0.0)
         return None, {}
+    mtime, chosen = best
     if _cache['mtime'] == mtime and _cache['map'] is not None:
         return mtime, _cache['map']
-    mapping, offset = _parse_file(path)
+    mapping, offset = _parse_file(chosen)
     _cache['mtime'] = mtime
     _cache['map'] = mapping
     _cache['offset'] = offset

@@ -113,11 +113,13 @@ ANDROID_BOOK_TAB_FEATURES = ('gray_book_quest', 'gray_book_boss', 'gray_book_wee
 # 下面几行的图标上(实测 quest 命中 y=717), 点进去自然是错的页面。低置信
 # 匹配必须再做一次位置合理性校验, 超过半个行距就判为误匹配。
 ANDROID_BOOK_TAB_Y_RATIOS = {
-    'gray_book_quest': 191 / 808,
-    'gray_book_boss': 323 / 808,
-    'gray_book_weekly': 461 / 808,
-    'gray_book_all_monsters': 729 / 808,
+    'gray_book_quest': 0.176,
+    'gray_book_boss': 0.304,
+    'gray_book_weekly': 0.437,
+    'gray_book_all_monsters': 0.548,
 }
+# 左列页签的横向位置(相对帧宽)。实机 2026-12-15 量测: 图标列中心 x≈0.062。
+ANDROID_BOOK_TAB_X_RATIO = 0.062
 ANDROID_BOOK_TAB_Y_TOLERANCE = 0.09
 # 首领书里的「无音区」子分类: PC 端 open_boss_book 点写死 (0.24, 0.73),
 # 但移动端(手机投屏)书页布局完全不同 —— 实测日志 2026-12-02:
@@ -131,6 +133,45 @@ ANDROID_BOOK_SUB_TAB_FEATURES = {
 # 无音区图标不在 PC 的 0.24/0.73; 给一个较宽的面板区域让模板自己找。
 ANDROID_BOOK_SUB_TAB_BOX = (0.0, 0.12, 0.55, 0.92)
 ANDROID_BOOK_SUB_TAB_THRESHOLD = 0.55
+# ---- 移动端书页: 全部靠 OCR 认文字定位, 不用比例/固定坐标 ----------------
+# 外层四个类别图标本身没有文字(OCR 认不到), 但书页左列永远是文字分类行:
+#   ［素材获取］培养目标 / 模拟领域 / 凝素领域 / 讨伐强敌 / 战歌重奏 /
+#              无音清剿 / 残象聚落
+# 所以"书打开了吗"= OCR 认到任意一行分类文字; "点哪个分类"= OCR 点对应文字。
+# 认文字对分辨率、UI 缩放、语言切换都免疫, 也不会因为图标高亮变色而失配。
+BOOK_PAGE_TEXTS = ('素材获取', '培养目标', '模拟领域', '凝素领域', '讨伐强敌',
+                   '战歌重奏', '无音清剿', '残象聚落', '索拉指南', '残象探寻')
+BOOK_TAB_TEXTS = {
+    'gray_book_boss': ('讨伐强敌', '讨伐'),
+    'gray_book_weekly': ('战歌重奏', '战歌'),
+    'gray_book_quest': ('培养目标', '每日任务'),
+    'gray_book_all_monsters': ('残象聚落', '无音清剿'),
+}
+# 分类文字所在区域: 书页左半边的列表列。
+BOOK_TEXT_SEARCH_BOX = (0.0, 0.04, 0.40, 0.96)
+# 二级分类(PC 端 open_boss_book 的 name) 对应的文字。
+BOOK_SUB_TAB_TEXTS = {
+    'moni': ('模拟领域',),
+    'ningsu': ('凝素领域', '凝素'),
+    'qiangdi': ('讨伐强敌', '讨伐'),
+    'zhange': ('战歌重奏', '战歌'),
+    'wuyin': ('无音清剿', '无音'),
+    'canxiang': ('残象聚落', '残象'),
+    'mengyan': ('梦魇',),
+}
+# 列表行尾的挑战按钮: 移动端是「直接挑战」, PC 是「前往挑战」。
+BOOK_PROCEED_TEXTS = ('直接挑战', '前往挑战', '挑战', '前往')
+# 点「直接挑战」后弹出的详情页(讨伐强敌/战歌重奏/无音清剿/凝素领域/模拟领域
+# 都是这一套): 左列是「推荐等级NN」, 右下是「单人挑战」。不点这两个按钮永远
+# 进不了队伍界面。
+BOOK_LEVEL_SEARCH_BOX = (0.03, 0.10, 0.42, 0.70)
+BOOK_SINGLE_SEARCH_BOX = (0.55, 0.75, 1.0, 0.95)
+BOOK_SINGLE_CHALLENGE_TEXTS = ('单人挑战', '双人挑战', '开始挑战', '开启挑战', '挑战')
+BOOK_PROCEED_SEARCH_BOX = (0.0, 0.05, 1.0, 0.96)
+# 移动端点完「直接挑战」进的是队伍界面(底部「快速编队 / 开启挑战」),
+# PC 的 team_screen 模板在投屏上认不出来, 用文字代替。
+TEAM_SCREEN_TEXTS = ('开启挑战', '快速编队', '队伍')
+TEAM_SCREEN_SEARCH_BOX = (0.0, 0.0, 1.0, 1.0)
 # MuMu 手游只有 1/2 两颗切换键, 对应当前编队中不在场的两个队友。
 # 队伍识别以配置的编队为准, 不在战斗期间做画面 OCR(技能特效/伤害数字
 # 会干扰徽章识别, 造成误判)。
@@ -545,6 +586,24 @@ class BaseWWTask(BaseTask):
         return self.find_f_with_text(target_text=[re.compile('领取|領取|Claim', re.IGNORECASE)])
 
     def find_f_with_text(self, target_text=None):
+        phone_mirror = getattr(getattr(self, 'touch', None), 'is_phone_mirror', False) is True
+        if phone_mirror and target_text is not None:
+            # 手机投屏没有“F 拾取键”: 手游的拾取/吸收是屏幕上的按钮 —— 右上那条
+            # 胶囊形的「吸收」(带六边形声骸图标)。以前这套一律去找 PC 那个白框
+            # F 图标, 投屏画面上根本没有 -> 掉落的声骸一个都吸不上。
+            # 这里改成 OCR 认「吸收」四个字, 点文字中心(按钮都在文字上),
+            # 认不到就当没有可吸收的东西, 不猜位置。
+            try:
+                found = self.ocr(0.0, 0.0, 1.0, 1.0, match=['吸收', 'Absorb']) or []
+            except Exception as e:
+                self.log_debug(f'手机投屏: OCR 吸收按钮失败 {e}')
+                found = []
+            if not found:
+                return None
+            box = sorted(found, key=lambda b: b.y)[0]
+            self.click_box(box, after_sleep=0.6)
+            self.log_info(f'手机投屏: 点「吸收」按钮 {box}')
+            return box
         f = self.find_one(Labels.pick_up_f_hcenter_vcenter, box=self.f_search_box, threshold=0.8)
         if not f:
             return None
@@ -1093,7 +1152,10 @@ class BaseWWTask(BaseTask):
 
     def pick_echo(self):
         if self.find_f_with_text(target_text=self.absorb_echo_text()):
-            self.send_key('f')
+            # 投屏下 find_f_with_text 已经点过「吸收」按钮, 再补一个 f 键会在
+            # 画面中间多按一下(那个点是校准出来的交互位, 不是吸收按钮)。
+            if getattr(getattr(self, 'touch', None), 'is_phone_mirror', False) is not True:
+                self.send_key('f')
             if not self.handle_claim_button():
                 self.log_debug('found a echo picked')
                 return True
@@ -1798,7 +1860,7 @@ class BaseWWTask(BaseTask):
             self._android_pc_face_bank = bank
         return bank
 
-    def android_team_avatar_slots(self, frame=None):
+    def android_team_avatar_slots(self, frame=None, allowed=None):
         """血条定位 + 头像识别, 返回 (frame, slots)。slots 元素见 read_team。
 
         注意: 手游队伍栏一次只画两个头像, 所以这里拿到的槽位数**不等于**队伍
@@ -1809,7 +1871,8 @@ class BaseWWTask(BaseTask):
             frame = self.executor.nullable_frame()
         if frame is None:
             return None, []
-        slots = ava.read_team(frame, self.android_avatar_store(), self.android_pc_face_bank())
+        slots = ava.read_team(frame, self.android_avatar_store(),
+                              self.android_pc_face_bank(), allowed=allowed)
         return frame, slots
 
     def android_learn_visible_avatars(self, slots, frame=None, min_score=0.90):
@@ -2554,10 +2617,50 @@ class BaseWWTask(BaseTask):
         current_index = getattr(self, '_android_current_index', 0)
         if not isinstance(current_index, int) or not 0 <= current_index < team_size:
             current_index = 0
+        # 脚本维护的下标只是"我以为", 会漂移(切人失败/被 BOSS 打断/切人键没映射成功)。
+        # 手机队伍栏一次只画 2 个头像, 消失的那个才是当前出战角色 —— 用画面反查一次,
+        # 认准了就纠正下标, 免得拿错角色的连招轴打怪(表现: 只会切人不放技能)。
+        detected = self.android_current_char_from_team_bar()
+        if detected is not None and detected != current_index:
+            self.log_info(f'手机投屏: 队伍栏显示当前角色是 {self.android_configured_team()[detected]}, '
+                          f'纠正脚本下标 {current_index} -> {detected}')
+            current_index = detected
         self._android_current_index = current_index
         self.log_debug(
             f'in_team(android): in world ({reason}), team_size={team_size}, current={current_index}')
         return True, current_index, team_size
+
+    def android_current_char_from_team_bar(self):
+        """从队伍栏反推当前出战角色, 返回配置编队里的下标; 认不准返回 None。
+
+        手游队伍栏只显示**待命**的队员(3 人队常态 2 个头像), 当前出战角色的头像
+        被收起 —— 所以「配置编队里没出现在画面上的那个」就是当前角色。
+        只在槽位/头像都认得出、且恰好少一个人时下结论, 否则返回 None,
+        调用方继续用脚本维护的下标(不猜)。
+        """
+        configured = self.android_configured_team()
+        if not configured:
+            return None
+        from src import android_team_avatars as ava
+        try:
+            _frame, slots = self.android_team_avatar_slots(allowed=configured)
+        except Exception as e:
+            self.log_debug(f'手机投屏: 读队伍栏失败 {e}')
+            return None
+        if not slots:
+            return None
+        visible = [ava.norm_char_name(slot.get('name')) for slot in slots
+                   if slot.get('name') and slot.get('score', 0) >= 0.52]
+        visible = [name for name in visible if name]
+        norm_cfg = [ava.norm_char_name(name) for name in configured]
+        if (not visible or len(set(visible)) != len(visible)
+                or len(visible) != len(norm_cfg) - 1):
+            return None
+        missing = [i for i, name in enumerate(norm_cfg) if name not in visible]
+        if len(missing) == 1:
+            self.log_debug(f'手机投屏: 队伍栏可见 {visible}, 当前角色={configured[missing[0]]}')
+            return missing[0]
+        return None
 
         # Function to check if a component forms a ring
 
@@ -2705,10 +2808,21 @@ class BaseWWTask(BaseTask):
         # 触屏(手机投屏/MuMu)先按模板定位子分类图标, 认出来就点图标;
         # 认不出来再走 PC 写死坐标(老行为)。PC/云游戏完全不变。
         if getattr(self.touch, 'is_touch', False):
+            # 移动端书页分类是文字行, 直接 OCR 认「讨伐强敌 / 无音清剿 / 战歌重奏…」
+            labels = BOOK_SUB_TAB_TEXTS.get(name)
+            if labels:
+                box = self.wait_until(lambda: self.find_book_text(labels),
+                                      time_out=3, settle_time=0.5)
+                if box is not None:
+                    self.log_info(self.tr('投屏：OCR 点击分类 {name} {box}').format(
+                        name=name, box=box))
+                    self.click_box(box, after_sleep=after_sleep)
+                    return
+                self.log_info(self.tr('投屏：OCR 没认出分类 {name}, 继续用模板/V 坐标兜底').format(name=name))
             sub_tab = self.find_book_sub_tab(name)
             if sub_tab is not None:
                 self.log_info(self.tr('found book sub tab {name} by template').format(name=name))
-                self.click_box(sub_tab, after_sleep=after_sleep, name=name)
+                self.click_box(sub_tab, after_sleep=after_sleep)
                 return
         x = 0.24
         if name == 'ningsu':
@@ -2820,6 +2934,39 @@ class BaseWWTask(BaseTask):
                 templates.append(template)
         return templates
 
+    def find_book_text(self, texts, log=False, box=BOOK_TEXT_SEARCH_BOX):
+        """在指定区域里 OCR 认一组文字, 返回命中的第一个框。"""
+        if not texts:
+            return None
+        try:
+            boxes = self.ocr(*box, match=list(texts), log=log) or []
+        except Exception as e:
+            self.log_debug(f'find_book_text({texts}) failed: {e}')
+            return None
+        if not boxes:
+            return None
+        boxes = sorted(boxes, key=lambda b: b.y)
+        self.log_debug(f'find_book_text {texts} -> {boxes[0]}')
+        return boxes[0]
+
+    def ocr_contains(self, texts, box=TEAM_SCREEN_SEARCH_BOX):
+        """OCR 认画面里有没有这几个词之一(投屏端替代模板判断)。"""
+        try:
+            return bool(self.ocr(*box, match=list(texts)) or [])
+        except Exception as e:
+            self.log_debug(f'ocr_contains({texts}) failed: {e}')
+            return False
+
+    def find_book_proceed_texts(self):
+        """OCR 认列表行尾的「直接挑战 / 前往挑战」按钮, 按从上到下排序。"""
+        try:
+            boxes = self.ocr(*BOOK_PROCEED_SEARCH_BOX, match=list(BOOK_PROCEED_TEXTS),
+                             log=self.debug) or []
+        except Exception as e:
+            self.log_debug(f'find_book_proceed_texts failed: {e}')
+            return []
+        return sorted(boxes, key=lambda b: b.y)
+
     def find_android_book_tab(self, feature='gray_book_quest'):
         """在安卓索拉指南左列里定位指定类别图标。
 
@@ -2910,8 +3057,15 @@ class BaseWWTask(BaseTask):
         if getattr(getattr(self, 'touch', None), 'is_phone_mirror', False):
             travel = self.find_travel_button_by_ocr()
             if travel:
-                self.log_info(self.tr('投屏：OCR 找到快速旅行按钮 {box}').format(box=travel))
-                self.click(travel, after_sleep=1)
+                # OCR 框可能很宽(整行文字), 直接点框中心在有些分辨率下会偏到
+                # 按钮外面的空白; 这里统一换算成归一化比例再点, 日志可复核。
+                frame_width = max(1, self.width_of_screen(1))
+                frame_height = max(1, self.height_of_screen(1))
+                click_x = (travel.x + travel.width / 2.0) / frame_width
+                click_y = (travel.y + travel.height / 2.0) / frame_height
+                self.log_info(self.tr('投屏：OCR 找到快速旅行按钮 {box} 归一化({x:.3f},{y:.3f})').format(
+                    box=travel, x=click_x, y=click_y))
+                self.click_relative(click_x, click_y, after_sleep=1)
                 self.click_phone_travel_confirm()
                 return True
 
@@ -3029,21 +3183,41 @@ class BaseWWTask(BaseTask):
         )
 
     def click_team_challenge(self):
+        if getattr(self.touch, 'is_touch', False):
+            # 移动端队伍界面底部是文字按钮「开启挑战」, PC 的 team_start_challenge
+            # 模板认不出, OCR 认字直接点。
+            box = self.wait_until(
+                lambda: self.find_book_text(('开启挑战', '开始挑战'), box=TEAM_SCREEN_SEARCH_BOX),
+                time_out=8, settle_time=0.5)
+            if box is not None:
+                self.log_info(self.tr('投屏：OCR 点击开启挑战 {box}').format(box=box))
+                self.click_box(box, after_sleep=1)
+                self.wait_click_skip_dialog_confirm()
+                return
+            self.log_info(self.tr('投屏：未认出「开启挑战」, 回退模板'))
         self.wait_click_feature('team_start_challenge', raise_if_not_found=True, click_after_delay=0.5, after_sleep=1)
         self.wait_click_skip_dialog_confirm()
 
-    def wait_click_travel(self):
-        self.wait_until(self.click_traval_button, raise_if_not_found=True, time_out=10)
+    def wait_click_travel(self, time_out=10, raise_if_not_found=True):
+        """等详情面板出现旅行按钮并点掉。
+
+        投屏下要"点一个图标试一次", 失败必须能继续试下一个, 所以允许
+        ``raise_if_not_found=False`` 只返回 False 不抛 WaitFailedException。
+        """
+        return self.wait_until(self.click_traval_button, raise_if_not_found=raise_if_not_found,
+                               time_out=time_out)
 
     def wait_book(self, feature="gray_book_all_monsters", time_out=3):
         if self.touch.is_touch:
-            # 安卓端索拉指南是移动端布局, PC 的 gray_book_* 模板定位不到
-            # (实测 NCC 全部命中背景空白), 改用笔画掩码 + 多尺度 IoU 配对。
-            gray_book_boss = self.wait_until(
-                lambda: self.find_android_book_tab(feature),
+            # 移动端书页只能靠 OCR: PC 的 gray_book_* 模板和笔画掩码都会因
+            # 图标高亮/背景亮度变化而整体失配(实测直接把刷4C 打断)。
+            # 认出目标分类文字最好; 只认出任意一行分类文字也算"书已打开"。
+            labels = BOOK_TAB_TEXTS.get(feature, ())
+            found = self.wait_until(
+                lambda: self.find_book_text(labels) or self.find_book_text(BOOK_PAGE_TEXTS),
                 time_out=time_out, settle_time=1)
-            logger.info(f'found {feature} {gray_book_boss}')
-            return gray_book_boss
+            logger.info(f'found {feature} {found}')
+            return found
         gray_book_boss = self.wait_until(
             lambda: self.find_one(feature, box='box_gray_book',
                                   threshold=0.3),
@@ -3074,6 +3248,99 @@ class BaseWWTask(BaseTask):
         self.draw_boxes(boxes=bar, color="red")
         return bar.y / self.height
 
+    def swipe_relative(self, x1, y1, x2, y2, duration=0.35, settle_time=0.6):
+        """按归一化坐标在触屏上滑动(手机投屏的列表滚动用)。"""
+        swipe = getattr(self.touch, 'swipe', None)
+        if swipe is None:
+            self.log_debug('swipe_relative: touch.swipe 不可用, 跳过滑动')
+            return False
+        try:
+            swipe(int(self.width_of_screen(x1)), int(self.height_of_screen(y1)),
+                  int(self.width_of_screen(x2)), int(self.height_of_screen(y2)),
+                  duration, settle_time=settle_time)
+            return True
+        except Exception as e:
+            self.log_debug(f'swipe_relative failed: {e}')
+            return False
+
+    def click_book_target_by_ocr(self, serial_number: int = 1, total_number: int = 1):
+        """触屏端: OCR 认「直接挑战」按钮, 点第 N 个, 需要时先上下滑动列表。
+
+        列表能滚动(用户实机确认), 一屏大约露 3~4 行, 目标行不在屏幕上时就在
+        列表中间纵向滑动再重新识别。全部靠 OCR 文字定位, 不用比例/固定坐标。
+        """
+        boxes = self.find_book_proceed_texts()
+        if not boxes:
+            # 有时候刚点完分类页还没渲染完, 等一下再认一次
+            self.sleep(1)
+            boxes = self.find_book_proceed_texts()
+        rounds = 0
+        while boxes and serial_number > len(boxes) and rounds < 6:
+            rounds += 1
+            self.swipe_relative(0.5, 0.78, 0.5, 0.40, 0.35, settle_time=0.8)
+            boxes = self.find_book_proceed_texts()
+            self.log_debug(f'scroll book list round {rounds}: {len(boxes)} buttons')
+        if not boxes:
+            return None
+        index = serial_number - 1
+        if index < 0 or index >= len(boxes):
+            index = len(boxes) - 1
+        target = boxes[index]
+        self.log_info(self.tr('投屏：OCR 点第 {index} 个直接挑战 {box}').format(
+            index=index + 1, box=target))
+        self.click(target, after_sleep=1)
+        return target
+
+    def book_level_boxes(self):
+        """OCR 读详情页左列的「推荐等级NN」, 返回 [(等级, box)] 按等级升序。"""
+        try:
+            boxes = self.ocr(*BOOK_LEVEL_SEARCH_BOX, log=self.debug) or []
+        except Exception as e:
+            self.log_debug(f'book_level_boxes failed: {e}')
+            return []
+        levels = []
+        for item in boxes:
+            text = str(getattr(item, 'name', '') or '')
+            found = re.search(r'等级\s*(\d+)', text)
+            if found:
+                levels.append((int(found.group(1)), item))
+        levels.sort(key=lambda pair: pair[0])
+        return levels
+
+    def select_book_challenge_level(self, time_out=12):
+        """详情页: 点最高推荐等级, 再点「单人挑战」/「开始挑战」。
+
+        Returns:
+            bool: True 表示走到了详情页并处理完; False 表示该模式点完直接挑战
+            就直进队伍界面(没有详情页)。
+        """
+        start = time.time()
+        levels = []
+        while time.time() - start < time_out:
+            levels = self.book_level_boxes()
+            if levels:
+                break
+            if self.ocr_contains(TEAM_SCREEN_TEXTS):
+                return False
+            self.sleep(0.5)
+        if levels:
+            level, target = levels[-1]
+            self.log_info(self.tr('投屏：OCR 选推荐等级 {level}').format(level=level))
+            self.click(target, after_sleep=1)
+        start = time.time()
+        while time.time() - start < time_out:
+            found = self.find_book_text(BOOK_SINGLE_CHALLENGE_TEXTS, log=True,
+                                        box=BOOK_SINGLE_SEARCH_BOX)
+            if found is not None:
+                self.log_info(self.tr('投屏：OCR 点 {name}').format(
+                    name=getattr(found, 'name', '')))
+                self.click(found, after_sleep=1.2)
+                return True
+            if self.ocr_contains(TEAM_SCREEN_TEXTS):
+                return True
+            self.sleep(0.5)
+        return bool(levels)
+
     def click_on_book_target(self, serial_number: int, total_number: int, structure: list[int] = None):
         def get_cross_count(structure, sn):
             current_sum = 0
@@ -3087,6 +3354,25 @@ class BaseWWTask(BaseTask):
             return cross_count
 
         self.sleep(0.5)
+        if getattr(self.touch, 'is_touch', False):
+            # 移动端: 点「直接挑战」后直接进队伍界面(底部「快速编队/开启挑战」),
+            # 没有 PC 的快速旅行弹窗。所以先按文字判队伍界面, 判到就算 is_team。
+            if self.click_book_target_by_ocr(serial_number, total_number) is None:
+                raise Exception(self.tr("can't find boss_proceed"))
+            # 详情页: 先按 OCR 点推荐等级, 再点「单人挑战」, 才会进队伍界面。
+            if self.select_book_challenge_level():
+                self.log_info(self.tr('投屏：详情页已选等级并点单人挑战'))
+            if self.wait_until(lambda: self.ocr_contains(TEAM_SCREEN_TEXTS),
+                               time_out=15, settle_time=0.5):
+                self.log_info(self.tr('投屏：已进入队伍界面'))
+                return True
+            confirm = self.wait_feature(['fast_travel_custom', 'gray_teleport', 'remove_custom'],
+                                        time_out=6, raise_if_not_found=False)
+            if confirm is not None:
+                self.click(confirm, after_sleep=1)
+            screen = self.wait_feature(list(TEAM_SCREEN_FEATURES), time_out=20,
+                                       settle_time=0.5, raise_if_not_found=False)
+            return screen is not None
         bar_bottom = 0.8806
         bar_x = 0.9730
         header_h = 0.028  # calibrated header height (~40px @1440), replaces separator=0.01

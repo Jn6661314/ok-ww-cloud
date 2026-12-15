@@ -133,12 +133,16 @@ class ClickTravelOnPhoneTest(unittest.TestCase):
             find_travel_button_by_ocr=lambda: travel,
             click_phone_travel_confirm=lambda: clicks.append('confirm'),
             click=lambda *a, **k: clicks.append(a),
+            click_relative=lambda *a, **k: clicks.append(a),
+            width_of_screen=lambda percent: int(percent * 2400),
+            height_of_screen=lambda percent: int(percent * 1080),
             log_info=lambda *a: None,
             tr=lambda s: s,
             sleep=lambda *_: None,
         )
         self.assertTrue(BaseWWTask.click_traval_button(task))
-        self.assertEqual(clicks[0][0], travel)
+        # 点的是 OCR 框中心换算出的归一化比例(框很宽时点框中心才能落进按钮)
+        self.assertEqual(clicks[0], (2182 / 2400, 1010 / 1080))
         self.assertIn('confirm', clicks)
 
 

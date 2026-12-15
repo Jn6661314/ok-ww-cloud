@@ -4,7 +4,7 @@
 真实日志 2026-12-02 11:48:44(NectarLink 投屏, 2378x1080 归一化帧):
   TacetTask:left_click wuyin (461, 788) -> can't find boss_proceed
   -> Daily Task exception stopped
-根因: PC 端 open_boss_book('wuyin') 写死 (0.24, 0.73), 移动端书页布局不同,
+根因: PC 端 open_boss_book('wuyin') 写死 (0.17, 0.62), 移动端书页布局不同,
 点偏后进不了无音区列表。项目里本来就有 book_wuyin 模板却从没用上。
 修复: 触屏端优先用模板(NCC + 笔画 IoU)定位子分类图标并点它; 认不出来才回退
 固定坐标; PC/云游戏行为完全不变。
@@ -46,6 +46,8 @@ def make_task(is_touch=True):
     task.box_of_screen = Mock(side_effect=lambda *a, **k: object())
     task.click_box = Mock()
     task.click_relative = Mock()
+    # 默认让 OCR 等待立刻失败, 各用例按需覆盖成命中框
+    task.wait_until = Mock(return_value=None)
     # 不要在这里替掉 find_book_sub_tab: 下面两项测试要直接验证真实定位逻辑。
     return task
 
@@ -61,13 +63,24 @@ class BookSubTabTest(unittest.TestCase):
         self.assertIs(task.click_box.call_args.args[0], HIT)
         task.click_relative.assert_not_called()
 
-    def test_touch_falls_back_when_template_not_found(self):
-        """触屏下模板认不出来 -> 回退 PC 固定坐标, 不猜新位置。"""
+    def test_touch_uses_ocr_label(self):
+        """触屏下 OCR 认出「无音清剿」-> 直接点文字框, 不用模板也不用固定坐标。"""
         task = make_task(is_touch=True)
         task.find_book_sub_tab = Mock(return_value=None)
+        task.wait_until = Mock(return_value=HIT)
         task.open_boss_book('wuyin')
-        task.click_relative.assert_called_once()
-        self.assertEqual(task.click_relative.call_args.args[:2], (0.24, 0.73))
+        task.click_box.assert_called_once()
+        self.assertIs(task.click_box.call_args.args[0], HIT)
+        task.click_relative.assert_not_called()
+
+    def test_touch_ocr_miss_then_template(self):
+        """OCR 认不出文字 -> 退回模板定位, 仍不点固定坐标。"""
+        task = make_task(is_touch=True)
+        task.wait_until = Mock(return_value=None)
+        task.find_book_sub_tab = Mock(return_value=HIT)
+        task.open_boss_book('wuyin')
+        task.click_box.assert_called_once()
+        task.click_relative.assert_not_called()
 
     def test_pc_never_uses_template(self):
         """PC/云游戏不走触屏分支, 行为与老版本一致。"""

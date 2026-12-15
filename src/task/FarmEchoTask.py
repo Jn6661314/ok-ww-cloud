@@ -29,9 +29,29 @@ PHONE_MIRROR_MINIMAP_CLICK = (0.103, 0.141)
 PHONE_MIRROR_MAP_ZOOM_OUT_CLICK = (0.933, 0.685)
 PHONE_MIRROR_MAP_ZOOM_RETRIES = 4
 
+# 投屏地图上的首领徽章 = 白色描边 + 暗色内芯 + 白色怪物剪影。
+# 实机 2026-12-15 抓帧：无音区是六边形徽章(46x52)，凝滞虚影是菱形(48x47)，
+# 传送锚点/声骸图标整体亮白或金色，靠"内芯暗"这一条就能分开；
+# 三个亮白图标的 dark 占比实测 0.00，两个首领徽章是 0.39 / 0.30。
+PHONE_BOSS_ICON_SEARCH_BOX = (0.12, 0.10, 0.95, 0.80)
+PHONE_BOSS_ICON_MIN_SIZE = 26
+PHONE_BOSS_ICON_MAX_SIZE = 95
+PHONE_BOSS_ICON_DARK_MIN = 0.22
+PHONE_BOSS_ICON_WHITE_MIN = 0.10
+PHONE_BOSS_ICON_WHITE_MAX = 0.62
+PHONE_BOSS_ICON_FILL_MIN = 0.45
+
 
 class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
     owns_switch_healer_config = True
+
+    PHONE_BOSS_ICON_SEARCH_BOX = PHONE_BOSS_ICON_SEARCH_BOX
+    PHONE_BOSS_ICON_MIN_SIZE = PHONE_BOSS_ICON_MIN_SIZE
+    PHONE_BOSS_ICON_MAX_SIZE = PHONE_BOSS_ICON_MAX_SIZE
+    PHONE_BOSS_ICON_DARK_MIN = PHONE_BOSS_ICON_DARK_MIN
+    PHONE_BOSS_ICON_WHITE_MIN = PHONE_BOSS_ICON_WHITE_MIN
+    PHONE_BOSS_ICON_WHITE_MAX = PHONE_BOSS_ICON_WHITE_MAX
+    PHONE_BOSS_ICON_FILL_MIN = PHONE_BOSS_ICON_FILL_MIN
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -175,11 +195,7 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             try:
                 self.close_revive_popup()
                 self.open_map()
-                boss = self.find_boss_check_mark()
-                if boss:
-                    self.click_box(boss)
-                    self.wait_click_travel()
-                    self.wait_in_team_and_world(time_out=30)
+                if self._phone_teleport_to_boss():
                     self.is_revived = True
                     return True
             except TaskDisabledException:
@@ -223,6 +239,34 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                 self.run(retries - 1)
             else:
                 raise
+
+    def pick_echo_phone_mirror(self, time_out=12.0):
+        """投屏端: 自动找掉落的声骸 -> 点「吸收」-> 交给主循环继续刷。
+
+        手游的拾取是屏幕按钮(OCR 认「吸收」, 见 find_f_with_text 的投屏分支),
+        不是 PC 那个白框 F。这里在打完一波、面前没可吸的东西时, 沿当前朝向
+        往怪倒下的方向小步走, 边走边认「吸收」; 认到就点, 点完再认一次
+        (一波会掉多个), 直到超时。绝不盲点固定坐标。
+        """
+        start = time.time()
+        picked = False
+        steps = 0
+        while time.time() - start < time_out:
+            if self.find_f_with_text(target_text=self.absorb_echo_text()):
+                picked = True
+                steps = 0
+                self.sleep(0.6)
+                continue
+            if picked:
+                break
+            # 短按前进: 走太久会离开掉落范围(手游吸收范围比 PC 小)
+            self.send_key('w', down_time=0.35, after_sleep=0.35)
+            steps += 1
+        if picked:
+            self.log_info('手机投屏: 自动找到并吸收了掉落声骸')
+        else:
+            self.log_debug(f'手机投屏: 走了 {steps} 步没看到「吸收」')
+        return picked
 
     def do_run(self, max_recovery_retries=3):
         count = 0
@@ -273,7 +317,14 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                 count += 1
                 self.log_info(self.tr('start wait in combat'))
                 if not self._in_realm and not self._has_treasure and not self.in_combat():
-                    self.go_to_boss_minimap()
+                    if self._is_phone_mirror() and self.teleport_to_boss_enabled():
+                        # 投屏端小地图寻路不可用(地图图标/缩放比例都是 PC 布局),
+                        # 之前打完一波就去戳小地图 -> 日志里 "投屏地图没找到首领,
+                        # 缩小一级再试 x3 -> 本次跳过传送", 整个循环就断在这一步。
+                        # 走 F2 书页重传即可(用户明确要求必须走书)。
+                        self.log_debug('手机投屏: 跳过小地图找首领, 直接回书页重传')
+                    else:
+                        self.go_to_boss_minimap()
                     self.execute_treasure_hunt()
 
                 self.sleep(self.combat_wait_time)
@@ -298,6 +349,11 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                     else:
                         dropped = self.walk_find_echo()
                         logger.info(f'farm echo walk_find_echo {dropped}')
+                if not dropped and self._is_phone_mirror():
+                    # 投屏端: PC 那套 yolo/绕圈找人靠模板与鼠标, 手游画面里
+                    # 掉落是屏幕按钮触发, 统一走"走两步 -> OCR 认吸收 -> 点"。
+                    dropped = self.pick_echo_phone_mirror()
+                    logger.info(f'farm echo phone mirror find {dropped}')
                 self.incr_drop(dropped)
                 if not self.bypass_end_wait:
                     if dropped and not self._has_treasure:
@@ -374,6 +430,10 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
     def teleport_to_configured_boss(self):
         teleport_to_boss = self.config.get('Teleport to Boss', 'No')
         self.ensure_main(time_out=180)
+        # 注意: 手机投屏也必须走索拉指南(F2)书页 —— 大地图上的首领图标只能
+        # 传到附近信标, 到不了真正的刷取点(用户实机确认 2026-12-15)。所以这里
+        # 保持书页流程, 投屏差异只体现在"书怎么打开/页签怎么点"上
+        # (见 BaseWWTask.open_touch_book / wait_book 的触屏分支)。
         structure = None
         if teleport_to_boss == 'Weekly Challenge':
             feature = 'zhange'
@@ -618,45 +678,148 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             self.run_until(lambda: self.in_combat() or self.find_treasure_icon(), 'w', time_out=12, running=True,
                            target=True)
 
-    def _find_phone_boss_icon(self):
-        """投屏地图上的首领是白色菱形怪物头像, 不是 PC 模板里的绿色对勾。
+    def _phone_player_arrow(self, hsv):
+        """地图上玩家黄色箭头的归一化坐标(找不到就当在地图中心)。
 
-        手机画面归一化到 1080 高后, 这个图标约 35~70px 见方、近白色、外框是
-        菱形。用轮廓找它比硬套 PC 的 boss_check_mark 模板稳, 也不受地图缩放
-        造成的模板尺寸变化影响。
+        只在画面中部找: 实机(map1.png)全图找会被左上角的任务/事件黄色标记
+        骗到, 实测返回 (0.07,0.32) 完全偏掉, 把"离玩家最近的首领"排错。
+        大地图打开时玩家基本在地图中心附近, 限位后既能认准箭头也不会跑偏。
         """
-        frame = getattr(self, 'frame', None)
-        if frame is None:
-            return None
-        height, width = frame.shape[:2]
-        hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
-        mask = cv2.inRange(hsv, np.array([0, 0, 190]), np.array([180, 70, 255]))
-        x1, y1 = int(0.12 * width), int(0.12 * height)
-        x2, y2 = int(0.95 * width), int(0.75 * height)
-        contours, _ = cv2.findContours(mask[y1:y2, x1:x2], cv2.RETR_EXTERNAL,
-                                       cv2.CHAIN_APPROX_SIMPLE)
+        height, width = hsv.shape[:2]
+        x1, y1 = int(0.28 * width), int(0.24 * height)
+        x2, y2 = int(0.76 * width), int(0.78 * height)
+        region = hsv[y1:y2, x1:x2]
+        mask = cv2.inRange(region, np.array([18, 150, 180]), np.array([38, 255, 255]))
+        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         best, best_area = None, 0
         for contour in contours:
             bx, by, bw, bh = cv2.boundingRect(contour)
+            if not (8 <= bw <= 40 and 8 <= bh <= 40):
+                continue
             area = cv2.contourArea(contour)
-            ratio = bw / float(bh) if bh else 0
-            if not (35 <= bw <= 75 and 35 <= bh <= 75 and 0.7 <= ratio <= 1.4):
-                continue
-            if not (600 <= area <= 3000):
-                continue
-            approx = cv2.approxPolyDP(contour, 0.08 * cv2.arcLength(contour, True), True)
-            if not (4 <= len(approx) <= 8):
-                continue
             if area > best_area:
                 best_area = area
-                best = self.box_of_screen(
-                    (x1 + bx) / width, (y1 + by) / height,
-                    (x1 + bx + bw) / width, (y1 + by + bh) / height)
-        return best
+                best = ((x1 + bx + bw / 2.0) / width, (y1 + by + bh / 2.0) / height)
+        return best or (0.5, 0.5)
+
+    def _find_phone_boss_icons(self, limit=6):
+        """投屏大地图上的首领徽章候选(按离玩家箭头远近排序)。
+
+        手游地图有三种长得差不多的方形图标, 实机 2026-12-15 抓帧确认:
+          * 首领/无音区徽章 = 白色描边 + **暗色内芯** + 白色怪物剪影
+            (无音区是六边形 46x52, 凝滞虚影是菱形 48x47);
+          * 传送锚点、声骸图标 = 整体亮白/金色, 内芯不暗;
+          * 任务/自定义标记 = 小且形状不成方形。
+        老写法只按"近白色 + 宽高 35~75"取面积最大的一个, 实机会点到传送锚点
+        (日志里点 (0.676,0.681) 就是), 详情面板根本没打开, 于是
+        wait_click_travel 10 秒必然超时、整个刷4C 崩掉。这里加上"内芯暗"
+        这一条硬条件, 并且返回**一组**候选交给调用方逐个验证。
+        """
+        frame = getattr(self, 'frame', None)
+        if frame is None:
+            return []
+        height, width = frame.shape[:2]
+        hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+        value, saturation = hsv[:, :, 2], hsv[:, :, 1]
+        mask = cv2.inRange(hsv, np.array([0, 0, 185]), np.array([180, 80, 255]))
+        bx1, by1 = int(self.PHONE_BOSS_ICON_SEARCH_BOX[0] * width), int(self.PHONE_BOSS_ICON_SEARCH_BOX[1] * height)
+        bx2, by2 = int(self.PHONE_BOSS_ICON_SEARCH_BOX[2] * width), int(self.PHONE_BOSS_ICON_SEARCH_BOX[3] * height)
+        contours, _ = cv2.findContours(mask[by1:by2, bx1:bx2], cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        found = []
+        for contour in contours:
+            x, y, bw, bh = cv2.boundingRect(contour)
+            area = cv2.contourArea(contour)
+            if not (self.PHONE_BOSS_ICON_MIN_SIZE <= bw <= self.PHONE_BOSS_ICON_MAX_SIZE):
+                continue
+            if not (self.PHONE_BOSS_ICON_MIN_SIZE <= bh <= self.PHONE_BOSS_ICON_MAX_SIZE):
+                continue
+            if not (0.7 <= bw / float(bh) <= 1.45):
+                continue
+            if area / float(bw * bh) < self.PHONE_BOSS_ICON_FILL_MIN:
+                continue
+            approx = cv2.approxPolyDP(contour, 0.06 * cv2.arcLength(contour, True), True)
+            if not (4 <= len(approx) <= 9):
+                continue
+            margin_x, margin_y = int(bw * 0.24), int(bh * 0.24)
+            # 注意: 轮廓坐标是搜索区内的局部坐标, 取像素必须加上 bx1/by1 偏移,
+            # 否则读到的是画面别处的亮度, 内芯判定全废(实测 dark 恒 0)。
+            inner_v = value[by1 + y + margin_y:by1 + y + bh - margin_y,
+                            bx1 + x + margin_x:bx1 + x + bw - margin_x]
+            if inner_v.size == 0:
+                continue
+            dark = float((inner_v <= 95).mean())
+            white = float((inner_v >= 185).mean())
+            if dark < self.PHONE_BOSS_ICON_DARK_MIN:
+                continue
+            if not (self.PHONE_BOSS_ICON_WHITE_MIN <= white <= self.PHONE_BOSS_ICON_WHITE_MAX):
+                continue
+            # 轮廓坐标是搜索区内的局部坐标, 先换成整帧像素再算中心/排序,
+            # 否则排序会按"局部坐标"来算, 离玩家最近的那个反而不选。
+            abs_x, abs_y = bx1 + x, by1 + y
+            center_x = (abs_x + bw / 2.0) / width
+            center_y = (abs_y + bh / 2.0) / height
+            found.append((center_x, center_y, abs_x, abs_y, bw, bh))
+        if not found:
+            return []
+        arrow_x, arrow_y = self._phone_player_arrow(hsv)
+        found.sort(key=lambda item: (item[0] - arrow_x) ** 2 + (item[1] - arrow_y) ** 2)
+        return [self.box_of_screen(item[2] / width, item[3] / height,
+                                   (item[2] + item[4]) / width, (item[3] + item[5]) / height)
+                for item in found[:limit]]
+
+    def _find_phone_boss_icon(self):
+        icons = self._find_phone_boss_icons()
+        return icons[0] if icons else None
+
+    def _phone_close_map_panel(self):
+        """关掉地图右侧的详情面板(点面板右上角的 X), 好去试下一个图标。"""
+        try:
+            return bool(self.touch.close_panel(after_sleep=0.6))
+        except Exception as error:
+            logger.debug(f'close map panel failed {error}')
+            return False
+
+    def _phone_teleport_to_boss(self, time_out=30):
+        """投屏传送: 逐个试首领徽章, 只有详情面板真的出现旅行按钮才确认传送。
+
+        实机证据(2026-12-15): 点开首领徽章后右侧详情页底部是「快速旅行」
+        (OCR 置信度 1.0, 归一化 ~(0.834,0.921)); 点它弹
+        「是否快速旅行至附近信标并追踪」, 勾选 + 确认后传送成功。
+        """
+        icons = self._find_phone_boss_icons()
+        for attempt in range(PHONE_MIRROR_MAP_ZOOM_RETRIES - 1):
+            if icons:
+                break
+            self.log_info(self.tr('投屏地图没找到首领，缩小一级再试 {n}').format(n=attempt + 1))
+            self.click_relative(*PHONE_MIRROR_MAP_ZOOM_OUT_CLICK, after_sleep=0.7)
+            icons = self._find_phone_boss_icons()
+        if not icons:
+            self.log_warning(self.tr('投屏地图缩小后仍未找到首领，本次跳过传送'))
+            return False
+        for index, box in enumerate(icons):
+            frame_width = max(1, self.width_of_screen(1))
+            frame_height = max(1, self.height_of_screen(1))
+            click_x = (box.x + box.width / 2.0) / frame_width
+            click_y = (box.y + box.height / 2.0) / frame_height
+            self.log_info(self.tr('投屏：尝试首领图标 {i}/{n} {box}').format(
+                i=index + 1, n=len(icons), box=box))
+            self.log_info(self.tr('投屏：点击首领图标 归一化({x:.3f},{y:.3f}) 帧({fx}x{fy})').format(
+                x=click_x, y=click_y, fx=frame_width, fy=frame_height))
+            self.click_relative(click_x, click_y, after_sleep=0.7)
+            if not self.wait_click_travel(time_out=4, raise_if_not_found=False):
+                self.log_warning(self.tr('投屏：该图标没有快速旅行按钮，关掉面板换下一个'))
+                self._phone_close_map_panel()
+                continue
+            if self.wait_in_team_and_world(time_out=time_out, raise_if_not_found=False):
+                self.log_info(self.tr('投屏：已传送至首领附近'))
+                return True
+            self.log_warning(self.tr('投屏：确认传送后未回到大世界，换下一个图标'))
+            self._phone_close_map_panel()
+        return False
 
     def find_boss_check_mark(self):
         if self._is_phone_mirror():
-            # 只认手游地图上的白色菱形怪物图标。这里绝不能回退 PC 模板：
+            # 只认手游地图上的首领徽章(白边 + 暗色内芯)。这里绝不能回退 PC 模板：
             # 实机放大地图里 boss_check_mark 曾以 0.73 置信度命中「自定义标记」，
             # 点开的是标记面板，wait_click_travel() 等 10 秒必然超时。
             for attempt in range(PHONE_MIRROR_MAP_ZOOM_RETRIES):
@@ -709,13 +872,14 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         if boss == 'Nameless Explorer':
             self.click(0.06, 0.50, after_sleep=0.5)  # 无铭探索者图标在上层地图，切换到上层
 
+        if self._is_phone_mirror():
+            # 投屏: 候选徽章逐个点开验证, 详情页确实有「快速旅行/前往」才确认传送。
+            self._phone_teleport_to_boss()
+            return
+
         box = self.find_boss_check_mark()
 
         self.log_info(self.tr('teleport_to_nearest_boss {box}').format(box=box))
-        if not box and self._is_phone_mirror():
-            # 缩小到最外层仍找不到就跳过传送，绝不盲点 PC 坐标或自定义标记。
-            self.log_warning(self.tr('投屏地图缩小后仍未找到首领，本次跳过传送'))
-            return
         if box:
             self.click_box(box)
             self.wait_click_travel()

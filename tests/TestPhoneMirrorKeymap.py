@@ -34,6 +34,26 @@ from ok.device.interaction_methods.phone_mirror import PhoneMirrorInteraction  #
 from ok.device.capture_methods.phone_mirror_socket import TOUCH_DOWN, TOUCH_UP  # noqa: E402
 from src.task.touch_mode import TouchMode  # noqa: E402
 
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _load_repo_keymap():
+    """按路径加载仓库里的键位模块。
+
+    直接 ``from src import`` 拿到的是已安装 working 目录里的副本, 测不到
+    仓库刚改的读盘逻辑; 框架模块(ok.*)仍从 working 解析。
+    """
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        'repo_phone_mirror_keymap', os.path.join(REPO, 'src', 'phone_mirror_keymap.py'))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+repo_keymap = _load_repo_keymap()
+
 
 class FakeCapture:
     """只记录发出去的输入, 不需要真的 socket。"""
@@ -445,6 +465,63 @@ class OffsetAndPersistenceTest(unittest.TestCase):
     def test_offset_alone_does_not_count_as_calibrated(self):
         keymap.save({}, (0.01, 0.0))
         self.assertFalse(keymap.is_calibrated())
+
+
+class SharedPrecedenceTest(unittest.TestCase):
+    """本地 configs 里留着旧表时, 用户后来手点的键必须生效。
+
+    实机反馈"自定义映射失效": 绿色包 configs 里有一份自动定位的旧表,
+    用户在校准窗口手点的键写到了更新的用户目录那份, 而旧逻辑固定本地优先,
+    结果手点的坐标完全不生效。
+    """
+
+    def setUp(self):
+        repo_keymap._cache['mtime'] = None
+        repo_keymap._cache['map'] = None
+        repo_keymap._cache['offset'] = (0.0, 0.0)
+        self.shared_dir = tempfile.mkdtemp(prefix='okww-shared-')
+        self._old_shared_dir = os.environ.get('OKWW_KEYMAP_SHARED_DIR')
+        # 共享份指到临时目录: 测"本地/共享哪份新用哪份", 不碰用户真实键位表。
+        os.environ['OKWW_KEYMAP_SHARED_DIR'] = self.shared_dir
+        os.environ.pop('OKWW_KEYMAP_NO_SHARED', None)
+        for path in (repo_keymap.keymap_path(), repo_keymap.shared_path()):
+            if path and os.path.exists(path):
+                os.remove(path)
+
+    def tearDown(self):
+        for path in (repo_keymap.keymap_path(), repo_keymap.shared_path()):
+            if path and os.path.exists(path):
+                os.remove(path)
+        shutil.rmtree(self.shared_dir, ignore_errors=True)
+        if self._old_shared_dir is None:
+            os.environ.pop('OKWW_KEYMAP_SHARED_DIR', None)
+        else:
+            os.environ['OKWW_KEYMAP_SHARED_DIR'] = self._old_shared_dir
+        os.environ['OKWW_KEYMAP_NO_SHARED'] = '1'
+        repo_keymap._cache['mtime'] = None
+        repo_keymap._cache['map'] = None
+
+    def _write(self, path, mapping, mtime):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump(mapping, f)
+        os.utime(path, (mtime, mtime))
+
+    def test_newer_shared_file_wins(self):
+        now = 1_800_000_000
+        self._write(repo_keymap.keymap_path(), {'`': [0.1, 0.1]}, now)
+        self._write(repo_keymap.shared_path(), {'`': [0.55, 0.57]}, now + 60)
+        self.assertEqual(repo_keymap.lookup('`'), (0.55, 0.57))
+
+    def test_newer_local_file_wins(self):
+        now = 1_800_000_000
+        self._write(repo_keymap.keymap_path(), {'`': [0.2, 0.3]}, now + 60)
+        self._write(repo_keymap.shared_path(), {'`': [0.55, 0.57]}, now)
+        self.assertEqual(repo_keymap.lookup('`'), (0.2, 0.3))
+
+    def test_shared_only_still_works(self):
+        self._write(repo_keymap.shared_path(), {'f2': [0.75, 0.05]}, 1_800_000_000)
+        self.assertEqual(repo_keymap.lookup('f2'), (0.75, 0.05))
 
 
 def tearDownModule():

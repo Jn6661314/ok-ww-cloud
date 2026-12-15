@@ -123,13 +123,24 @@ class RealmConfirmTest(unittest.TestCase):
 
 class PhoneBossIconTest(unittest.TestCase):
 
-    def test_detects_white_diamond_on_phone_map(self):
+    @staticmethod
+    def draw_badge(frame, cx, cy, outer=40, glyph=16):
+        """画一个手游地图首领徽章：白色描边 + 暗红色内芯 + 白色怪物剪影。"""
+        ring = np.array([[cx, cy - outer], [cx + outer, cy], [cx, cy + outer],
+                         [cx - outer, cy]], dtype=np.int32)
+        cv2.fillPoly(frame, [ring], (255, 255, 255))
+        inner = np.array([[cx, cy - outer + 8], [cx + outer - 8, cy],
+                          [cx, cy + outer - 8], [cx - outer + 8, cy]], dtype=np.int32)
+        cv2.fillPoly(frame, [inner], (20, 20, 45))
+        mark = np.array([[cx, cy - glyph], [cx + glyph, cy], [cx, cy + glyph],
+                         [cx - glyph, cy]], dtype=np.int32)
+        cv2.fillPoly(frame, [mark], (245, 245, 245))
+
+    def test_detects_boss_badge_on_phone_map(self):
         task = make_task(phone_mirror=True)
         frame = np.zeros((1080, 2378, 3), dtype=np.uint8)
-        cx, cy, size = int(0.60 * 2378), int(0.30 * 1080), 24
-        pts = np.array([[cx, cy - size], [cx + size, cy], [cx, cy + size],
-                        [cx - size, cy]], dtype=np.int32)
-        cv2.fillPoly(frame, [pts], (255, 255, 255))
+        cx, cy = int(0.60 * 2378), int(0.30 * 1080)
+        self.draw_badge(frame, cx, cy)
         task.box_of_screen = Mock(side_effect=lambda x1, y1, x2, y2: (x1, y1, x2, y2))
         task.find_best_match_in_box = Mock(return_value=None)
 
@@ -142,6 +153,36 @@ class PhoneBossIconTest(unittest.TestCase):
         self.assertLess(abs((x1 + x2) / 2 - 0.60), 0.03)
         self.assertLess(abs((y1 + y2) / 2 - 0.30), 0.03)
         task.find_best_match_in_box.assert_not_called()
+
+    def test_rejects_bright_white_icons(self):
+        """实机 bug 回归：传送锚点/声骸图标是整体亮白，不能被当首领点开。
+
+        老写法"近白色 + 面积最大"会点到 (0.676,0.681) 的亮白图标，详情面板
+        没打开 → wait_click_travel 10 秒超时 → 整个刷4C 崩掉。
+        """
+        task = make_task(phone_mirror=True)
+        frame = np.zeros((1080, 2378, 3), dtype=np.uint8)
+        cx, cy = int(0.55 * 2378), int(0.40 * 1080)
+        pts = np.array([[cx, cy - 30], [cx + 30, cy], [cx, cy + 30], [cx - 30, cy]],
+                       dtype=np.int32)
+        cv2.fillPoly(frame, [pts], (255, 255, 255))
+        task.box_of_screen = Mock(side_effect=lambda x1, y1, x2, y2: (x1, y1, x2, y2))
+        with patch.object(fet.FarmEchoTask, 'frame', new_callable=PropertyMock,
+                          return_value=frame):
+            self.assertEqual(task._find_phone_boss_icons(), [])
+
+    def test_icons_sorted_by_distance_to_player_arrow(self):
+        task = make_task(phone_mirror=True)
+        frame = np.zeros((1080, 2378, 3), dtype=np.uint8)
+        self.draw_badge(frame, int(0.80 * 2378), int(0.60 * 1080))
+        self.draw_badge(frame, int(0.48 * 2378), int(0.42 * 1080))
+        task.box_of_screen = Mock(side_effect=lambda x1, y1, x2, y2: (x1, y1, x2, y2))
+        with patch.object(fet.FarmEchoTask, 'frame', new_callable=PropertyMock,
+                          return_value=frame):
+            icons = task._find_phone_boss_icons()
+        self.assertEqual(len(icons), 2)
+        near = icons[0]
+        self.assertLess(abs((near[0] + near[2]) / 2 - 0.48), 0.03)
 
     def test_zooms_out_and_never_falls_back_to_pc_template(self):
         """放大地图里没有首领时逐级缩小；绝不回退 PC 模板误点自定义标记。"""
@@ -186,6 +227,9 @@ class TravelButtonTest(unittest.TestCase):
         task.find_one = Mock(return_value=None)
         task.sleep = Mock()
         task.click = Mock()
+        task.click_relative = Mock()
+        task.width_of_screen = Mock(side_effect=lambda percent: int(percent * 2400))
+        task.height_of_screen = Mock(side_effect=lambda percent: int(percent * 1080))
         task.find_travel_button_by_ocr = Mock(return_value=None)
         task.find_confirm_button = Mock(return_value=None)
         task.wait_click_skip_dialog_confirm = Mock()
@@ -197,11 +241,15 @@ class TravelButtonTest(unittest.TestCase):
 
     def test_phone_mirror_clicks_ocr_travel_button(self):
         task = self.make_task(phone_mirror=True)
-        travel = SimpleNamespace(name='快速旅行', x=1, y=2, width=3, height=4)
+        travel = SimpleNamespace(name='快速旅行', x=1800, y=980, width=200, height=40)
         task.find_travel_button_by_ocr.return_value = travel
         self.assertTrue(task.click_traval_button())
         task.find_travel_button_by_ocr.assert_called_once_with()
-        task.click.assert_called_once_with(travel, after_sleep=1)
+        task.click.assert_not_called()
+        args, kwargs = task.click_relative.call_args
+        self.assertAlmostEqual(args[0], (1800 + 100) / 2400, places=3)
+        self.assertAlmostEqual(args[1], (980 + 20) / 1080, places=3)
+        self.assertEqual(kwargs['after_sleep'], 1)
 
     def test_phone_mirror_returns_false_when_ocr_finds_nothing(self):
         task = self.make_task(phone_mirror=True)
@@ -253,16 +301,13 @@ class ReviveRecoveryTest(unittest.TestCase):
         task = make_task(phone_mirror=True)
         task._in_realm = False
         task.close_revive_popup = Mock()
-        task.find_boss_check_mark = Mock(return_value='boss-box')
-        task.wait_click_travel = Mock()
-        task.wait_in_team_and_world = Mock()
+        task._phone_teleport_to_boss = Mock(return_value=True)
         task.teleport_to_heal = Mock()
         self.assertTrue(task.revive_action())
         task.close_revive_popup.assert_called_once()
         task.click_relative.assert_called_once_with(
             *fet.PHONE_MIRROR_MINIMAP_CLICK, after_sleep=2)
-        task.click_box.assert_called_once_with('boss-box')
-        task.wait_click_travel.assert_called_once()
+        task._phone_teleport_to_boss.assert_called_once_with()
         task.teleport_to_heal.assert_not_called()
 
     def test_pc_revive_still_uses_original_path(self):

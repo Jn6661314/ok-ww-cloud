@@ -428,7 +428,75 @@ def identify_slot(search, store=None, pc_bank=None, threshold=None, margin=None,
             'source': top[3]}
 
 
-def read_team(frame, store=None, pc_bank=None):
+def norm_char_name(name):
+    """把各种写法的角色名归一成同一个 key。
+
+    ``char_aemeath_512x512_1_1.png`` / ``char_aemeath`` / ``Aemeath`` 都归一成
+    ``aemeath``; 中文名(``漂泊者`` 之类)原样保留, 只做去空格/小写。
+    """
+    if not name:
+        return ''
+    text = str(name).strip().lower()
+    # 模板名可能是 'Labels.char_aemeath'(记录里的写法) 或 'char_aemeath_512x512_1_1.png'
+    text = re.sub(r'\.(png|jpg|jpeg|bmp)$', '', text)
+    text = text.rsplit('.', 1)[-1]
+    text = text.replace('char_', '')
+    text = re.sub(r'\d+x\d+.*$', '', text)
+    return re.sub(r'[^0-9a-z\u4e00-\u9fff]', '', text)
+
+
+def identify_slot_in(search, allowed, store=None, pc_bank=None, threshold=0.52,
+                     margin=0.02, frame_width=None):
+    """只在配置编队 ``allowed`` 里认这一个槽位, 绝不返回编队外的角色名。
+
+    为什么要单独一套: 原来的 ``identify_slot`` 把全局几百张模板一起排名, 手游
+    头像小、边框花, 经常把爱弥斯认成漂泊者、达妮娅认成 yuanwu; 名字一错,
+    "画面里没出现的那个人才是当前角色"这条逻辑就整条废掉。
+    这里改成**只要编队内的候选**, 谁分高就是谁, 并且要求第一名明显胜过编队内
+    的其他人; 认不出来就返回 None, 让调用方继续用脚本维护的下标。
+
+    Args:
+        search: 槽位裁剪图
+        allowed: 配置编队(canonical 名或任意写法), 会被 norm_char_name 归一
+        threshold: 绝对阈值, 比全局识别放宽(候选范围已经缩小到 3 个人)
+        margin: 编队内第一名与第二名的最小差距
+    """
+    allowed_keys = {norm_char_name(n) for n in (allowed or []) if norm_char_name(n)}
+    if not allowed_keys:
+        return None
+    best = {}
+    if store is not None and len(store):
+        for canonical, variants in store.all_variants():
+            key = norm_char_name(canonical)
+            if key not in allowed_keys:
+                continue
+            for template in variants:
+                score, scale = _match_template(search, template, AVATAR_SCALES, True)
+                if score > best.get(key, (-1.0, 1.0, None))[0]:
+                    best[key] = (score, scale, 'avatar')
+    if pc_bank is not None and len(pc_bank):
+        gray = _gray(search) if search.ndim == 3 else search
+        width = frame_width or search.shape[1]
+        for score, canonical, scale in pc_bank.scores(gray, width):
+            key = norm_char_name(canonical)
+            if key not in allowed_keys:
+                continue
+            if score > best.get(key, (-1.0, 1.0, None))[0]:
+                best[key] = (score, scale, 'pc')
+    if not best:
+        return None
+    ranked = sorted(best.items(), key=lambda kv: kv[1][0], reverse=True)
+    top_key, (top_score, top_scale, top_src) = ranked[0]
+    second = ranked[1][1][0] if len(ranked) > 1 else -1.0
+    if top_score < threshold:
+        return None
+    if second > -1.0 and top_score - second < margin:
+        return None
+    return {'name': top_key, 'score': round(top_score, 4), 'scale': top_scale,
+            'source': top_src}
+
+
+def read_team(frame, store=None, pc_bank=None, allowed=None):
     """读出整支队伍: 血条定槽位 -> 槽位里认角色。
 
     注意: 手游队伍栏一次只画两个头像, 所以返回的槽位数是"这一帧能看见几个"
@@ -441,7 +509,11 @@ def read_team(frame, store=None, pc_bank=None):
     slots = []
     for index, bar in enumerate(bars):
         search = crop(frame, search_rect(bar, frame.shape))
-        found = identify_slot(search, store, pc_bank, frame_width=frame_width)
+        if allowed:
+            found = identify_slot_in(search, allowed, store, pc_bank,
+                                      frame_width=frame_width)
+        else:
+            found = identify_slot(search, store, pc_bank, frame_width=frame_width)
         slots.append({'index': index, 'bar': bar,
                       'name': found['name'] if found else None,
                       'score': found['score'] if found else 0.0,

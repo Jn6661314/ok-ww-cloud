@@ -190,10 +190,24 @@ class CombatCheck(BaseWWTask):
         投屏下锁敌只用已校准的 y 键点一下屏幕, 绝不发中键。
         """
         phone_mirror = getattr(getattr(self, 'touch', None), 'is_phone_mirror', False) is True
-        if phone_mirror or self.is_adb():
+        if phone_mirror:
+            # 手机投屏没有“锁敌键”这个按钮: 屏幕上只有普攻/技能/闪避。以前这里
+            # 一律 send_key('y'), 而 y 的键位被校准到了 (0.24, 0.91) —— 左下摇杆
+            # 区。于是每轮重锁都往左下空地连点, 既锁不到怪, 又顺手把角色往那边
+            # 推, 表现就是“一直傻乎乎按一个莫名其妙的位置”。
+            # 手游的锁敌是自动的(普攻/技能命中即锁), 所以这里只补一次普攻:
+            # 没目标就点攻击键, 锁敌交给游戏自己。
+            try:
+                from src import phone_mirror_keymap as keymap
+                if keymap.lookup('y') is not None:
+                    return self.send_key('y', **kwargs)
+            except Exception:
+                pass
+            logger.debug('手机投屏: 无锁敌键, 用一次普攻代替锁敌')
+            return self.click(**kwargs)
+        if self.is_adb():
             return self.send_key('y', **kwargs)
-        else:
-            return self.middle_click(**kwargs)
+        return self.middle_click(**kwargs)
 
     @property
     def in_liberation(self):
@@ -547,6 +561,13 @@ class CombatCheck(BaseWWTask):
                 return self.scene.set_in_combat()
             if self._retry_target_before_give_up(has_health):
                 return self.scene.set_in_combat()
+            if getattr(getattr(self, 'touch', None), 'is_phone_mirror', False) is True:
+                # 手游击杀后血条会消失, 但波次切换/敌人潜地/解放特效期间血条也会
+                # 短暂不可见。投屏没有锁定图标可读, 只能多等一会儿再确认一次。
+                self.sleep(2.0)
+                if self.has_health_bar() or self.target_visible():
+                    logger.debug('phone mirror retarget retry succeeded')
+                    return self.scene.set_in_combat()
             if self.is_adb():
                 # 一次失败不直接退出: 重试一轮, 避免血条短暂消失误判结束战斗。
                 self.sleep(1.5)
@@ -735,8 +756,14 @@ class CombatCheck(BaseWWTask):
         return ratio is not None and ratio >= CLOUD_LOCK_GOLD_RATIO
 
     def target_visible(self):
-        """PC 看锁定图标; 云游戏锁定图标或敌人血条(如 boss 入场后出现)任一可见即可。"""
+        """PC 看锁定图标; 云游戏/手机投屏则"锁定图标或敌人血条"任一可见即可。
+
+        投屏画面没有 PC 那个锁定菱形, 只有敌人头顶血条, 原来单看 has_target()
+        会一直判"没目标" -> target_enemy 连续失败 -> 每次开打十几秒就被判脱战。
+        """
         if self.is_browser():
+            return self.has_target() or self.check_health_bar()
+        if getattr(getattr(self, 'touch', None), 'is_phone_mirror', False) is True:
             return self.has_target() or self.check_health_bar()
         return self.has_target()
 
@@ -819,10 +846,22 @@ class CombatCheck(BaseWWTask):
             return True
         else:
             # 云游戏视频压缩会让少量血条像素偏离颜色范围, 放宽填充比例
+            # 手机投屏(NectarLink)的 boss 血条实测更“瘦”: 实机抓帧 2400x1080 下
+            # 高度只有 7px, 红色填充率 0.74, 而且高光/描边让它不是单一块。
+            # 旧逻辑(0.95 填充 + 必须恰好 1 块)于是永远判“没敌人” ->
+            # _in_combat 一直 False -> 普攻点到屏幕正中(空点), 只剩切人有动作。
+            boss_threshold = 0.68 if adb else (0.85 if self.is_browser() else 0.95)
+            boss_box = self.box_of_screen(1269 / 3840, 58 / 2160, 2533 / 3840, 200 / 2160,
+                                          hcenter=True, vcenter=True)
+            if adb:
+                # 手游 boss 血条贴屏幕顶端, 横向几乎占满中间一段; 直接扫顶部条带
+                boss_box = self.box_of_screen(0.0, 0.0, 1.0, 0.16)
             boxes = find_color_rectangles(self.frame, boss_health_color, min_width, min_height * 1.3,
-                                          box=self.box_of_screen(1269 / 3840, 58 / 2160, 2533 / 3840, 200 / 2160,
-                                                                 hcenter=True, vcenter=True),
-                                          threshold=0.85 if self.is_browser() else 0.95)
+                                          box=boss_box,
+                                          threshold=boss_threshold)
+            if adb and len(boxes) > 1:
+                # 只取最宽的那条(真正的 boss 血条), 其它零星红色特效丢掉
+                boxes = [max(boxes, key=lambda b: b.width)]
             if len(boxes) == 1:
                 self.boss_health_box = boxes[0]
                 self.boss_health_box.width = 10

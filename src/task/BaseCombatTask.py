@@ -668,6 +668,29 @@ class BaseCombatTask(CombatCheck):
             current = 0
         return current
 
+    def phone_mirror_try_liberation(self, interval=3.5):
+        """投屏战斗循环里定时盲点一次大招。
+
+        手游大头像/技能圈都没有可读的"能量是否满""冷却还剩多少" —— PC 用来
+        取样的 box_liberation 在投屏画面上是场地中央的空地, 角色脚本里的可用
+        判定永远失真, 结果就是整局一次解放都不放。技能没满时点一下游戏自己
+        忽略, 没有任何副作用; 满了就当场放出去, 所以这里按固定间隔盲点。
+        """
+        now = time.time()
+        if now - getattr(self, '_pm_lib_at', 0.0) < interval:
+            return False
+        self._pm_lib_at = now
+        try:
+            if self.in_liberation:
+                return False
+        except Exception:
+            pass
+        if self.send_key('r') is False:
+            self.log_warning('手机投屏: 大招键 r 未校准, 已跳过')
+            return False
+        self.log_debug('手机投屏: 盲点一次大招(r)')
+        return True
+
     def combat_once(self, wait_combat_time=200, raise_if_not_found=True, target=False):
         """执行一次完整的战斗流程。
 
@@ -692,6 +715,8 @@ class BaseCombatTask(CombatCheck):
                     self.load_chars()
                     self.sleep(0.1)
                     continue
+                if _is_phone_mirror(self):
+                    self.phone_mirror_try_liberation()
                 current_char.perform()
             # v3.8.19: 复活弹窗交给刷声骸任务处理, 别在战斗里误判成脱战。
             revive_popup = 'revive_confirm_hcenter_vcenter'
