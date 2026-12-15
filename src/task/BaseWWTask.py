@@ -88,6 +88,8 @@ CLOUD_START_COOLDOWNS = (0, 8, 30, CLOUD_START_COOLDOWN)
 #      OCR 文本可能是"快速旅行", 也可能夹空格, 所以精确串 + 容错正则一起用。
 TRAVEL_BUTTON_TEXTS = ('快速旅行', re.compile(r'快\s*速\s*旅\s*行'))
 TRAVEL_BUTTON_SEARCH_BOX = (0.4, 0.55, 1.0, 1.0)
+# 投屏 UI 改版后按钮可能上移；先用原区域保证不误认，找不到再扩大右下区域。
+TRAVEL_BUTTON_SEARCH_BOX_WIDE = (0.35, 0.25, 1.0, 1.0)
 # 传送确认弹窗: PC 有 confirm_btn_* 模板, 移动端/新界面模板同样匹配不上, 用 OCR 兜底。
 CONFIRM_BUTTON_TEXTS = ('确认', '確定', '确定', re.compile(r'确\s*认|確\s*認'))
 CONFIRM_BUTTON_SEARCH_BOX = (0.3, 0.3, 0.7, 0.85)
@@ -1951,8 +1953,15 @@ class BaseWWTask(BaseTask):
                 clusters.append([hit])
         slots = []
         for cluster in clusters:
-            # 同槽位取置信度最高的角色, 中心 y 用所有命中加权平均
-            best = max(cluster, key=lambda h: h[2])
+            # 同槽位取置信度最高的角色, 中心 y 用所有命中加权平均。
+            # 低清投屏下多个角色模板分数很接近(实机 Lupa 被 jiyan/rover/
+            # yuanwu 同时高分命中), 单看最高分会把头像认成别人；第一名必须
+            # 明显胜出才接受，否则宁可这个槽位留空交给下一条识别路径。
+            cluster = sorted(cluster, key=lambda h: h[2], reverse=True)
+            if (len(cluster) > 1
+                    and cluster[0][2] - cluster[1][2] < ANDROID_DETECT_MIN_MARGIN):
+                continue
+            best = cluster[0]
             cx = sum(h[0] for h in cluster) / len(cluster)
             cy = sum(h[1] for h in cluster) / len(cluster)
             slots.append((cx, cy, best[3]))
@@ -2757,10 +2766,15 @@ class BaseWWTask(BaseTask):
         return self.find_travel_button_by_ocr()
 
     def find_travel_button_by_ocr(self):
-        """OCR 找「快速旅行」按钮(右侧详情页底部的黑底白字按钮)。"""
-        for box in self.ocr(*TRAVEL_BUTTON_SEARCH_BOX, match=list(TRAVEL_BUTTON_TEXTS)):
-            self.log_debug(f'travel button by ocr: {box}')
-            return box
+        """OCR 找「快速旅行」按钮(右侧详情页底部的黑底白字按钮)。
+
+        先搜原右下区域，避免把地图上其它字误认成按钮；投屏 UI 改版把按钮
+        上移时再扩大搜索区。实机出现过按钮在 y≈0.5 导致 10s 等待超时。
+        """
+        for search_box in (TRAVEL_BUTTON_SEARCH_BOX, TRAVEL_BUTTON_SEARCH_BOX_WIDE):
+            for box in self.ocr(*search_box, match=list(TRAVEL_BUTTON_TEXTS)):
+                self.log_debug(f'travel button by ocr: {box}')
+                return box
         return None
 
     def find_confirm_button(self, threshold=0.6):

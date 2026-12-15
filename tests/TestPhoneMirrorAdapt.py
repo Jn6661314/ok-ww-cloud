@@ -182,7 +182,7 @@ class PhoneMirrorCaptureMethodTest(unittest.TestCase):
     def _capture(self, **kwargs):
         frame = make_frame(**kwargs)
         inner = FakeInnerCapture(frame)
-        return PhoneMirrorCaptureMethod(inner), inner
+        return PhoneMirrorCaptureMethod(inner, prefer_full_screen=False), inner
 
     def test_frame_is_cropped_and_normalized(self):
         capture, _ = self._capture(strip_rows=96, picture_rect=(100, 200, 1720, 700))
@@ -210,7 +210,7 @@ class PhoneMirrorCaptureMethodTest(unittest.TestCase):
         inner = FakeInnerCapture(make_frame())
         inner._hwnd_window = SimpleNamespace(
             report_frame_size=lambda w, h: reported.append((w, h)))
-        capture = PhoneMirrorCaptureMethod(inner)
+        capture = PhoneMirrorCaptureMethod(inner, prefer_full_screen=False)
         capture.get_frame()
         # 上报的是适配后(归一化)的帧尺寸, 与任务实际拿到的画面一致。
         self.assertEqual(reported, [(capture.width, capture.height)])
@@ -220,7 +220,7 @@ class PhoneMirrorCaptureMethodTest(unittest.TestCase):
     def test_no_rect_falls_back_to_whole_window(self):
         black = np.zeros((1080, 1920, 3), dtype=np.uint8)
         inner = FakeInnerCapture(black)
-        capture = PhoneMirrorCaptureMethod(inner)
+        capture = PhoneMirrorCaptureMethod(inner, prefer_full_screen=False)
         adapted = capture.adapt_frame(black)
         self.assertEqual(adapted.shape[:2], (1080, 1920))
         self.assertIsNone(capture.picture_rect)
@@ -242,7 +242,7 @@ class PhoneMirrorCaptureMethodTest(unittest.TestCase):
         图标随之识别不到 —— 这正是 2026-12-15 实机日志里反复出现
         "Width and height changed from 2416x1080 to 2417x1080" 的原因。
         """
-        capture = PhoneMirrorCaptureMethod(FakeInnerCapture(make_frame()))
+        capture = PhoneMirrorCaptureMethod(FakeInnerCapture(make_frame()), prefer_full_screen=False)
         widths = []
         for client_w, client_h, pic_w, pic_h in (
                 (2560, 1494, 2528, 1130),
@@ -259,7 +259,7 @@ class PhoneMirrorCaptureMethodTest(unittest.TestCase):
 
     def test_real_resolution_change_updates_stable_size(self):
         """横竖屏这类真实尺寸变化必须更新, 不能被滞后锁死。"""
-        capture = PhoneMirrorCaptureMethod(FakeInnerCapture(make_frame()))
+        capture = PhoneMirrorCaptureMethod(FakeInnerCapture(make_frame()), prefer_full_screen=False)
         capture.adapt_frame(make_frame(width=2560, height=1494,
                                        picture_rect=(16, 182, 2528, 1130)))
         self.assertGreater(capture._stable_size[0], 2000)
@@ -271,7 +271,7 @@ class PhoneMirrorCaptureMethodTest(unittest.TestCase):
     def test_click_mapping_uses_independent_axes_when_size_locked(self):
         """锁定帧宽后横纵坐标必须各用各的比例, 否则点击整体横移。"""
         inner = FakeInnerCapture(make_frame())
-        capture = PhoneMirrorCaptureMethod(inner)
+        capture = PhoneMirrorCaptureMethod(inner, prefer_full_screen=False)
         capture.picture_rect = (16, 182, 2506, 1122)
         capture._stable_size = (2416, 1080)
         x, y = capture.get_abs_cords(2416, 1080)

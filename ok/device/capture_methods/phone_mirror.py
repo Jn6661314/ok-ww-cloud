@@ -37,9 +37,11 @@ class PhoneMirrorCaptureMethod(BaseWindowsCaptureMethod):
         target_height: 归一化后的目标高度, 默认模板原生高度 1080。
     """
 
-    def __init__(self, inner, target_height=NORMALIZED_HEIGHT):
+    def __init__(self, inner, target_height=NORMALIZED_HEIGHT, prefer_full_screen=True):
         self.inner = inner
         self.target_height = target_height
+        # 单元测试用合成帧时必须关掉，否则会截到真实桌面而不是合成帧。
+        self.prefer_full_screen = prefer_full_screen
         self._size = (0, 0)
         # 兜底的退出事件: 底层抓屏方法没带 exit_event 时用它, 否则框架的
         # get_frame() 会在 self.exit_event.is_set() 上炸掉。
@@ -55,8 +57,7 @@ class PhoneMirrorCaptureMethod(BaseWindowsCaptureMethod):
         # 投屏 UI 会改版(工具条颜色/高度/黑边都不固定)。首次定位(以及之后
         # 每次 UI 尺寸变化)时先试一次"截全屏再按内容定位", 认不出再退回对
         # 客户区帧的内容定位、最后是旧工具条规则。全屏截图较慢, 只在重定位
-        # 时做一次, 稳态帧不走。
-        self.prefer_full_screen = True
+        # 时做一次, 稳态帧不走（构造函数参数 prefer_full_screen 控制）。
         # 全屏定位失败计数: 连续失败几次后暂时关掉, 避免每帧尺寸抖动都去截
         # 一次全屏(极慢)。窗口尺寸真正变化时会通过 rect_key 重新触发。
         self._fullscreen_fail_streak = 0

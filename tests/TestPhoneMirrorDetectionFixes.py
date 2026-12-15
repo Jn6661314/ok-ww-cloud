@@ -146,5 +146,80 @@ class RevealIdentityTest(unittest.TestCase):
         task._set_android_detect_error.assert_called()
 
 
+class AutoLocateMarginTest(unittest.TestCase):
+    """低清投屏下多个角色模板分数接近，不能把相似头像认成别人。"""
+
+    def test_close_top_two_scores_reject_that_slot(self):
+        from src.char.CharFactory import char_names
+
+        task = bwt.BaseWWTask.__new__(bwt.BaseWWTask)
+        frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        task._android_detect_frame = Mock(return_value=frame)
+        task.android_team_bar_snapshot = Mock(return_value=(frame, []))
+
+        candidates = {
+            'char_jiyan': (1750, 260, 0.75),
+            'char_rover': (1750, 260, 0.73),   # 与第一名差 0.02 < 门槛
+            'char_chisa': (1750, 400, 0.80),
+        }
+
+        def fake_find_one(name, **kwargs):
+            key = str(getattr(name, 'value', name))
+            if key not in candidates:
+                return None
+            x, y, confidence = candidates[key]
+            return SimpleNamespace(x=x - 20, y=y - 20, width=40, height=40,
+                                   confidence=confidence, name=name)
+
+        task.find_one = Mock(side_effect=fake_find_one)
+        self.assertIsNone(task.android_team_bar_auto_locate())
+
+    def test_clear_winner_keeps_slot(self):
+        from src.char.CharFactory import char_names
+
+        task = bwt.BaseWWTask.__new__(bwt.BaseWWTask)
+        frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        task._android_detect_frame = Mock(return_value=frame)
+        task.android_team_bar_snapshot = Mock(return_value=(frame, []))
+
+        candidates = {
+            'char_lupa': (1750, 260, 0.82),
+            'char_jiyan': (1750, 260, 0.70),   # 差 0.12，接受
+            'char_chisa': (1750, 400, 0.80),
+        }
+
+        def fake_find_one(name, **kwargs):
+            key = str(getattr(name, 'value', name))
+            if key not in candidates:
+                return None
+            x, y, confidence = candidates[key]
+            return SimpleNamespace(x=x - 20, y=y - 20, width=40, height=40,
+                                   confidence=confidence, name=name)
+
+        task.find_one = Mock(side_effect=fake_find_one)
+        slots = task.android_team_bar_auto_locate()
+        self.assertIsNotNone(slots)
+        self.assertEqual([str(getattr(s[2], 'value', s[2])) for s in slots],
+                         ['char_lupa', 'char_chisa'])
+
+
+class TravelButtonOcrFallbackTest(unittest.TestCase):
+
+    def test_wider_search_box_is_tried_after_original(self):
+        task = bwt.BaseWWTask.__new__(bwt.BaseWWTask)
+        expected = SimpleNamespace(name='快速旅行')
+        task.ocr = Mock(side_effect=[[], [expected]])
+        task.log_debug = Mock()
+
+        found = task.find_travel_button_by_ocr()
+
+        self.assertIs(found, expected)
+        self.assertEqual(task.ocr.call_count, 2)
+        self.assertEqual(tuple(task.ocr.call_args_list[0].args),
+                         bwt.TRAVEL_BUTTON_SEARCH_BOX)
+        self.assertEqual(tuple(task.ocr.call_args_list[1].args),
+                         bwt.TRAVEL_BUTTON_SEARCH_BOX_WIDE)
+
+
 if __name__ == '__main__':
     unittest.main()
