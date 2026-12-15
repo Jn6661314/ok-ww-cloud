@@ -2138,13 +2138,21 @@ class BaseWWTask(BaseTask):
             self._set_android_detect_error('切人后仍有空槽位, 无法确认完整三人编队')
             return None
         identity = tuple(identity)
-        self._android_team_lock = identity
-        self._android_team_recheck_at = time.time()
+        # 同帧复核: 不切人再读一次, 当前出战角色必须一致。低清投屏下单次
+        # 模板匹配会把相似头像认成别人(实机出现过 hiyuki2/chisa/jinhsi 乱入),
+        # 单帧结果直接锁编队就是"自动识别角色压根不对"的根因。
+        confirm = self._android_visible_team_portraits()
+        if confirm and confirm[0] and confirm[0] != identity[0]:
+            reason = f'复核当前角色不一致: {confirm[0]} vs {identity[0]}'
+            self._set_android_detect_error(reason)
+            self.log_debug('手机投屏编队图像确认失败: ' + reason)
+            return None
         self._android_current_index = 0
-        self._log_android_team_lock(identity, None)
+        # 不在这里直接锁; 交给 android_vote_team_identity() 按投票门槛锁定,
+        # 避免一次误识别就把整套编队锁死。
         self._android_detect_last_error = ''
         self.log_info(f'手机投屏编队图像确认: 累计认出 {observed}, '
-                      f'锁定编队 {identity}, 当前 {identity[0]} '
+                      f'候选编队 {identity}, 当前 {identity[0]} '
                       f'(槽位 {self._android_current_index})')
         return identity
 
@@ -2161,7 +2169,8 @@ class BaseWWTask(BaseTask):
         # 确认法拿完整编队和当前角色; 失败再退回普通逐槽识别。
         revealed = self.android_detect_team_identity_reveal()
         if revealed:
-            return revealed
+            # 走投票门槛, 不让单帧 reveal 结果直接成为编队事实。
+            return self.android_vote_team_identity(revealed)
         canvas, boxes = self.android_team_bar_snapshot()
         if canvas is None or not boxes:
             return None
@@ -2722,6 +2731,16 @@ class BaseWWTask(BaseTask):
                         self.click_confirm()
                 if feature.name != 'remove_custom':
                     self.wait_click_skip_dialog_confirm()
+                return True
+
+        # 手机投屏下点开残像聚落/首领, 详情面板底部是黑底白字的「快速旅行」按钮,
+        # PC 的三个模板一个都匹配不上(实测最高 0.28), 只能靠 OCR 认字。
+        # 只在投屏下走这条兜底, PC/云游戏/MuMu 保持官方原逻辑。
+        if getattr(getattr(self, 'touch', None), 'is_phone_mirror', False):
+            travel = self.find_travel_button_by_ocr()
+            if travel:
+                self.log_info(self.tr('投屏：OCR 找到快速旅行按钮 {box}').format(box=travel))
+                self.click(travel, after_sleep=1)
                 return True
 
     def find_travel_button(self, threshold=0.7):

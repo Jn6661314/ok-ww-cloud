@@ -308,6 +308,13 @@ class BaseCombatTask(CombatCheck):
         Returns:
             bool: True 表示通过点击按钮关闭, False 表示回退到了 ESC。
         """
+        if getattr(getattr(self, 'touch', None), 'is_phone_mirror', False):
+            # 手游的复活弹窗是黑底白字「确认」，PC 的 cancel_button 模板认不出，
+            # ESC 在投屏下又送不到手机 —— 之前弹窗一直挂着，复活恢复直接失败。
+            confirm = self.find_confirm_button(threshold=0.6)
+            if confirm:
+                self.click(confirm, after_sleep=1)
+                return True
         if self.wait_click_feature(['cancel_button_hcenter_vcenter',
                                     'cancel_button_highlight_hcenter_vcenter'],
                                    raise_if_not_found=False,

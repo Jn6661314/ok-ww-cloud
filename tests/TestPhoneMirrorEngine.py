@@ -207,6 +207,12 @@ class TestPhoneMirrorSocketCapture(unittest.TestCase):
         self.assertTrue(self.capture.connected(), '刚断开的一瞬间不该判成未连接')
 
 
+# 精简版 OpenCV 构建没有 QRCodeEncoder_create，配对二维码在这里生成不了。
+# 这属于运行环境缺能力，不是配对逻辑回归；显式跳过，避免测试报表里混入假失败。
+QR_ENCODER_AVAILABLE = hasattr(cv2, 'QRCodeEncoder_create')
+
+
+@unittest.skipUnless(QR_ENCODER_AVAILABLE, '当前 OpenCV 构建不带 QRCodeEncoder')
 class TestPhoneMirrorPairing(unittest.TestCase):
 
     # sidecar 实际发出的配对链接长这样: 178 个字符, 里面还有 URL 编码的

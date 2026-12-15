@@ -851,6 +851,82 @@ class DeviceManager:
             logger.info(f'手机投屏: 设备列表刷新, preferred 改为 {imei}')
             self.config['preferred'] = imei
 
+    def is_desktop_phone_mirror(self, device=None):
+        """是否是抓 NectarLink 桌面窗口的投屏设备（不是内置引擎/普通远控）。"""
+        if getattr(self, 'phone_mirror_engine_mode', False):
+            return False
+        device = device if device is not None else self.get_preferred_device()
+        if not device or not device.get('phone_mirror') or not device.get('desktop_exe'):
+            return False
+        return bool(getattr(self, 'stream_window_mode', False)
+                    and getattr(self, 'phone_mirror_mode', False))
+
+    def sync_desktop_phone_mirror_state(self, device=None):
+        """按当前窗口重新计算桌面投屏设备的在线状态。
+
+        设备列表里的 connected 由 find_hwnd 算出, 但 do_start() 随后会用
+        capture_method.connected() 覆盖。WGC 还没建好 frame_pool 时那一帧是
+        False, 界面就会显示断开, 必须切一次设备才恢复。这里按窗口真实存在
+        再同步一次, 让 UI 和启动流程看到同一个在线状态。
+        """
+        if not self.is_desktop_phone_mirror(device):
+            return None
+        device = device if device is not None else self.get_preferred_device()
+        title = self.windows_capture_config.get('title')
+        if not title:
+            return bool(device.get('connected'))
+        try:
+            from ok.util.window import find_hwnd
+            name, hwnd, full_path, x, y, width, height, hwnds = find_hwnd(
+                title, None, 0, 0, selected_hwnd=0, class_name=None,
+                top_hwnd_class=None)
+        except Exception as e:
+            logger.debug(f'投屏设备状态刷新失败: {e}')
+            return bool(device.get('connected'))
+        online = hwnd > 0
+        device['connected'] = online
+        device['real_hwnd'] = hwnd
+        if online:
+            device['hwnd'] = name or device.get('hwnd') or 'NectarLink 手机投屏'
+            device['width'] = width
+            device['height'] = height
+            device['resolution'] = f"{width}x{height}"
+            if full_path:
+                device['full_path'] = full_path
+        return online
+
+    def refresh_desktop_phone_mirror_hwnd(self):
+        """让 HwndWindow 立刻按当前投屏窗口重新定位。
+
+        update_window() 在宽高没变时不会主动定位窗口; 后台线程首次轮询之前,
+        do_start() 已经读到了 exists=False 并写回设备表。这里同步刷一次, 避免
+        "窗口在线但 UI 显示断开" 的时序竞态。
+        """
+        window = getattr(self, 'hwnd_window', None)
+        if window is None:
+            return False
+        # HwndWindow.do_update_window_size() 开头会检查 device_manager.capture_method:
+        # 还停留在 BrowserCaptureMethod 时(刚从云游戏切回投屏)会直接跳过定位,
+        # 于是 WGC 拿到的永远是 exists=False, 任务会一直"等待游戏启动"。
+        # 定位窗口与抓屏通道无关, 先临时摘掉旧抓屏对象再同步; use_windows_capture()
+        # 随后会按新的窗口状态重建真正的抓屏通道。
+        old_capture = getattr(self, 'capture_method', None)
+        try:
+            self.capture_method = None
+            # 官方升级会把 devices.json 的 selected_exe 重置成鸣潮客户端。HwndWindow
+            # 定位时会把它当 exe 过滤条件, 于是 title=NectarLink + exe=Client.exe
+            # 永远匹配不到; update_pc_device 早就忽略了 selected_exe, 这里也要同步。
+            preferred = self.get_preferred_device()
+            if preferred and preferred.get('real_hwnd'):
+                self.config['selected_exe'] = None
+                self.config['selected_hwnd'] = preferred['real_hwnd']
+            window.do_update_window_size()
+        except Exception as e:
+            logger.debug(f'投屏窗口同步失败: {e}')
+        finally:
+            self.capture_method = old_capture
+        return bool(getattr(window, 'exists', False))
+
     def do_refresh(self, current=False):
         # 先把不需要网络探测的设备(投屏伪设备 / PC 窗口 / 云浏览器)放进列表并
         # 立刻发信号。以前要等 ADB/模拟器扫描(网桥模式下可能 arp + 逐 IP 探测
@@ -882,6 +958,10 @@ class DeviceManager:
         try:
             self.do_start(notify=False)
         finally:
+            # do_start 可能把 connected 写成抓屏通道的瞬时状态; 桌面投屏以
+            # 窗口是否真的存在为准, 否则 UI 会显示断开直到用户切换设备。
+            if self.is_desktop_phone_mirror():
+                self.sync_desktop_phone_mirror_state()
             communicate.adb_devices.emit(True)
 
         logger.debug(f'refresh {self.device_dict}')
@@ -1455,6 +1535,10 @@ class DeviceManager:
                         self.ensure_hwnd(title, exe,
                                          hwnd_class=self.windows_capture_config.get('hwnd_class'),
                                          top_hwnd_class=self.windows_capture_config.get('top_hwnd_class'))
+                        # update_window 宽高没变化时不会立刻找窗口; 后台线程尚未
+                        # 轮询到之前, capture.connected() 会按 exists=False 返回,
+                        # UI 就短暂(有时一直到切换设备前)显示"已断开"。
+                        self.refresh_desktop_phone_mirror_hwnd()
                         # 最大化后 NectarLink 不再自动改窗口尺寸, 画面尺寸稳定,
                         # 归一化后的帧尺寸也就恒定(模板不用反复重载)。
                         self.maximize_phone_mirror_window()
@@ -1492,7 +1576,14 @@ class DeviceManager:
                 # 去启动游戏 exe(内置引擎没有 exe, 于是报"游戏路径不存在")。
                 preferred['connected'] = True
             else:
-                preferred['connected'] = self.capture_method is not None and self.capture_method.connected()
+                connected = self.capture_method is not None and self.capture_method.connected()
+                if (not connected and self.is_desktop_phone_mirror(preferred)
+                        and getattr(self.hwnd_window, 'exists', False)):
+                    # WGC 刚绑定窗口时 frame_pool 可能还没建好, 但窗口本身已在线。
+                    # 这里按抓屏通道存在先把设备标成在线, 真正能不能抓到帧仍由
+                    # check_device_error / capture_method.connected() 后续把关。
+                    connected = self.capture_method is not None
+                preferred['connected'] = connected
             self.check_stream_window_resolution()
         elif preferred['device'] == 'browser':
             if not isinstance(self.capture_method, BrowserCaptureMethod):

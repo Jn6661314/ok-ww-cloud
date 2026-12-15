@@ -240,6 +240,11 @@ class ConnectionPopover(Popover):
             self.capture_group.set_options([])
             self.interaction_group.set_options([])
             return
+        # 桌面投屏的"在线"以 NectarLink 窗口是否存在为准。后台启动流程可能
+        # 在 WGC frame_pool 建好之前把 connected 写成 False, 导致窗口明明在
+        # 却显示断开; 打开面板时按当前窗口即时纠正, 不需要用户切换一次设备。
+        if hasattr(device_manager, 'sync_desktop_phone_mirror_state'):
+            device_manager.sync_desktop_phone_mirror_state(device)
         connected = bool(device.get('connected'))
         self.status_pill.setText(_t("StartTab", "Connected") if connected else _t("StartTab", "Disconnected"))
         self.status_pill.set_tone("success" if connected else "warning")

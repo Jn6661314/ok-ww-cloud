@@ -90,6 +90,15 @@ class WriteBackTest(unittest.TestCase):
         detect.write_back(('a', 'b', 'c'), config, str)
         self.assertEqual(len(saved), 1)
 
+    def test_write_back_notifies_ui_to_refresh_dropdowns(self):
+        """识别后必须刷新设置页控件，否则用户看着像没填进去，后续还会被空值覆盖。"""
+        config = {}
+        with patch.object(detect, 'notify_config_written') as notify:
+            written = detect.write_back(('A', 'B', 'C'), config, str)
+        self.assertEqual(written, ['A', 'B', 'C'])
+        notify.assert_called_once()
+        self.assertIs(notify.call_args.args[0], config)
+
     def test_no_identity_does_not_touch_config(self):
         config = {'MuMu 编队角色1': 'Keep'}
         self.assertEqual(detect.write_back(None, config, str), [])

@@ -9,6 +9,25 @@
 
 ---
 
+## 2026-12-15 编队识别/写回修正（未发布，用户拔手机后仅静态验证）
+
+- **「识别当前编队」结果没填进复选框**：识别结果确实写进了 `Config` 并落盘（日志有「已识别并填入」），但设置页的三个可搜索下拉还是旧控件里的空值；用户看着像没填，之后在设置页任何一次控件改动都会把空值写回磁盘，把识别结果覆盖掉。`src/android_team_detect.py` 写回后通过事件总线通知界面线程，对同一 `Config` 的所有 `ConfigForm` 调 `update_config()` 同步控件。
+- **自动识别角色不对**：`android_detect_team_identity_reveal()` 一次切人后的单帧结果直接写 `_android_team_lock`，低清投屏相似头像误匹配（实机出现过 hiyuki2 / chisa / jinhsi 乱入，同一次操作每次锁定结果都不同）就把整套编队锁死。改为：不切人再读一次复核当前角色，不一致就拒绝；reveal 只返回候选，交由 `android_vote_team_identity()` 按投票门槛锁定。手填编队仍是最高优先级，识别不会再覆盖。
+- 新增/扩展 `TestManualAndroidTeamDetect.py`、`TestPhoneMirrorDetectionFixes.py` 相关回归测试；**手机已拔，未做实机验证**，等用户回来确认。
+
+---
+
+## 2026-12-15 手机投屏：设备在线状态 + 刷4C兼容（未发布，实机验证中）
+
+- **设备在线却显示「已断开」，必须切换一次设备才恢复**：UI 直接读设备表的 `connected`，而 `do_start()` 用 `capture_method.connected()` 的瞬时值覆盖它；WGC 的 frame_pool 尚未建立时会返回 False；`HwndWindow` 还没同步到新 hwnd，残留 `selected_exe=Client-Win64-Shipping.exe` 又会让窗口查找匹配失败，旧 `BrowserCaptureMethod` 还会让窗口尺寸刷新直接跳过。新增 `DeviceManager.sync_desktop_phone_mirror_state()` / `refresh_desktop_phone_mirror_hwnd()`，在绑定抓屏前强制按当前 NectarLink 窗口定位（临时清空 `selected_exe`、用 `real_hwnd` 覆盖 `selected_hwnd`），`do_refresh()` 与连接面板刷新时同步在线状态；抓屏未就绪但窗口存在时保持在线。实机日志已变为 `start_device ... connected': True`、`capturing frame (2378,1080)`。
+- **「副本/大世界刷4C声骸」手机投屏兼容**：`FarmEchoTask.py` 纳入仓库与 `restore.py` 清单；手游收不到 M 键，开图改为点左上角小地图；单人挑战、开始战斗改为优先模板定位、认不出才回退 PC 坐标。PC / 云游戏 / MuMu 仍走原逻辑。
+- **地图首领识别**：手游地图上的首领是白色菱形怪物图标，PC 的 `boss_check_mark`（绿色对勾）模板套不上。投屏下改用 HSV 白色轮廓 + 菱形多边形筛选；**禁用 PC 模板兜底**——实机放大地图里它曾以 0.73 置信度误命中「自定义标记」，点开标记面板后传送按钮永远找不到。找不到首领时逐级点右侧「缩小」按钮重试（最多 4 次），因为手游地图会记住上次缩放；最外层仍没有就跳过本次传送，不盲点。
+- **传送按钮**：投屏详情面板底部是黑底白字「快速旅行」，PC 三个模板匹配度只有 0.02~0.28。`click_traval_button()` 在投屏下新增 OCR 兜底（复用已有 `find_travel_button_by_ocr()`），只在投屏启用；用实机截图验证 onnxocr 对该按钮识别置信度 1.0。手游点「快速旅行」直接传送，没有 PC 的二次确认弹窗。
+- **角色死亡后无法复活**：实机确实弹出「选择复苏物品」弹窗，但 PC 的 `cancel_button` 模板认不出手游的黑底白字「确认」按钮，投屏下 ESC 又送不到手机，弹窗一直挂着；随后 `teleport_to_heal()` 还依赖 M 键 + PC 传送点模板，复活恢复直接失败并终止任务。投屏下改为 OCR 点「确认」，并复用已验证的投屏传送链路（点小地图 → 白菱形首领 → OCR「快速旅行」）回血；PC / 云 / MuMu 原路径不变。
+- 新增 `tests/TestPhoneMirrorOnlineState.py` 6 项、`TestFarmEchoPhoneMirror.py` 22 项回归测试；专项测试全绿。
+
+---
+
 ## 2026-12-15 手机投屏：队伍/角色识别与每日任务点击修复（未发布，已实机抓帧验证）
 
 - **画面区尺寸抖动导致模板缓存反复失效**：投屏窗口微调时画面区宽度在 2412~2417 间逐帧变化，归一化帧宽跟着变，日志里 `FeatureSet: Width and height changed` 每秒刷屏、每次清空全部模板特征 —— 头像和指南图标因此识别不到。归一化尺寸加 24px 滞后锁定；点击换算改为 x/y 各用各的原图/归一化比例，锁定后横坐标不再整体偏移。

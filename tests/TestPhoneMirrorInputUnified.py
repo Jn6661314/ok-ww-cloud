@@ -207,7 +207,8 @@ class TaskRoutingTest(unittest.TestCase):
         fake.send_key = lambda key, after_sleep=0: fake.sent.append(key)
         before = ('Verina', 'Cartethyia', None)
         after = ('Cartethyia', 'Chisa', None)
-        snapshots = iter((before, after))
+        # 第三次读取是同帧复核（不切人），必须和切人后当前角色一致。
+        snapshots = iter((before, after, after))
         fake._android_visible_team_portraits = lambda: next(snapshots)
         keymap.save({'1': (0.89, 0.27), '2': (0.90, 0.37)})
 

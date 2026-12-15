@@ -110,5 +110,41 @@ class ClaimMailClickTest(unittest.TestCase):
         task.click.assert_not_called()
 
 
+class RevealIdentityTest(unittest.TestCase):
+    """自动识别不能靠单帧结果锁死编队（实机误认出 hiyuki2/chisa/jinhsi）。"""
+
+    def make_task(self, reads):
+        task = bwt.BaseWWTask.__new__(bwt.BaseWWTask)
+        task.touch = SimpleNamespace(is_phone_mirror=True)
+        task.android_config = {}
+        task._android_reveal_done = False
+        task._android_team_lock = None
+        task._android_detect_last_error = ''
+        task._android_visible_team_portraits = Mock(side_effect=reads)
+        task.send_key = Mock()
+        task.next_frame = Mock()
+        task.log_info = Mock()
+        task.log_debug = Mock()
+        task.log_warning = Mock()
+        task._set_android_detect_error = Mock()
+        return task
+
+    def test_reveal_returns_candidate_without_locking(self):
+        task = self.make_task([('A', 'B', None), ('B', None, 'C'), ('B', None, 'C')])
+        with patch('src.phone_mirror_keymap.lookup', return_value='1'):
+            identity = task.android_detect_team_identity_reveal()
+        self.assertEqual(identity, ('B', 'A', 'C'))
+        self.assertIsNone(task._android_team_lock,
+                          'reveal 单帧结果不能直接锁定编队')
+
+    def test_inconsistent_confirm_rejects_candidate(self):
+        task = self.make_task([('A', 'B', None), ('B', None, 'C'),
+                               ('X', 'B', 'C')])
+        with patch('src.phone_mirror_keymap.lookup', return_value='1'):
+            identity = task.android_detect_team_identity_reveal()
+        self.assertIsNone(identity)
+        task._set_android_detect_error.assert_called()
+
+
 if __name__ == '__main__':
     unittest.main()

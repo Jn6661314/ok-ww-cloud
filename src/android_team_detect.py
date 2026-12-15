@@ -65,6 +65,56 @@ def detect_once(task, keymap_save=None, wait_seconds=0.3):
     return identity
 
 
+_REFRESH_HANDLER_INSTALLED = False
+
+
+def _install_config_refresh_handler():
+    """识别结果写盘后把设置页的下拉控件同步刷新。
+
+    之前只改了 Config 对象，界面上的三个下拉仍是空的：用户看着像没填进去，
+    之后在设置页任何一次改动都会把控件里的空值写回磁盘，覆盖识别结果。
+    """
+    global _REFRESH_HANDLER_INSTALLED
+    if _REFRESH_HANDLER_INSTALLED:
+        return
+    try:
+        from ok.core.events import communicate
+
+        def on_event(message):
+            if getattr(message, 'name', '') != 'team_config_written':
+                return
+            written_config = message.args[0] if message.args else None
+            try:
+                from PySide6.QtWidgets import QApplication, QWidget
+                app = QApplication.instance()
+                if app is None:
+                    return
+                for top in app.topLevelWidgets():
+                    for widget in [top, *top.findChildren(QWidget)]:
+                        if getattr(widget, 'config', None) is not written_config:
+                            continue
+                        update = getattr(widget, 'update_config', None)
+                        if callable(update):
+                            update()
+            except Exception as e:
+                logger.debug(f'编队配置界面刷新失败: {e}')
+
+        communicate.any.connect(on_event)
+        _REFRESH_HANDLER_INSTALLED = True
+    except Exception as e:
+        logger.debug(f'编队配置刷新事件注册失败: {e}')
+
+
+def notify_config_written(config):
+    """从任务线程发事件，由框架调度回界面线程刷新下拉控件。"""
+    try:
+        _install_config_refresh_handler()
+        from ok.core.events import EventMessage, communicate
+        communicate.any.emit(EventMessage('team_config_written', (config,), {}))
+    except Exception as e:
+        logger.debug(f'编队配置刷新通知失败: {e}')
+
+
 def write_back(identity, config, display_name):
     """把识别结果写回 MuMu 编队设置并落盘。
 
@@ -89,6 +139,7 @@ def write_back(identity, config, display_name):
     save = getattr(config, 'save_file', None)
     if callable(save):
         save()
+    notify_config_written(config)
     return written
 
 

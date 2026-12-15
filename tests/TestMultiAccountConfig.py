@@ -403,6 +403,9 @@ class TestMultiAccountConfig(unittest.TestCase):
         runner.ensure_main = Mock()
         runner._switch_to_login = Mock()
         runner._login_target_account = Mock()
+        # 运行目录里的 MultiAccountConfigTask 会对非每日任务先兑换一次码；
+        # 这个测试只验证配置隔离，兑换用空实现顶掉即可。
+        runner.redeem_codes_once = Mock()
         runner.get_task_by_class = executor.get_task_by_class
         runner.run_task_by_class = lambda cls: BaseTask.run_task_by_class(runner, cls)
         return runner
