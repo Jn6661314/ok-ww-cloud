@@ -36,10 +36,16 @@ def pick_task(executor):
 def detect_once(task, keymap_save=None, wait_seconds=0.3):
     """在 task 上强制跑一次 reveal 识别, 返回 identity(可含 None)或 None。
 
+    手游队伍栏一次只画两个头像, 3 人队必须点一次切人键才能看到第三人, 所以这里
+    仍然走 ``android_detect_team_identity_reveal``; 但它内部读头像的那一步
+    (``_android_visible_team_portraits``)已经换成"血条定位 + 手机头像模板",
+    识别准确率从 0.73 挤在一起变成 0.93+ 明显胜出。
+
     强制的几件事:
       * 复位 ``_android_reveal_done`` —— 否则第二次点按钮直接被守卫挡掉;
       * 清掉 ``_android_team_lock`` 与手填编队 —— reveal 开头会跳过已锁定/
         已手填的情况, 手动识别就是要覆盖它们;
+      * 重新扫盘头像模板, 用户可能刚补过模板;
       * 清空上次失败原因, 失败时从 ``_android_detect_last_error`` 读具体原因。
     """
     if task is None:
@@ -49,6 +55,12 @@ def detect_once(task, keymap_save=None, wait_seconds=0.3):
     task._android_reveal_done = False
     task._android_team_lock = None
     task._android_detect_last_error = ''
+    store = getattr(task, 'android_avatar_store', None)
+    if callable(store):
+        try:
+            store().load(force=True)
+        except Exception:
+            pass
     # 临时清空手填编队, 让 reveal 不被 android_configured_team() 短路。
     cfg = getattr(task, 'android_config', None)
     saved = None

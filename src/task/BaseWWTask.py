@@ -1,4 +1,5 @@
 import math
+import os
 import re
 import time
 import unicodedata
@@ -1728,6 +1729,148 @@ class BaseWWTask(BaseTask):
 
         return current_direction, current_adjust, False
 
+    # ---- 手机投屏队伍栏头像识别 (v1.9.10) -----------------------------------
+    # 旧路径拿 PC 端"脸部特写"模板去匹配手游"上半身立绘", 分数全挤在 0.73~0.76,
+    # 实测把 Lupa 认成 jiyan/rover/yuanwu/baizhi。现在改成:
+    #   1) 用头像下方那条浅色血条定位槽位(血条数 = 队伍人数, 不依赖标定坐标);
+    #   2) 用**手机画面自己学出来的**头像模板认角色(同分辨率同渲染, 0.93~0.98);
+    #   3) 同一角色允许多张变体(非出战小图 / 出战放大图), 识别时取最高分。
+    # 详见 src/android_team_avatars.py。
+    ANDROID_AVATAR_SUBDIR = 'android_avatar'
+
+    def android_avatar_template_dir(self):
+        """手机头像模板目录, 默认 <working>/assets/android_avatar。"""
+        override = getattr(self, 'android_avatar_dir', None)
+        if override:
+            return override
+        import os
+        root = os.path.dirname(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))))  # <working>/src/task/BaseWWTask.py -> <working>
+        return os.path.join(root, 'assets', self.ANDROID_AVATAR_SUBDIR)
+
+    def android_avatar_store(self):
+        from src import android_team_avatars as ava
+        store = getattr(self, '_android_avatar_store', None)
+        if store is None:
+            store = ava.AvatarTemplateStore(self.android_avatar_template_dir())
+            self._android_avatar_store = store
+        return store
+
+    def android_pc_face_bank(self):
+        """电脑端 ``char_*`` 脸部模板库(项目自带素材, 不用现场学)。
+
+        这套模板是官方 4K 队伍栏头像的脸部截图, 手机上同一个角色的立绘里也包含
+        同一张脸, 只要按"模板截取分辨率 -> 当前帧宽"换算缩放就能认出来(实测
+        0.92~0.97, 第二名 0.76~0.84)。别名(char_chisa / char_chisa2 是同一角色
+        的两张截图)按 CharFactory.char_dict 的 canonical_name 合并。
+        """
+        from src import android_team_avatars as ava
+        bank = getattr(self, '_android_pc_face_bank', None)
+        if bank is None:
+            canonical_map = {}
+            try:
+                from src.char.CharFactory import char_dict
+                for name, info in char_dict.items():
+                    canonical = info.get('canonical_name')
+                    if canonical:
+                        # Labels 是 str Enum, str() 会变成 'Labels.char_x';
+                        # 取 .value 才是其它路径共用的 'char_x'。
+                        canonical_map[str(getattr(name, 'value', name))] = str(
+                            getattr(canonical, 'value', canonical))
+            except Exception as e:
+                self.log_debug(f'读取角色别名失败: {e}')
+            folder = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
+                os.path.abspath(__file__)))), 'assets', 'templates')
+            bank = ava.PcFaceBank(folder, canonical_map)
+            bank.load()
+            self._android_pc_face_bank = bank
+        return bank
+
+    def android_team_avatar_slots(self, frame=None):
+        """血条定位 + 头像识别, 返回 (frame, slots)。slots 元素见 read_team。
+
+        注意: 手游队伍栏一次只画两个头像, 所以这里拿到的槽位数**不等于**队伍
+        人数(3 人队的常态就是 2 个槽位), 它只表示"这一帧能看见谁"。
+        """
+        from src import android_team_avatars as ava
+        if frame is None:
+            frame = self.executor.nullable_frame()
+        if frame is None:
+            return None, []
+        slots = ava.read_team(frame, self.android_avatar_store(), self.android_pc_face_bank())
+        return frame, slots
+
+    def android_learn_visible_avatars(self, slots, frame=None, min_score=0.90):
+        """把高置信度认出来的头像顺手存成变体(同角色不同姿态越用越全)。
+
+        只有分数 >= min_score 才学, 免得把误识别固化成模板。
+        """
+        from src import android_team_avatars as ava
+        if not slots or frame is None:
+            return 0
+        learned = 0
+        for slot in slots:
+            if slot.get('name') and slot.get('score', 0) >= min_score:
+                if ava.learn_slot(frame, slot['bar'], slot['name'], self.android_avatar_store()):
+                    learned += 1
+        if learned:
+            self.log_info(f'手机投屏: 学会 {learned} 张队伍栏头像模板 '
+                          f'(共 {len(self.android_avatar_store())} 个角色)')
+        return learned
+
+    def android_learn_team_avatars(self, slots=None, frame=None):
+        """用手填编队当真值给头像打标签并学习。
+
+        只在"看得见的槽位数 == 手填编队人数"时可用 —— 3 人队一次只画两个头像,
+        这时无从判断看到的是哪两个, 只能等"识别当前编队"按钮/自动识别拿到完整
+        编队后再学(见 android_learn_visible_avatars)。
+        """
+        from src import android_team_avatars as ava
+        configured = self.android_configured_team()
+        if not configured:
+            return 0
+        if frame is None or slots is None:
+            frame, slots = self.android_team_avatar_slots(frame)
+        if not frame or not slots or len(slots) != len(configured):
+            return 0
+        learned = 0
+        for slot, canonical in zip(slots, configured):
+            if ava.learn_slot(frame, slot['bar'], canonical, self.android_avatar_store()):
+                learned += 1
+        if learned:
+            self.log_info(f'手机投屏: 按手填编队学会 {learned} 张队伍栏头像模板 '
+                          f'(共 {len(self.android_avatar_store())} 个角色)')
+        return learned
+
+    def android_visible_portraits_from_bars(self):
+        """用血条槽位 + 手机头像模板读出当前能看见的头像(按槽位顺序)。
+
+        全部槽位都认出来才返回, 任何一个没认出来就返回 None, 交给老的坐标路径。
+        """
+        frame, slots = self.android_team_avatar_slots()
+        if not slots:
+            self._set_android_detect_error('队伍栏没找到血条(不在大世界?)')
+            return None
+        names = tuple(slot['name'] for slot in slots)
+        self.log_debug('android avatar slots: ' + ', '.join(
+            f"{s['index']}:{s['name']}@{s['score']:.3f}" for s in slots))
+        if any(name is None for name in names):
+            missing = [str(i + 1) for i, name in enumerate(names) if name is None]
+            self._set_android_detect_error(
+                f'槽位 {"/".join(missing)} 没认出来 (队伍栏 {len(slots)} 个头像, '
+                f'已学 {len(self.android_avatar_store())} 个角色模板)')
+            return None
+        if len(set(names)) != len(names):
+            self._set_android_detect_error(f'同一角色占了两个槽位: {names}')
+            return None
+        self._android_detect_last_error = ''
+        try:
+            self.android_learn_visible_avatars(slots, frame)
+        except Exception as e:
+            self.log_debug(f'学习头像模板失败: {e}')
+        return names
+
+
     def android_team_size(self):
         """安卓端编队人数: 编队锁定/手填编队优先, 其次按已加载角色数, 默认 3 人队。
 
@@ -1975,17 +2118,25 @@ class BaseWWTask(BaseTask):
         self.log_debug(f'手机投屏编队识别: {reason}')
 
     def _android_visible_team_portraits(self):
-        """读出当前画面上能看到的队伍头像(槽位顺序同 ANDROID_CHAR_SLOT_CENTER_Y)。
+        """读出当前画面上能看到的队伍头像(槽位顺序, 第一个是当前出战)。
 
-        低清投屏下头像模板分数普遍偏低, 单一 0.72 阈值 + 单一 0.58 缩放会
-        把正确角色判成 None。这里按多组缩放/阈值挑"识别到的头像最多且平均
-        置信度最高"的一组；放宽阈值时还要求第一名明显优于第二名, 宁可报
-        失败也不猜角色。
+        手机投屏优先走**血条 + 手机头像模板**这条路径(见
+        src/android_team_avatars.py): 血条给出精确槽位, 手机模板是同分辨率同
+        渲染学出来的, 实测正确角色 0.93~0.98、其它角色 <=0.67, 不会再把 Lupa
+        认成 jiyan/rover/yuanwu。没学过模板或没认出任何一个时才回退老路径。
 
-        首选**自动定位**: 对每个角色模板在队伍栏区域匹配, 按命中位置聚类出
-        实际头像槽位(换手机/分辨率也不用改坐标)。自动定位失败才回退到下面的
-        多组标定坐标候选。
+        老路径(下方)是拿 PC 端 4K 脸部特写模板在缩小 0.58 的队伍栏画布上匹配,
+        实测分数全挤在 0.73~0.76, 第一名和第二名差不到 0.04 —— 这正是"自动
+        编队识别角色压根不对"的根因, 现在只当兜底。
         """
+        if getattr(getattr(self, 'touch', None), 'is_phone_mirror', False):
+            try:
+                names = self.android_visible_portraits_from_bars()
+            except Exception as e:
+                self.log_debug(f'血条头像识别异常: {e}')
+                names = None
+            if names:
+                return names
         from src.char.CharFactory import char_names
         auto_locate = getattr(self, 'android_team_bar_auto_locate', None)
         if auto_locate is not None:
@@ -2174,8 +2325,7 @@ class BaseWWTask(BaseTask):
           - 投票锁定由 android_vote_team_identity 把关(连续一致才锁)。
         返回锁定/多数票身份元组(可含 None 槽位), 完全失败返回 None。
         """
-        # 手机投屏队伍栏一次只显示两个头像: 先用"点一次露出第三个"的图像
-        # 确认法拿完整编队和当前角色; 失败再退回普通逐槽识别。
+        # 老路径兜底: 点一次切人键露出第三个头像再认。
         revealed = self.android_detect_team_identity_reveal()
         if revealed:
             # 走投票门槛, 不让单帧 reveal 结果直接成为编队事实。

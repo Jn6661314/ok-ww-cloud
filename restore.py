@@ -170,6 +170,8 @@ RELATIVE_FILES = [
     'src/mirror_stream_config.py',
     # 配置页「识别当前编队」按钮：在 executor 线程复用 task 跑一次手机版头像确认
     'src/android_team_detect.py',
+    # 手机投屏队伍栏识别：血条定位槽位 + 手机头像模板(多变体)认角色
+    'src/android_team_avatars.py',
     # 手机投屏抓屏适配层：裁掉 NectarLink 工具条/黑边 + 归一化分辨率 + 坐标换算
     'ok/device/capture_methods/phone_mirror.py',
     # 手机投屏(内置引擎)：自带投屏内核，不用再装 NectarLink 桌面端
@@ -185,6 +187,12 @@ RELATIVE_FILES = [
     'src/phone_mirror_keymap.py',
     # 自动定位右下角普攻/技能/大招按钮的图像识别(纯 cv2, 不依赖 Qt)
     'src/phone_mirror_button_detect.py',
+    # 与角色无关的固定 UI 图标(跳跃/闪避/锁敌/索拉指南/先约电台), 自动定位用
+    'assets/phone_ui/space.png',
+    'assets/phone_ui/dodge.png',
+    'assets/phone_ui/y.png',
+    'assets/phone_ui/f2.png',
+    'assets/phone_ui/battle_pass.png',
     'src/phone_mirror_frames.py',
     'src/phone_mirror_keymap_ui.py',
     'src/phone_mirror_preview.py',
