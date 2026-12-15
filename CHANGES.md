@@ -9,6 +9,14 @@
 
 ---
 
+## 2026-12-15 投屏画面区定位：先截全屏再按内容定位（未发布，静态/单测验证）
+
+- **投屏 UI 改版导致画面区认不出**：旧规则 `detect_picture_rect()` 硬依赖 NectarLink 工具条底色 `#121212`、高度 52/96px 和纯黑边，工具条一换色/改高/加侧边栏就定位失败，识图和点击整体偏移。`src/phone_mirror.py` 改为与 UI 解耦的内容定位：非黑掩码 → 形态学闭运算 → 连通域 → 选面积够大且宽高比接近手机（横屏≈2.16 / 竖屏≈0.46）的最大一块 → 裁掉边缘暗色工具条带；不认具体颜色/高度。旧规则保留为 `detect_picture_rect_legacy()` 兜底。
+- **「先截全屏再定位」**：新增 `grab_full_screen()`（`ImageGrab.grab(all_screens=True)` + 虚拟屏幕原点）、`locate_picture_rect_on_screen()`（可限定投屏窗口范围，避免选到桌面其它窗口）、`screen_rect_to_client_rect()`（屏幕坐标换算回客户区帧坐标）、`locate_picture_rect_smart()` 三层兜底总入口。抓屏适配器 `ok/device/capture_methods/phone_mirror.py` 首次定位 / 尺寸变化时先试一次全屏定位，成功率不佳连续 3 次后自动停用、回退内容定位；稳态帧不重复截全屏（不增加每帧开销）。内置引擎 socket 适配器因共用 `detect_picture_rect()` 同样受益。
+- 新增 `tests/TestPhoneMirrorFullScreenLocate.py` 17 项回归测试（工具条换色/改高/挪位/加侧边栏、横竖屏、游戏纹理、全屏原点为负、屏幕↔客户区换算、三层兜底、适配器首次/稳态行为）；专项 17 项、全部投屏相关 315 项通过。**手机已拔，未做实机验证**，等用户回来确认。
+
+---
+
 ## 2026-12-15 编队识别/写回修正（未发布，用户拔手机后仅静态验证）
 
 - **「识别当前编队」结果没填进复选框**：识别结果确实写进了 `Config` 并落盘（日志有「已识别并填入」），但设置页的三个可搜索下拉还是旧控件里的空值；用户看着像没填，之后在设置页任何一次控件改动都会把空值写回磁盘，把识别结果覆盖掉。`src/android_team_detect.py` 写回后通过事件总线通知界面线程，对同一 `Config` 的所有 `ConfigForm` 调 `update_config()` 同步控件。

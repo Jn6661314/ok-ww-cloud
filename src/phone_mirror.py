@@ -218,15 +218,34 @@ def bbox_from_mask(content, min_ratio=CONTENT_ROW_RATIO, max_gap=3):
     return int(left), int(top), int(right - left), int(bottom - top)
 
 
-def detect_picture_rect(frame, strip_sizes=STRIP_SIZES):
+def detect_picture_rect(frame, strip_sizes=STRIP_SIZES, prefer_content=True):
     """在一帧投屏窗口画面里找出「手机画面区」。
 
-    处理两件事:
-      * 去掉顶部/底部的 NectarLink 工具条(纯 #121212 的整条);
-      * 去掉画面四周的纯黑边(窗口比例和手机比例不一致时出现)。
+    投屏 UI 会改版(工具条颜色/高度、黑边宽度、新增按钮), 硬编码 #121212 /
+    52 / 96 的旧规则一变就失效。这里优先用内容特征定位(不认具体 UI), 认不
+    出来再回退到旧的工具条+黑边规则。
+
+    Args:
+        prefer_content: 先试内容定位; False 时直接用旧规则(便于对照/排障)。
 
     Returns:
         (x, y, w, h) —— 相对 frame 左上角; 认不出来时返回 None。
+    """
+    if prefer_content:
+        rect = locate_picture_rect(frame)
+        if rect is not None:
+            height, width = frame.shape[:2]
+            x, y, w, h = rect
+            # 太小的一块(例如某个按钮)不算画面区。
+            if w >= width * 0.25 and h >= height * 0.25:
+                return rect
+    return detect_picture_rect_legacy(frame, strip_sizes=strip_sizes)
+
+
+def detect_picture_rect_legacy(frame, strip_sizes=STRIP_SIZES):
+    """旧规则: 靠 NectarLink 工具条(#121212, 52/96px)+纯黑边定位。
+
+    保留作兜底与对照。UI 改版后可能失效, 新逻辑见 detect_picture_rect。
     """
     gray = to_gray(frame)
     if gray is None or gray.size == 0:
@@ -275,3 +294,288 @@ def normalize_picture_size(size, target_height=NORMALIZED_HEIGHT):
 def normalized_frame_size(frame_size, target_height=NORMALIZED_HEIGHT):
     """``normalize_picture_size`` 的别名, 语义更贴近调用点。"""
     return normalize_picture_size(frame_size, target_height=target_height)
+
+
+# ---------------------------------------------------------------------------
+# 全屏优先的内容定位
+# ---------------------------------------------------------------------------
+#
+# 背景: NectarLink 投屏窗口的 UI 会改版 —— 工具条从 52px 变 96px、底色换色、
+# 增加侧边栏、黑边宽度变化... 旧规则(detect_picture_rect_legacy)依赖具体的
+# 工具条颜色和高度, 一变就认不出画面区, 识图和点击随之整体偏移。
+#
+# 新思路(与投屏 UI 解耦):
+#   1. 拿到一张"完整画面"(优先整屏截图 grab_full_screen, 或调用方传进来的
+#      完整窗口帧);
+#   2. 手机画面是里面**最大的、宽高比接近手机(约 2.16 横屏 / 0.46 竖屏)的
+#      一块连续内容**, 用连通域找它, 完全不看工具条颜色/高度;
+#   3. 再把这块"整屏坐标"换算回窗口客户区坐标, 供抓屏适配器裁剪。
+#
+# 这样即使 NectarLink 把工具条挪位置、换配色、加按钮, 只要手机上还在显示
+# 画面, 就仍能用内容定位到它。
+
+# 手机常见宽高比: 横屏 20:9≈2.22 / 19.5:9≈2.17 / 16:9≈1.78; 竖屏取倒数。
+# 用一个较宽的区间覆盖, 再由"最大连通域"这一条把工具条/小图标排除掉。
+PHONE_ASPECT_LANDSCAPE = 2.16
+PHONE_ASPECT_PORTRAIT = 1.0 / PHONE_ASPECT_LANDSCAPE
+ASPECT_TOLERANCE = 0.5
+
+# 画面区至少占整幅的多少, 才当成"手机画面"(排除窗口里的小控件)。
+MIN_PICTURE_AREA_RATIO = 0.25
+
+# 边缘工具条: 亮度低且几乎无变化的一段连续行/列。不认具体颜色值。
+EDGE_DARK_MAX = 48
+EDGE_FLAT_STD = 8
+EDGE_MIN_BAND = 24
+EDGE_MAX_BAND = 150
+
+
+def grab_full_screen(grab=None):
+    """截整个虚拟屏幕, 返回 ``(bgr, origin_x, origin_y)``。
+
+    ``origin`` 是虚拟屏幕左上角在 Windows 屏幕坐标系里的位置: 单显示器通常
+    (0, 0), 多显示器且主屏不在左上角时可能为负。抓屏热路径不用它(每帧截全屏
+    太慢), 只在首次定位 / 定位失败兜底 / 标定时调用一次。
+
+    Args:
+        grab: 可注入的截图函数(返回 RGB 的 PIL.Image 或 ndarray), 便于离线测试。
+    """
+    if grab is None:
+        from PIL import ImageGrab
+        image = ImageGrab.grab(all_screens=True)
+        rgb = np.asarray(image)
+    else:
+        rgb = grab()
+        rgb = rgb if isinstance(rgb, np.ndarray) else np.asarray(rgb)
+    if rgb.ndim == 3 and rgb.shape[2] == 4:
+        rgb = rgb[:, :, :3]
+    bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR) if rgb.ndim == 3 else rgb
+    try:
+        import win32api
+        import win32con
+        origin_x = int(win32api.GetSystemMetrics(
+            getattr(win32con, 'SM_XVIRTUALSCREEN', 76)))
+        origin_y = int(win32api.GetSystemMetrics(
+            getattr(win32con, 'SM_YVIRTUALSCREEN', 77)))
+    except Exception:
+        origin_x, origin_y = 0, 0
+    return bgr, origin_x, origin_y
+
+
+def _trim_uniform_edges(gray, rect, dark_max=EDGE_DARK_MAX, flat_std=EDGE_FLAT_STD,
+                        min_band=EDGE_MIN_BAND, max_band=EDGE_MAX_BAND):
+    """裁掉画面区上下边缘"近纯色的暗带"(工具条), 不认具体颜色值。
+
+    只裁两段: 连续 >= min_band 行、灰度均值 <= dark_max 且标准差 <= flat_std
+    的暗带。裁完若宽高比离手机比例更远则放弃(避免把暗色游戏场景切掉)。
+    """
+    x, y, w, h = rect
+    if w <= 0 or h <= 0:
+        return rect
+
+    def is_flat_dark(row):
+        strip = gray[row, x:x + w]
+        return float(strip.mean()) <= dark_max and float(strip.std()) <= flat_std
+
+    top = y
+    limit = min(y + h, y + max_band)
+    while top < limit and is_flat_dark(top):
+        top += 1
+    if 0 < top - y < min_band:
+        top = y
+
+    bottom = y + h
+    limit = max(y, y + h - max_band)
+    while bottom > limit and is_flat_dark(bottom - 1):
+        bottom -= 1
+    if 0 < (y + h) - bottom < min_band:
+        bottom = y + h
+
+    if bottom <= top:
+        return rect
+    target = PHONE_ASPECT_LANDSCAPE if w >= h else PHONE_ASPECT_PORTRAIT
+    old_ratio = w / float(max(1, h))
+    new_ratio = w / float(max(1, bottom - top))
+    if abs(new_ratio - target) < abs(old_ratio - target):
+        return (x, top, w, bottom - top)
+    return rect
+
+
+def locate_picture_rect(frame, aspects=None, aspect_tolerance=ASPECT_TOLERANCE,
+                        min_area_ratio=MIN_PICTURE_AREA_RATIO, trim_edges=True):
+    """按"内容"在一幅完整画面里定位手机画面区, 与投屏 UI 样式解耦。
+
+    流程: 非黑掩码 -> 形态学闭运算(把画面内部暗区连起来) -> 连通域 -> 选
+    面积够大且宽高比接近手机的那一块 -> 裁掉边缘工具条暗带。
+
+    Args:
+        frame: 完整画面(BGR/BGRA/灰度均可), 可以是整屏截图或完整窗口帧。
+        aspects: 目标宽高比序列, 默认横屏+竖屏。
+        aspect_tolerance: 宽高比容差。
+        min_area_ratio: 连通域占整幅的最小面积比。
+        trim_edges: 是否裁掉边缘暗色工具条带。
+
+    Returns:
+        (x, y, w, h); 找不到返回 None。坐标相对传入的 frame。
+    """
+    gray = to_gray(frame)
+    if gray is None or gray.size == 0:
+        return None
+    height, width = gray.shape[:2]
+    if height < 32 or width < 32:
+        return None
+    if aspects is None:
+        aspects = (PHONE_ASPECT_LANDSCAPE, PHONE_ASPECT_PORTRAIT)
+
+    mask = (gray > DARK_GRAY).astype(np.uint8)
+    if not mask.any():
+        return None
+    # 闭运算核随画面尺寸缩放: 把游戏画面里成片的暗区(阴影/夜景)连成一块,
+    # 又不至于把相邻的小控件粘上来。
+    kernel_size = max(9, min(height, width) // 40)
+    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (kernel_size, kernel_size))
+    closed = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+
+    count, _labels, stats, _centers = cv2.connectedComponentsWithStats(closed, 8)
+    min_area = max(1.0, min_area_ratio * width * height)
+    best = None
+    best_area = 0.0
+    for i in range(1, count):
+        x, y, w, h, area = stats[i]
+        if area < min_area or w <= 0 or h <= 0:
+            continue
+        ratio = w / float(h)
+        if min(abs(ratio - a) for a in aspects) > aspect_tolerance:
+            continue
+        # 宽高比优先、面积次之: 越接近手机比例、越大的连通域胜出。
+        score = area * (1.0 / (1.0 + min(abs(ratio - a) for a in aspects)))
+        if score > best_area:
+            best_area = score
+            best = (int(x), int(y), int(w), int(h))
+    if best is None:
+        return None
+    return _trim_uniform_edges(gray, best) if trim_edges else best
+
+
+def locate_picture_rect_on_screen(window_rect=None, grab=None, **kwargs):
+    """先截全屏, 再在全屏图里定位手机画面区(屏幕绝对坐标)。
+
+    Args:
+        window_rect: 可选 (x, y, w, h) 屏幕坐标; 给了就把搜索限制在投屏窗口
+            内, 避免选中桌面上别的大块内容(如配置窗口)。
+        grab: 可注入的截图函数, 便于离线测试。
+        **kwargs: 透传给 locate_picture_rect。
+
+    Returns:
+        ``(rect, origin)``: rect 是屏幕绝对坐标的 (x, y, w, h) 或 None;
+        origin 是截屏图在屏幕坐标系的左上角偏移。
+    """
+    full, origin_x, origin_y = grab_full_screen(grab=grab)
+    search = full
+    off_x = off_y = 0
+    if window_rect is not None:
+        wx, wy, ww, wh = (int(v) for v in window_rect)
+        sx, sy = wx - origin_x, wy - origin_y
+        sx, sy = max(0, sx), max(0, sy)
+        ex = min(full.shape[1], sx + ww)
+        ey = min(full.shape[0], sy + wh)
+        if ex <= sx or ey <= sy:
+            return None, (origin_x, origin_y)
+        search = full[sy:ey, sx:ex]
+        off_x, off_y = sx, sy
+    rect = locate_picture_rect(search, **kwargs)
+    if rect is None:
+        return None, (origin_x, origin_y)
+    return (rect[0] + off_x, rect[1] + off_y, rect[2], rect[3]), (origin_x, origin_y)
+
+
+def screen_rect_to_client_rect(screen_rect, client_x, client_y, scale=1.0):
+    """把屏幕绝对坐标的画面区换算成窗口客户区帧坐标。
+
+    Args:
+        screen_rect: (x, y, w, h) 屏幕绝对坐标。
+        client_x, client_y: 客户区左上角在屏幕坐标系的位置(HwndWindow.x/y)。
+        scale: 客户区物理像素到抓屏帧像素的比例(通常 1.0, 高 DPI 时按实际)。
+
+    Returns:
+        (x, y, w, h) 相对客户区左上角, 可直接作为 picture_rect 用。
+    """
+    x, y, w, h = screen_rect
+    return (int(round((x - client_x) * scale)),
+            int(round((y - client_y) * scale)),
+            int(round(w * scale)),
+            int(round(h * scale)))
+
+
+def locate_picture_rect_smart(frame, window=None, prefer_full_screen=False,
+                              grab=None, logger=None):
+    """画面区定位总入口: 先(可选)截全屏定位, 再按客户区帧内容定位, 最后旧规则。
+
+    三层兜底, 任一层拿到合理结果就返回:
+
+      1. ``prefer_full_screen=True`` 时先截整屏, 在投屏窗口范围内按内容定位,
+         再换算回客户区坐标。适合首次连接 / UI 改版后重新标定, 但较慢(一次
+         全屏截图), 故默认关闭, 由调用方只在重定位时开启。
+      2. 对调用方传进来的完整客户区帧按内容定位(不认工具条颜色/高度)。
+      3. 旧的工具条+黑边规则。
+
+    Args:
+        frame: 完整客户区帧(BGR), 用于第 2/3 层。
+        window: 可选 HwndWindow, 提供 x/y(客户区屏幕坐标)与 width/height。
+        prefer_full_screen: 是否先试第 1 层全屏截图定位。
+        grab: 可注入的截图函数(测试用)。
+        logger: 可选 logger, 用于记录走了哪一层。
+
+    Returns:
+        (x, y, w, h) 相对客户区帧左上角; 都失败返回 None。
+    """
+    def _log(msg):
+        if logger is not None:
+            try:
+                logger.info(msg)
+            except Exception:
+                pass
+
+    height, width = frame.shape[:2]
+
+    def acceptable(rect):
+        if rect is None:
+            return False
+        x, y, w, h = rect
+        return (w >= width * 0.25 and h >= height * 0.25
+                and x >= -2 and y >= -2
+                and x + w <= width + 2 and y + h <= height + 2)
+
+    # 第 1 层: 截全屏 -> 在窗口范围内定位 -> 换算回客户区。
+    if prefer_full_screen:
+        try:
+            window_rect = None
+            client_x = client_y = 0
+            if window is not None:
+                client_x = int(getattr(window, 'x', 0) or 0)
+                client_y = int(getattr(window, 'y', 0) or 0)
+                window_rect = (client_x, client_y,
+                               int(getattr(window, 'width', 0) or width),
+                               int(getattr(window, 'height', 0) or height))
+            screen_rect, _origin = locate_picture_rect_on_screen(
+                window_rect=window_rect, grab=grab)
+            if screen_rect is not None:
+                rect = screen_rect_to_client_rect(screen_rect, client_x, client_y)
+                if acceptable(rect):
+                    _log(f'投屏画面区(全屏定位): {rect} 客户区 {width}x{height}')
+                    return rect
+        except Exception as e:
+            _log(f'投屏画面区: 全屏定位失败, 回退内容定位({e})')
+
+    # 第 2 层: 客户区帧内容定位。
+    rect = locate_picture_rect(frame)
+    if acceptable(rect):
+        _log(f'投屏画面区(内容定位): {rect} 客户区 {width}x{height}')
+        return rect
+
+    # 第 3 层: 旧工具条规则。
+    rect = detect_picture_rect_legacy(frame)
+    if acceptable(rect):
+        _log(f'投屏画面区(旧规则兜底): {rect} 客户区 {width}x{height}')
+        return rect
+    return None

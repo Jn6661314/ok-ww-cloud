@@ -17,7 +17,8 @@ import cv2
 from ok.device.capture_methods.base import BaseWindowsCaptureMethod
 from ok.util.logger import Logger
 
-from src.phone_mirror import NORMALIZED_HEIGHT, detect_picture_rect, normalize_picture_size
+from src.phone_mirror import (NORMALIZED_HEIGHT, detect_picture_rect,
+                              locate_picture_rect_smart, normalize_picture_size)
 
 logger = Logger.get_logger(__name__)
 
@@ -51,6 +52,15 @@ class PhoneMirrorCaptureMethod(BaseWindowsCaptureMethod):
         self.scale = 1.0
         # 滞后锁定后的归一化尺寸; 一旦定下就不会被几像素的抖动推翻。
         self._stable_size = None
+        # 投屏 UI 会改版(工具条颜色/高度/黑边都不固定)。首次定位(以及之后
+        # 每次 UI 尺寸变化)时先试一次"截全屏再按内容定位", 认不出再退回对
+        # 客户区帧的内容定位、最后是旧工具条规则。全屏截图较慢, 只在重定位
+        # 时做一次, 稳态帧不走。
+        self.prefer_full_screen = True
+        # 全屏定位失败计数: 连续失败几次后暂时关掉, 避免每帧尺寸抖动都去截
+        # 一次全屏(极慢)。窗口尺寸真正变化时会通过 rect_key 重新触发。
+        self._fullscreen_fail_streak = 0
+        self._fullscreen_disabled = False
 
     # ------------------------------------------------------------------
     # 代理: 框架会用到抓屏方法的这些接口
@@ -136,10 +146,18 @@ class PhoneMirrorCaptureMethod(BaseWindowsCaptureMethod):
         key = (width, height)
         if key != self.rect_key:
             self.rect_key = key
-            self.picture_rect = detect_picture_rect(frame)
+            try_full = self.prefer_full_screen and not self._fullscreen_disabled
+            self.picture_rect = locate_picture_rect_smart(
+                frame, window=getattr(self, 'hwnd_window', None),
+                prefer_full_screen=try_full, logger=logger)
             if self.picture_rect is None:
                 logger.warning(f'投屏画面: 认不出手机画面区(客户区 {width}x{height}), 先按整幅处理')
+                if try_full:
+                    self._fullscreen_fail_streak += 1
+                    if self._fullscreen_fail_streak >= 3:
+                        self._fullscreen_disabled = True
             else:
+                self._fullscreen_fail_streak = 0
                 x, y, w, h = self.picture_rect
                 logger.info(f'投屏画面区: x={x} y={y} {w}x{h} (客户区 {width}x{height}, '
                             f'比例 {w / max(1, h):.3f})')
