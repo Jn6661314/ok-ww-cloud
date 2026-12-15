@@ -28,6 +28,7 @@ RELEASES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 
 # git tag -> (release 标题, 目标 commit)
 PLAN = [
+    ('v1.9.9', 'v1.9.9 · 手机投屏集中修复：设备在线状态、刷4C兼容、编队识别/写回、先截全屏再定位画面区（大部分未实机验证） / Phone mirroring fixes: device online status, 4C echo farming, team detect/write-back, full-screen-first picture-area locator (mostly no in-game test)', 'HEAD'),
     ('v1.9.8', 'v1.9.8 · 云游戏宏收手复检当帧确认脱战，修复无敌人仍空挥（未实机验证） / Fix cloud combat attacking after enemies are gone with same-frame re-check on macro release (no in-game test)', 'HEAD'),
     ('v1.9.7', 'v1.9.7 · 修复工坊持宏轴无敌人仍继续攻击（框架层宏收手后强制战斗复检，未实机验证） / Fix workshop macro teams attacking after enemies are gone (framework-level forced combat re-check, no in-game test)', 'HEAD'),
     ('v1.9.6', 'v1.9.6 · 在线增量更新上线（manifest 清单 + GitHub/国内中转双源，未实机验证） / Online incremental updates (manifest + GitHub/domestic mirror sources, no live verification)', 'HEAD'),
@@ -113,6 +114,10 @@ PLAN = [
 # tag -> [(本地文件, 附件显示名)]; 只在发布时上传, 同名附件已存在会先删后传(幂等)。
 # 路径相对仓库根目录, 允许 ../ 指到仓库外(成品包不放进 git)。
 ASSETS = {
+    'v1.9.9': [
+        ('../_pkg/ok-ww-custom-v1.9.9-full.7z', 'ok-ww-custom-v1.9.9-full.7z'),
+        ('dist/update-manifest.json', 'update-manifest.json'),
+    ],
     'v1.9.8': [
         ('../_pkg/ok-ww-custom-v1.9.8-full.7z', 'ok-ww-custom-v1.9.8-full.7z'),
         ('dist/update-manifest.json', 'update-manifest.json'),
