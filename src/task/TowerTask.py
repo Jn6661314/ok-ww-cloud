@@ -22,6 +22,7 @@ import time
 import cv2
 
 from ok import Logger
+from src.coco_battle import coco_battle_enabled, note_coco_battle_disabled
 from src.endgame.axis_catalog import MODE_TOWER, build_catalog
 from src.endgame.characters import DUAL_MODES, ELEMENT_ZH, ROVER, ROVER_FORM_ZH, char_info, member_zh
 from src.endgame.formation import (
@@ -161,6 +162,9 @@ class TowerTask(WWOneTimeTask, BaseCombatTask):
     # ---------------- 入口 ----------------
 
     def run(self):
+        if not coco_battle_enabled(self):
+            note_coco_battle_disabled(self, '深塔')
+            return
         WWOneTimeTask.run(self)
         self.results = []
         self.planned = 0  # 这次排了几层(首页记「上次 x/y 层」)

@@ -367,7 +367,11 @@ def apply_team_char_classes(task, chars):
 
     # 打本任务的临时代码覆盖(来源: coco-ww v2.0.0 AGPL-3.0, 移植修改 2026-12-12)。
     # 平时 task 没有 team_code_overrides, folder 为 None -> 行为与改造前完全一致。
+    from src.coco_battle import coco_battle_enabled, note_coco_battle_disabled
     overrides = getattr(task, 'team_code_overrides', None) or {}
+    if overrides and not coco_battle_enabled(task):
+        note_coco_battle_disabled(task, 'COCO 战斗')
+        overrides = {}
     team_key = get_team_key(team)
     folder = overrides.get(team_key)
 

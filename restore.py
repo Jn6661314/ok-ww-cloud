@@ -275,6 +275,8 @@ RELATIVE_FILES = [
     'src/endgame/roster.py',
     'src/endgame/settings.py',
     'src/endgame/wastes_tokens.py',
+    # COCO 战斗总开关（设置页开关式启停，关闭时回退原版战斗逻辑）
+    'src/coco_battle.py',
     'src/gui/EndgamePlanTab.py',
     # 减特征设置页：界面勾选框（四层开关默认全关，改完重启生效）
     'src/gui/StealthLiteTab.py',

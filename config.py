@@ -534,6 +534,16 @@ cloud_config_option = ConfigOption('云游戏', {
         'Win10 上 1080p+WebRTC 会闪退请勿选。改完需重启 ok-ww。',
 }, icon='monitor')  # 合并进「设置」菜单(可被搜索栏定位), 不再单独占一个 tab; 键名不变, 配置自动沿用
 
+coco_battle_config_option = ConfigOption('COCO 战斗', {
+    'Enable': True,
+}, description='COCO 战斗/打本总开关（开关式插件风格）', config_type={
+    'Enable': {'group': 'COCO 战斗'},
+}, config_description={
+    'Enable': '开启时保持现状：自动深塔/终焉矩阵/冥歌海墟与 COCO 打本队伍代码可用。'
+              '关闭后立即生效：不再应用 COCO 打本队伍代码覆盖，三个自动打本任务会拒绝启动并回到原版战斗逻辑。'
+              '队伍工坊本身不受影响；改完不用重启。',
+}, icon='combat')
+
 config = {
     'debug': False,  # Optional, default: False
     'custom_tasks': True,
@@ -566,7 +576,7 @@ config = {
     ],
     # 手机投屏/远程串流三合一, 只保留一个 option(内部名仍为 MuMu 安卓 Config)
     'global_configs': [basic_config_option, key_config_option, char_config_option, monthly_card_config_option,
-                       android_config_option, cloud_config_option],
+                       android_config_option, cloud_config_option, coco_battle_config_option],
     'ocr': {
         'lib': 'onnxocr',
         'auto_simplify': True,

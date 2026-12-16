@@ -334,6 +334,11 @@ class EndgamePlanTab(CustomTab):
         """从 executor 取打本 Task 实例启动。配队数据由任务自己读磁盘。"""
         from ok import og
         from ok.ui.qt.kit.feedback import show_toast
+        from src.coco_battle import coco_battle_enabled
+        if not coco_battle_enabled(None):
+            show_toast(self.window(), 'COCO 战斗已关闭（设置 → COCO 战斗），自动打本不会启动',
+                       title=f'{label}未启动', tone='warning')
+            return
         try:
             import importlib
             module = importlib.import_module(module_name)

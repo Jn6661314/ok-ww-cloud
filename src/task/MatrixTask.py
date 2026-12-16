@@ -27,6 +27,7 @@ import time
 import cv2
 
 from ok import Logger
+from src.coco_battle import coco_battle_enabled, note_coco_battle_disabled
 from src.endgame.axis_catalog import MODE_MATRIX, build_catalog
 from src.endgame.characters import ROVER, all_characters, char_info, match_member, member_zh
 from src.endgame.formation import (
@@ -178,6 +179,9 @@ class MatrixTask(WWOneTimeTask, BaseCombatTask):
     # ---------------- 入口 ----------------
 
     def run(self):
+        if not coco_battle_enabled(self):
+            note_coco_battle_disabled(self, '终焉矩阵')
+            return
         WWOneTimeTask.run(self)
         self.results = []
         self.fatigue = {}
