@@ -48,12 +48,18 @@ class DailyPointsTest(unittest.TestCase):
 
         def ocr(x, y, to_x, to_y, match=None, name=None, **kwargs):
             seen.append(name)
+
+            def inside(boxes):
+                # 假 OCR 也要遵守请求区域, 否则"窄条优先"的用例会被全页数字污染。
+                return [b for b in boxes
+                        if x * 2400 <= b.x <= to_x * 2400 and y * 1080 <= b.y <= to_y * 1080]
+
             if match is ANDROID_ACTIVITY_PAGE_RE:
-                return anchors
+                return inside(anchors)
             if match is ANDROID_DAILY_POINTS_RE:
-                return fractions
+                return inside(fractions)
             if match is ANDROID_DAILY_POINTS_FREE_RE:
-                return free
+                return inside(free)
             return []
 
         return SimpleNamespace(
@@ -72,10 +78,11 @@ class DailyPointsTest(unittest.TestCase):
         self.assertIn('android_daily_points_free', task.seen)
 
     def test_fraction_layout_still_works(self):
+        # 当前值写成 60/100 时按分子取 60; 右侧的 20 是里程碑, 不该被选成当前值。
         task = self._fake_task(
             anchors=[box('活跃度', 441, 955)],
             fractions=[box('60/100', 430, 890)],
-            free=[box('120', 436, 890)],
+            free=[box('20', 1600, 890)],
         )
         self.assertEqual(DailyTask._android_total_daily_points(task), 60)
 
@@ -118,8 +125,8 @@ class ActivityTraceTest(unittest.TestCase):
 
         task = SimpleNamespace(
             ocr=ocr,
-            _android_activity_tab_by_icon=lambda: (0.061, 0.168),
-            click_relative=lambda x, y, **kwargs: clicked.append((x, y)),
+            _android_activity_tab_by_icon=lambda: (150.0, 190.0),
+            click=lambda x, y, **kwargs: clicked.append((x, y)),
             log_info=lambda *a: None,
             log_debug=lambda *a: None,
             log_warning=lambda *a: None,
@@ -127,7 +134,8 @@ class ActivityTraceTest(unittest.TestCase):
             sleep=lambda _: None,
         )
         DailyTask._android_open_activity_trace(task, time_out=0)
-        self.assertEqual(clicked, [(0.061, 0.168)])
+        self.assertEqual(clicked, [(150.0, 190.0)],
+                         '识别到的图标要按帧像素点击, 不能再叠校准偏移')
 
 
 class OcrClickTest(unittest.TestCase):
@@ -165,6 +173,7 @@ class OcrClickTest(unittest.TestCase):
             tr=lambda s: s,
             ensure_main=lambda **kw: None,
             click=lambda *a, **kw: clicked.append(a),
+            _android_open_activity_trace=lambda *a, **kw: True,
         )
         task._phone_ocr_click = Mock(side_effect=[box('领取', 900, 800), None])
         DailyTask.claim_daily(task)
@@ -179,6 +188,7 @@ class OcrClickTest(unittest.TestCase):
             tr=lambda s: s,
             is_browser=lambda: False,
             back=lambda **kw: None,
+            phone_ui_icon_click=lambda *a, **kw: False,
             click_relative=lambda *a, **kw: clicked.append(a),
         )
         ocr = Mock(return_value=box('先约电台', 800, 100))

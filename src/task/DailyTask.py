@@ -38,9 +38,15 @@ ANDROID_ACTIVITY_PAGE_RE = re.compile(r'活跃度|活躍度')
 # 必然读不到，因此额外接受纯数字，并用它与「活跃度」标签的距离排除里程碑。
 ANDROID_DAILY_POINTS_FREE_RE = re.compile(r'^\s*(\d{1,3})\s*$')
 # 手机投屏每日任务：所有入口/奖励按钮都按文字找，不再用 PC 的固定比例坐标。
-ANDROID_ACTIVITY_TAB_RE = re.compile(
-    r'活跃行迹|活躍行跡|每日任务|每日任務|培养目标|培養目標|征程')
+# 只认「活跃行迹」这个页签自己的名字。早先带上「培养目标/每日任务/征程」是为了
+# 兼容别的版本，但手游指南书首页的分类列表里本来就有「培养目标」——OCR 会命中
+# 列表项并把页签点成"已在该分类上"，实机表现为连点两次却始终没打开活跃行迹。
+ANDROID_ACTIVITY_TAB_RE = re.compile(r'活跃行迹|活躍行跡')
 BATTLE_PASS_TEXT_RE = re.compile(r'先约电台|先約電台|Battle\s*Pass', re.IGNORECASE)
+# 弹窗里的固定文字(标题/商店入口/经验上限)。用来确认"面板真的开了", 而不是
+# 靠"画面里有没有数字"——大世界 HUD 的延迟数字会骗过那种判断。
+BATTLE_PASS_PAGE_RE = re.compile(
+    r'先约电台|先約電台|等级购买|等級購買|经验上限|經驗上限|大众频道|大眾頻道')
 CLAIM_TEXT_RE = re.compile(r'(?:全部|一键|一鍵)?领取|領取|Claim', re.IGNORECASE)
 CLAIMED_TEXT_RE = re.compile(r'已领取|已領取|Claimed', re.IGNORECASE)
 CULTIVATION_TARGET = 'Cultivation Target'
@@ -337,10 +343,27 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
     def _battle_pass_opened(self) -> bool:
         touch = getattr(self, 'touch', None)
         phone_mirror = bool(touch is not None and getattr(touch, 'is_phone_mirror', False))
-        # PC 的先约电台读数固定在左上小框；手游弹窗排版不同，用大半屏找数字。
-        box = (0.25, 0.0, 1.0, 1.0) if phone_mirror else (0.2, 0.13, 0.32, 0.22)
-        return bool(self.wait_ocr(*box, match=re.compile(r'\d+'),
+        if phone_mirror:
+            # 手游弹窗排版不同, 但标题/按钮文字是稳的。早先在大半屏里找"任意数字",
+            # 大世界 HUD 自己就有 86ms / 21849/21849 这类数字, 会把"没打开"判成
+            # "已打开", 于是直接跳过先约电台。
+            return bool(self.ocr(0.2, 0.0, 1.0, 1.0, match=BATTLE_PASS_PAGE_RE,
+                                 name='battle_pass_page'))
+        # PC 的先约电台读数固定在左上小框
+        return bool(self.wait_ocr(0.2, 0.13, 0.32, 0.22, match=re.compile(r'\d+'),
                                   settle_time=1, time_out=2, raise_if_not_found=False))
+
+    def _phone_close_wrong_panel(self):
+        """图标点到别的页面(角色/唤取/图鉴)时先关掉, 再继续找先约电台。"""
+        touch = getattr(self, 'touch', None)
+        try:
+            if touch is not None and callable(getattr(touch, 'close_panel', None)):
+                touch.close_panel(after_sleep=1)
+            else:
+                self.back(after_sleep=1)
+        except Exception as error:
+            self.log_debug(f'close wrong panel failed: {error}')
+        return True
 
     def _open_battle_pass(self) -> bool:
         """唤起先约电台界面.
@@ -358,13 +381,24 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
             self.send_key('battle_pass', after_sleep=2)
             if self._battle_pass_opened():
                 return True
+        if phone_mirror:
+            # 投屏端没有 Alt。手游顶栏的「先约电台」是方形唱片图标, 与 PC 的罗盘
+            # 不同, 先用真机裁的图标模板; 找不到再退回 PC 线稿模板。两者都按帧像素
+            # 点击, 不再照 PC 的 0.86/0.90/0.95 去点右上空地。
+            for label in ('battle_pass_phone', 'battle_pass'):
+                if not self.phone_ui_icon_click(label, after_sleep=1.5):
+                    continue
+                if self._battle_pass_opened():
+                    return True
+                # 图标点到相邻页(角色/唤取)时先关掉, 否则接下来的 OCR 和
+                # 终端兜底都在这张页面上乱找。
+                self._phone_close_wrong_panel()
         if phone_mirror and self._phone_ocr_click(
                 BATTLE_PASS_TEXT_RE, after_sleep=2, name='battle_pass_entry'):
             if self._battle_pass_opened():
                 return True
         if phone_mirror:
-            # 投屏端没有 Alt，也不该照 PC 的 0.86/0.90/0.95 去点右上空地。
-            # 上面的 OCR + 用户校准触点都不行时，退回终端文字入口。
+            # 图形识别 + OCR 都不行时，退回终端文字入口。
             try:
                 self.back(after_sleep=1.5)
                 if self._phone_ocr_click(BATTLE_PASS_TEXT_RE, after_sleep=2,
@@ -457,9 +491,9 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
         # 请注意：如果任务【累计消耗180点结晶波片】已完成，current 也可能为 0，因为翻页后也有可能识别不到已用体力。
 
     def _android_activity_tab_by_icon(self):
-        """用用户给的图标模板找「活跃行迹」页签，返回归一化 (x, y)。
+        """用真机裁下来的图标模板找「活跃行迹」页签, 返回帧像素中心。
 
-        手游指南书左侧是纯图标栏，硬写 (0.062,0.17) 换个分辨率就点空；
+        手游指南书左侧是纯图标栏, 硬写 (0.062,0.17) 换个分辨率就点空;
         这里复用投屏 UI 图标形状指纹（assets/phone_ui/activity_trace.png）。
         """
         try:
@@ -468,9 +502,9 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
             hit = detect.detect_ui_icons(frame).get('activity_trace')
             if not hit:
                 return None
-            height, width = frame.shape[:2]
             x, y = hit['center']
-            return (x / max(1, width), y / max(1, height))
+            self.log_debug(f'activity_trace icon -> ({x}, {y}) score {hit.get("score")}')
+            return (float(x), float(y))
         except Exception as error:
             self.log_debug(self.tr('活跃行迹图标识别失败: {error}').format(error=error))
             return None
@@ -492,7 +526,9 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
             if icon_point is not None:
                 self.log_info(self.tr('投屏：图标识别点击活跃行迹页签 {point}').format(
                     point=icon_point))
-                self.click_relative(*icon_point, after_sleep=1)
+                # 传帧像素坐标走 click(); click_relative 会再叠校准偏移,
+                # 那样会整体偏一个图标宽, 点到旁边的页签。
+                self.click(icon_point[0], icon_point[1], after_sleep=1)
             else:
                 tab = self.ocr(0.0, 0.0, 1.0, 0.5, match=ANDROID_ACTIVITY_TAB_RE,
                                name='android_activity_tab')
@@ -561,6 +597,23 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
         排除里程碑数字(它们离标签水平方向远得多)。
         """
         regions = [(0.0, 0.05, 1.0, 1.0), (0.0, 0.3, 0.7, 1.0)]
+        # 实测布局: 当前活跃度是底部进度条左端的单独数字(如 120), 下面才是
+        # 「活跃度」标签; 20/40/60/80/100 里程碑都在更右边。这个窄条里只有当前值,
+        # 比"全页找数字再按距离猜"稳, 先走它。
+        for _ in range(3):
+            boxes = self.ocr(0.10, 0.78, 0.34, 0.96,
+                             match=ANDROID_DAILY_POINTS_FREE_RE,
+                             name='android_daily_points_bar')
+            values = []
+            for box in boxes:
+                m = ANDROID_DAILY_POINTS_FREE_RE.match(box.name)
+                if m and 0 <= int(m.group(1)) <= 200:
+                    values.append((int(m.group(1)), box))
+            if len(values) == 1:
+                points = values[0][0]
+                self.info_set('total daily points', points)
+                return points
+            self.sleep(0.4)
         for _ in range(3):
             for region in regions:
                 anchors = self.ocr(*region, match=ANDROID_ACTIVITY_PAGE_RE,
@@ -637,7 +690,9 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
         touch = getattr(self, 'touch', None)
         if touch is not None and getattr(touch, 'is_phone_mirror', False):
             # 手游指南书不是 PC 布局：0.885/0.250 与 0.930/0.882 都会点在内容区。
-            # 奖励按钮一律按「领取 / 全部领取」文字定位。
+            # 而且 openF2Book 打开的是「素材获取」首页, 领取按钮只在「活跃行迹」页,
+            # 所以先切到活跃行迹页, 再按「领取 / 全部领取」文字定位。
+            self._android_open_activity_trace()
             clicked = 0
             for _ in range(4):
                 if not self._phone_ocr_click(CLAIM_TEXT_RE, after_sleep=0.8,

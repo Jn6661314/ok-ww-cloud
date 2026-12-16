@@ -11,7 +11,7 @@ import sys
 import time
 import unittest
 
-WORK = r"C:/Users/Jn/AppData/Local/ok-ww/data/apps/ok-ww/working"
+WORK = os.environ.get('OKWW_WORK', r"C:/Users/Jn/AppData/Local/ok-ww/data/apps/ok-ww/working")
 os.chdir(WORK)
 sys.path.insert(0, WORK)
 

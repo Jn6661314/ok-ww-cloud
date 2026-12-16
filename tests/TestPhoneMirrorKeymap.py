@@ -366,6 +366,9 @@ class BattlePassTouchTest(unittest.TestCase):
         task.back = lambda **k: None
         task.ocr = lambda *a, **k: []
         task._phone_ocr_click = lambda *a, **k: None
+        # 投屏下先约电台入口按图标模板定位; 这个假任务没有画面, 直接当作没认出,
+        # 让流程走到 OCR/兜底分支(本用例只关心"绝不发 Alt")。
+        task.phone_ui_icon_click = lambda *a, **k: False
         task.log_debug = lambda *a, **k: None
         return DailyTask, task
 

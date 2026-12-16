@@ -1005,6 +1005,7 @@ class BaseCombatTask(CombatCheck):
         from src.char.ShoreKeeper import ShoreKeeper
         last_click = 0
         tried_keys = set()
+        avatar_tries = 0
         start = time.time()
         while True:
             in_team, current_index, _ = self.in_team()
@@ -1047,6 +1048,16 @@ class BaseCombatTask(CombatCheck):
                     self.sleep(0.1)
                     continue
                 if now - last_click > 0.1:
+                    if (self.is_adb() and avatar_tries < 3
+                            and self.android_switch_by_avatar(switch_to.index)):
+                        # 手机投屏: 直接点目标角色的头像(实时识别), 不按固定键位。
+                        # 手游队伍栏头像会随出战角色换位置, 固定键切过去常常是别人,
+                        # 之后就会拿错角色的连招轴打 —— 用户看到的"乱打"。
+                        avatar_tries += 1
+                        self._android_current_index = switch_to.index
+                        last_click = now
+                        self.sleep(0.05)
+                        continue
                     if self.is_adb():
                         # 安卓端 MuMu 只有 1/2 两颗切换键, 映射按配置的编队动态
                         # 推导(键 1 -> 编队靠后的非出战队友), 不做战斗中的画面

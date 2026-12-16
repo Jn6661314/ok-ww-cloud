@@ -84,6 +84,9 @@ UI_ICON_SPECS = {
     'y': ((0.55, 0.0, 1.0, 1.0), None),
     'f2': ((0.40, 0.0, 1.0, 0.22), 'f2'),
     'battle_pass': ((0.40, 0.0, 1.0, 0.22), 'battle_pass'),
+    # 手游顶栏的「先约电台」是方形唱片图标(唱片+左侧竖条)，和 PC 端的罗盘不同，
+    # 而且比 f2 星形更容易在缩小后混淆。手机分支优先用它，PC 端仍用 battle_pass。
+    'battle_pass_phone': ((0.40, 0.0, 1.0, 0.22), 'battle_pass'),
     # 指南书左侧「活跃行迹」页签(纯图标，没有文字可 OCR)。
     'activity_trace': ((0.0, 0.0, 0.25, 0.60), None),
 }
@@ -92,11 +95,16 @@ SHAPE_IOU_MIN = 0.48
 SHAPE_IOU_MARGIN = 0.10
 # 个别图标(锁敌)在手机上出现的位置/形态不稳定, 认得出来只报告, 不自动填键;
 # 真要填, 要求高得多的相似度。
-UI_ICON_MIN_OVERRIDE = {'y': 0.62, 'activity_trace': 0.50}
+UI_ICON_MIN_OVERRIDE = {'y': 0.62, 'activity_trace': 0.50,
+                        'battle_pass_phone': 0.55}
 # 活跃行迹是"外菱形 + 内月牙"分离笔画，默认闭运算仍会拆成多个 blob。
 # 对它单独做"邻近 blob 合并"：只并原图笔画，不做大核膨胀，避免线条变粗
 # 后与模板 IoU 掉到接近 0。单位是帧高比例。
 UI_ICON_GROUP_GAP = {'activity_trace': 0.055}
+# 局部亮度阈值覆盖。页签图标画在深色底板上、半透明, 实测笔画亮度只有
+# 100~150: 用默认 165 只剩 97 个像素、IoU 直接掉到 0.00; 降到 100 后
+# 笔画连起来, 与模板 IoU 0.93。
+UI_ICON_INK_MIN = {'activity_trace': 100}
 
 # 横向偏差: 超过这个距离就不认为属于同一组按钮。
 GROUP_X_RATIO = 0.20
@@ -151,11 +159,15 @@ class DetectionResult:
 # ---------------------------------------------------------------------------
 
 
-def white_mask(frame):
-    """白色笔画掩码(0/1 uint8)。图标是纯白线稿, 背景再花也不进这个掩码。"""
+def white_mask(frame, value_min=WHITE_VALUE_MIN):
+    """白色笔画掩码(0/1 uint8)。图标是纯白线稿, 背景再花也不进这个掩码。
+
+    value_min 可调: 战斗 HUD 是纯白, 用默认值; 界面里半透明的页签图标
+    亮度只有 100~150, 要用更低的阈值才连成完整笔画。
+    """
     hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
     return ((hsv[..., 1] <= WHITE_SATURATION_MAX)
-            & (hsv[..., 2] >= WHITE_VALUE_MIN)).astype(np.uint8)
+            & (hsv[..., 2] >= value_min)).astype(np.uint8)
 
 
 def shape_signature(mask, side=SHAPE_SIDE):
@@ -215,11 +227,11 @@ def load_ui_icon_templates(folder=None, force=False):
     return templates
 
 
-def _white_blobs(frame, region=None, merge_ratio=0.008):
+def _white_blobs(frame, region=None, merge_ratio=0.008, value_min=WHITE_VALUE_MIN):
     """按连通块取白色笔画, 返回 ([(掩码块, (x,y,w,h), 面积)], 整幅掩码)。"""
     if merge_ratio is None:
         merge_ratio = 0.008
-    mask = white_mask(frame)
+    mask = white_mask(frame, value_min)
     if region is not None:
         h, w = frame.shape[:2]
         x1, y1, x2, y2 = [int(v) for v in (region[0] * w, region[1] * h,
@@ -295,7 +307,9 @@ def detect_ui_icons(frame, templates=None):
     found = {}
     for label, shape in templates.items():
         region = UI_ICON_SPECS.get(label, ((0.0, 0.0, 1.0, 1.0), None))[0]
-        blobs, _ = _white_blobs(frame, region=region)
+        blobs, _ = _white_blobs(
+            frame, region=region,
+            value_min=UI_ICON_INK_MIN.get(label, WHITE_VALUE_MIN))
         if label in UI_ICON_GROUP_GAP:
             blobs = _group_nearby_blobs(blobs, UI_ICON_GROUP_GAP[label] * h)
         scored = []
@@ -708,7 +722,8 @@ def suggest_keymap(frame, existing=None, overwrite=False, baseline=None):
                             round(data['center'][1] / h, 4), data['score'])
                     for label, data in icons.items()}
     icon_labels = {'space': '跳跃', 'dodge': '冲刺/闪避', 'y': '锁敌',
-                   'f2': '索拉指南', 'battle_pass': '先约电台'}
+                   'f2': '索拉指南', 'battle_pass': '先约电台',
+                   'battle_pass_phone': '先约电台(手游图标)'}
     icon_mapping = {}
     for label, data in icons.items():
         key = UI_ICON_SPECS.get(label, (None, None))[1]

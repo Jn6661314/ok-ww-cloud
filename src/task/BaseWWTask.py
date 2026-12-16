@@ -2682,6 +2682,46 @@ class BaseWWTask(BaseTask):
 
         # Function to check if a component forms a ring
 
+    def android_switch_by_avatar(self, index, min_score=0.52):
+        """手机投屏切人: 点目标角色在队伍栏上的实时头像, 点出去返回 True。
+
+        手游队伍栏只画**待命**的两个头像, 位置随出战角色变化: 键位表里把
+        1/2/3 校准在固定屏幕点上, 换人之后同一个键会指到别的角色身上
+        (实测键位 1 与 3 落在同一个头像), 照键硬切必然切错人 —— 脚本随后
+        用错角色的连招轴打怪, 表现就是"完全不按预设编队打、纯粹乱打"。
+        这里改成实时识别: 血条定位队伍栏 -> 头像模板认出目标角色 -> 点它
+        自己的头像, 不依赖任何固定坐标。认不出来就返回 False, 由调用方
+        退回原来的键位路径。
+        """
+        if not getattr(getattr(self, 'touch', None), 'is_phone_mirror', False):
+            return False
+        configured = self.android_configured_team()
+        if not configured or not isinstance(index, int) or not 0 <= index < len(configured):
+            return False
+        from src import android_team_avatars as ava
+        frame, slots = self.android_team_avatar_slots(allowed=configured)
+        if frame is None or not slots:
+            return False
+        target = ava.norm_char_name(configured[index])
+        if not target:
+            return False
+        for slot in slots:
+            name = ava.norm_char_name(slot.get('name'))
+            score = float(slot.get('score') or 0)
+            if not name or name != target or score < min_score:
+                continue
+            x, y, w, h = ava.template_rect(slot['bar'], frame.shape)
+            cx, cy = x + w / 2.0, y + h / 2.0
+            try:
+                self.click(cx, cy, name='switch avatar')
+            except Exception as e:
+                self.log_debug(f'投屏点头像切人失败({target}): {e}')
+                return False
+            self.log_debug(f'投屏: 点队伍栏头像切人 {target} @ ({cx:.0f}, {cy:.0f}) 分数 {score:.2f}')
+            return True
+        self.log_debug(f'投屏: 队伍栏里没认出待切角色 {target}, 退回键位切人')
+        return False
+
     def find_monthly_card(self):
         # Mail screens can match this template at scores up to 0.72 (issue #1890).
         return self.find_one('monthly_card', threshold=0.75, horizontal_variance=0.05, vertical_variance=0.05)
@@ -2921,7 +2961,8 @@ class BaseWWTask(BaseTask):
                 return True
             if mapped_f2:
                 self.send_key('f2', after_sleep=1)
-            else:
+            elif not self.phone_ui_icon_click('f2', after_sleep=1):
+                # 图形识别不到(画面还没加载完/图标被挡)才退回旧的固定触点。
                 self.click_relative(*TOUCH_BOOK_CLICK, after_sleep=1)
             if self.wait_until(self.touch_book_opened, time_out=4, settle_time=0.5,
                                raise_if_not_found=False):
@@ -2951,6 +2992,59 @@ class BaseWWTask(BaseTask):
             if template is not None:
                 templates.append(template)
         return templates
+
+    def phone_ui_icon_box(self, label):
+        """按形状指纹在画面里找固定 UI 图标, 返回帧像素框 (x, y, w, h)。
+
+        找不到返回 None。手游 HUD 的图标和 PC 是同一套线稿, ``assets/phone_ui/<label>.png``
+        存了这些图标; 投屏/触屏端优先用它定位, 不再依赖某个分辨率下的固定比例坐标。
+        """
+        touch = getattr(self, 'touch', None)
+        if touch is None or not getattr(touch, 'is_touch', False):
+            return None
+        try:
+            from src import phone_mirror_button_detect as detect
+            frame = self.executor.nullable_frame()
+            if frame is None:
+                return None
+            hit = detect.detect_ui_icons(frame).get(label)
+            if not hit:
+                return None
+            height, width = frame.shape[:2]
+            self._phone_icon_frame_size = (width, height)
+            self.log_debug(f'phone icon {label} -> box {hit.get("box")} score {hit.get("score")}')
+            return tuple(hit['box'])
+        except Exception as error:
+            self.log_debug(f'phone icon {label} failed: {error}')
+            return None
+
+    def phone_ui_icon(self, label):
+        """返回图标的归一化中心 (x, y); 找不到返回 None。"""
+        box = self.phone_ui_icon_box(label)
+        if box is None:
+            return None
+        width, height = getattr(self, '_phone_icon_frame_size', None) or (0, 0)
+        if not width or not height:
+            return None
+        return ((box[0] + box[2] / 2.0) / width, (box[1] + box[3] / 2.0) / height)
+
+    def phone_ui_icon_click(self, label, after_sleep=1.0):
+        """点识别到的图标中心; 识别不到返回 False(交给调用方兜底)。
+
+        必须用 ``click(x, y)`` 的帧像素路径, 不能走 ``click_relative``:
+        投屏交互层的 click_relative 会再叠加键位表里的校准偏移(offset),
+        那个偏移是给"校准出来的固定触点"补偿画面裁切的; 对实时识别出来的
+        坐标再叠一次就会整体偏到右边一个图标(实测 battle_pass 点到相邻的
+        角色页), 而 click() 走的是 OCR 框同一条换算, 实测分毫不差。
+        """
+        box = self.phone_ui_icon_box(label)
+        if box is None:
+            return False
+        x = box[0] + box[2] / 2.0
+        y = box[1] + box[3] / 2.0
+        self.log_info(self.tr('投屏：图标点击 {label}').format(label=label))
+        self.click(x, y, after_sleep=after_sleep)
+        return True
 
     def find_book_text(self, texts, log=False, box=BOOK_TEXT_SEARCH_BOX):
         """在指定区域里 OCR 认一组文字, 返回命中的第一个框。"""

@@ -15,7 +15,7 @@ from unittest.mock import patch
 from types import SimpleNamespace
 
 # Aemeath.py 依赖上游 BaseChar(不在定制仓库), 从 working 目录导入部署后的定制版本
-WORK = r"C:/Users/Jn/AppData/Local/ok-ww/data/apps/ok-ww/working"
+WORK = os.environ.get('OKWW_WORK', r"C:/Users/Jn/AppData/Local/ok-ww/data/apps/ok-ww/working")
 os.chdir(WORK)
 sys.path.insert(0, WORK)
 

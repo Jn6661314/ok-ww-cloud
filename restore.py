@@ -193,6 +193,8 @@ RELATIVE_FILES = [
     'assets/phone_ui/y.png',
     'assets/phone_ui/f2.png',
     'assets/phone_ui/battle_pass.png',
+    # 手游顶栏「先约电台」方形唱片图标(PC 那个罗盘模板对不上)
+    'assets/phone_ui/battle_pass_phone.png',
     # 手游指南书左侧「活跃行迹」图标，每日任务按图形识别页签用
     'assets/phone_ui/activity_trace.png',
     'src/phone_mirror_frames.py',
