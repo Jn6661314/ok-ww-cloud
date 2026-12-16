@@ -78,6 +78,7 @@ def detect_once(task, keymap_save=None, wait_seconds=0.3):
 
 
 _REFRESH_HANDLER_INSTALLED = False
+_FRONT_HANDLER_INSTALLED = False
 
 
 def _install_config_refresh_handler():
@@ -155,6 +156,54 @@ def write_back(identity, config, display_name):
     return written
 
 
+def _install_front_handler():
+    """识别完成时把 ok-ww 主窗口提到最前面。
+
+    执行器线程不能直接操作 Qt 控件，走 communicate.any 回到界面线程。
+    """
+    global _FRONT_HANDLER_INSTALLED
+    if _FRONT_HANDLER_INSTALLED:
+        return
+    try:
+        from ok.core.events import communicate
+
+        def on_event(message):
+            if getattr(message, 'name', '') != 'okww_bring_to_front':
+                return
+            try:
+                from PySide6.QtWidgets import QApplication
+                app = QApplication.instance()
+                if app is None:
+                    return
+                for top in app.topLevelWidgets():
+                    title = str(top.windowTitle() or '')
+                    if 'OK-WW' not in title and 'ok-ww' not in title.lower():
+                        continue
+                    if top.isMinimized():
+                        top.showNormal()
+                    top.show()
+                    top.raise_()
+                    top.activateWindow()
+                    break
+            except Exception as e:
+                logger.debug(f'ok-ww 窗口置前失败: {e}')
+
+        communicate.any.connect(on_event)
+        _FRONT_HANDLER_INSTALLED = True
+    except Exception as e:
+        logger.debug(f'窗口置前事件注册失败: {e}')
+
+
+def bring_okww_to_front():
+    """从任务线程安全地请求把 ok-ww 主窗口弹到最上面。"""
+    try:
+        _install_front_handler()
+        from ok.core.events import EventMessage, communicate
+        communicate.any.emit(EventMessage('okww_bring_to_front', (), {}))
+    except Exception as e:
+        logger.debug(f'窗口置前通知失败: {e}')
+
+
 def _notify(ok, message):
     """把识别结果送到界面通知(跨线程由框架事件总线调度回 Qt 主线程)。"""
     title = '编队识别成功' if ok else '编队识别失败'
@@ -181,6 +230,8 @@ def submit_manual_detect(name='manual detect android team', on_done=None):
             except Exception as e:
                 logger.debug(f'手动识别编队回调失败: {e}')
         _notify(ok, message)
+        # 不管成功失败都把 ok-ww 弹到最上面，用户不用猜识别什么时候结束。
+        bring_okww_to_front()
 
     try:
         from ok import og
