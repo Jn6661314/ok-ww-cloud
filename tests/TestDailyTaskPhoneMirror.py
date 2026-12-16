@@ -293,6 +293,8 @@ class WrongClickFixTest(unittest.TestCase):
         task.touch = SimpleNamespace(is_phone_mirror=True)
         task.find_one = Mock(return_value=None)
         task._phone_ocr_click = Mock(return_value=False)
+        task.ocr = Mock(return_value=[])
+        task.sleep = Mock()
         task.click = Mock()
         task.log_warning = Mock()
         task.tr = lambda s: s

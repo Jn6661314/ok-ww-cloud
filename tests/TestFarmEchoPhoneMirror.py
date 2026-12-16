@@ -43,6 +43,7 @@ def make_task(phone_mirror):
     task.log_info = Mock()
     task.log_warning = Mock()
     task.ocr = Mock(return_value=[])
+    task.sleep = Mock()
     task.tr = lambda s: s
     task.send_key = Mock()
     task.click_relative = Mock()
@@ -86,6 +87,15 @@ class SoloChallengeTest(unittest.TestCase):
         task.click_box.assert_called_once()
         task.click.assert_not_called()  # 没回退 PC 坐标
 
+    def test_phone_mirror_clicks_start_challenge_after_solo(self):
+        task = make_task(phone_mirror=True)
+        task.find_one.return_value = SimpleNamespace(x=1, y=2, width=3, height=4)
+        task.ocr.side_effect = [[], [SimpleNamespace(name='开启挑战', x=10, y=20, width=30, height=40)]]
+        task.wait_click_skip_dialog_confirm = Mock()
+        task.click_solo_challenge()
+        self.assertEqual(task.click.call_count, 1)
+        self.assertEqual(task.click.call_args.args[0].name, '开启挑战')
+
     def test_phone_mirror_never_falls_back_to_pc_coordinate(self):
         task = make_task(phone_mirror=True)
         task.find_one.return_value = None
@@ -120,6 +130,20 @@ class RealmConfirmTest(unittest.TestCase):
         task.click_realm_confirm()
         task.click.assert_called_once_with(0.908, 0.919, after_sleep=5)
         task.find_one.assert_not_called()
+
+
+class BossLevelTest(unittest.TestCase):
+
+    def test_phone_level_match_is_exact(self):
+        task = make_task(phone_mirror=True)
+        task.config = {'Boss Level': '80'}
+        task.wait_ocr = Mock(return_value=[SimpleNamespace(x=1, y=2, width=3, height=4)])
+        task.click_box = Mock()
+        fet.FarmEchoTask.click_configured_boss_level(task)
+        pattern = task.wait_ocr.call_args.kwargs['match']
+        self.assertIsNotNone(pattern.match('80'))
+        self.assertIsNone(pattern.match('Lv.90'))
+        self.assertIsNone(pattern.match('3000-6000'))
 
 
 class PhoneBossIconTest(unittest.TestCase):

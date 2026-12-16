@@ -155,6 +155,20 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         self.click(boxes[0], after_sleep=1, name=name)
         return True
 
+    def _phone_wait_and_click_start_challenge(self, time_out=8):
+        """点完「单人挑战」后，等手机端真正的「开启挑战」按钮并点掉。"""
+        if not self._is_phone_mirror():
+            return False
+        for _ in range(max(1, int(time_out * 2))):
+            boxes = self.ocr(0.0, 0.0, 1.0, 1.0,
+                             match=re.compile(r'^\s*开启挑战\s*$|^\s*開始挑戰\s*$|^\s*开始挑战\s*$'),
+                             name='phone_start_challenge') or []
+            if boxes:
+                self.click(boxes[-1], after_sleep=2, name='phone_start_challenge')
+                return True
+            self.sleep(0.5)
+        return False
+
     def click_solo_challenge(self):
         """单人/队伍挑战确认。投屏下先按模板，再按 OCR，绝不点 PC 固定坐标。"""
         if self._is_phone_mirror():
@@ -162,11 +176,17 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             if hit:
                 self.click_box(hit, after_sleep=2, name='gray_button_challenge')
                 self.wait_click_skip_dialog_confirm(time_out=1)
+                # 手机端点完「单人挑战」还会进队伍页，必须再点一次「开启挑战」。
+                self._phone_wait_and_click_start_challenge()
                 return
             if self._phone_ocr_click(
-                    (re.compile(r'单人挑战|双人挑战|开始挑战|开启挑战|挑战'),),
-                    (0.50, 0.70, 1.0, 0.98), 'phone_solo_challenge'):
+                    (re.compile(r'单人挑战|双人挑战'),),
+                    (0.0, 0.0, 1.0, 1.0), 'phone_solo_challenge'):
                 self.wait_click_skip_dialog_confirm(time_out=1)
+                self._phone_wait_and_click_start_challenge()
+                return
+            # 如果已经在队伍页，直接点「开启挑战」。
+            if self._phone_wait_and_click_start_challenge(time_out=1):
                 return
             self.log_warning(self.tr('投屏未找到挑战按钮(OCR)，本次不点击'))
             return
@@ -541,7 +561,12 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
 
     def click_configured_boss_level(self):
         boss_level = str(self.config.get('Boss Level', '80'))
-        level_boxes = self.wait_ocr(0.030, 0.113, 0.323, 0.660, match=re.compile(re.escape(boss_level)),
+        # 只认配置里的独立等级（80 / 80级），不能让画面上的 Lv.90、血条数字
+        # 或 3000-6000 这类包含数字的文本把等级选择带偏。
+        level_re = re.compile(r'^\s*' + re.escape(boss_level) + r'(级)?\s*$')
+        region = ((0.0, 0.0, 1.0, 1.0) if self._is_phone_mirror()
+                  else (0.030, 0.113, 0.323, 0.660))
+        level_boxes = self.wait_ocr(*region, match=level_re,
                                     raise_if_not_found=True, time_out=10, settle_time=1)
         if isinstance(level_boxes, list):
             level_box = level_boxes[0] if level_boxes else None
