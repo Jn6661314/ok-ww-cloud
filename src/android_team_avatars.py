@@ -218,20 +218,34 @@ def crop(frame, rect):
 
 
 def _match_template(scene, template, scales, use_edges):
-    """在一个搜索窗里做多尺度匹配, 返回 (最高分, 对应缩放)。"""
+    """在一个搜索窗里做多尺度匹配, 返回 (最高分, 对应缩放)。
+
+    模板本身几乎没有纹理(纯色/全黑/糊成一片)时直接判失败: TM_CCOEFF_NORMED
+    对常数模板分母是 0, 会返回 1.0 —— 实测把一张几乎全黑的卡面模板拿进来,
+    它对**每个**槽位都是 1.000, 直接把正确角色挤掉。宁可返回 -1 也不认。
+    """
     if scene is None or template is None:
         return -1.0, 1.0
     if use_edges:
         scene_img = edge_map(scene)
+        probe = edge_map(template)
     else:
         scene_img = _gray(scene).astype(np.float32)
+        probe = _gray(template).astype(np.float32)
+    if float(np.asarray(probe).std()) < 1.0:
+        return -1.0, 1.0
     best_score, best_scale = -1.0, 1.0
     for scale in scales:
         interp = cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC
         tpl = cv2.resize(template, None, fx=scale, fy=scale, interpolation=interp)
         if tpl.shape[0] >= scene_img.shape[0] or tpl.shape[1] >= scene_img.shape[1]:
             continue
-        tpl_img = edge_map(tpl) if use_edges else _gray(tpl).astype(np.float32)
+        if use_edges:
+            tpl_img = edge_map(tpl)
+        else:
+            tpl_img = _gray(tpl).astype(np.float32)
+        if float(tpl_img.std()) < 1.0:
+            continue
         result = cv2.matchTemplate(scene_img, tpl_img, cv2.TM_CCOEFF_NORMED)
         score = float(np.nan_to_num(result).max())
         if score > best_score:
@@ -240,9 +254,14 @@ def _match_template(scene, template, scales, use_edges):
 
 
 def _variant_key(filename):
-    """``char_lupa.png`` / ``char_lupa#2.png`` -> 'char_lupa'。"""
-    stem = os.path.splitext(filename)[0]
-    return stem.split(VARIANT_SEP)[0]
+    """``char_lupa.png`` / ``lupa.png`` / ``char_lupa#2.png`` 都是 'char_lupa'。
+
+    以前只按文件名去后缀, 于是 ``aemeath.png`` 和 ``char_aemeath.png`` 被当成
+    两个角色, 模板库里同一角色裂成两套(学习时越攒越多, 匹配时互相抢分)。
+    现在统一用 ``char_<归一key>`` 当存储 key。
+    """
+    stem = os.path.splitext(filename)[0].split(VARIANT_SEP)[0]
+    return 'char_' + norm_char_name(stem)
 
 
 class AvatarTemplateStore:
@@ -280,7 +299,8 @@ class AvatarTemplateStore:
         return len(self.load())
 
     def variants(self, canonical):
-        return self.load().get(str(canonical), [])
+        key = 'char_' + norm_char_name(canonical)
+        return self.load().get(key, [])
 
     def all_variants(self):
         """[(canonical, [image, ...]), ...] 稳定顺序。"""
@@ -291,15 +311,20 @@ class AvatarTemplateStore:
         if not self.folder or image is None or image.size == 0:
             return None
         canonical = str(canonical)
+        # 落盘名也统一成 char_<key>: 同一个角色不管调用方写 'aemeath' 还是
+        # 'char_aemeath' 都进同一组, 不会裂成两套模板。
+        stem = 'char_' + norm_char_name(canonical)
+        if not norm_char_name(canonical):
+            return None
         current = self.load()
-        have = current.get(canonical, [])
+        have = current.get(stem, [])
         if len(have) >= MAX_VARIANTS:
             return None
         for existing in have:
             if name_distance(image, existing) >= LEARN_DEDUP_SIM:
                 return None
         os.makedirs(self.folder, exist_ok=True)
-        filename = f'{canonical}.png' if not have else f'{canonical}{VARIANT_SEP}{len(have) + 1}.png'
+        filename = f'{stem}.png' if not have else f'{stem}{VARIANT_SEP}{len(have) + 1}.png'
         path = os.path.join(self.folder, filename)
         if not cv2.imwrite(path, image):
             return None
@@ -472,8 +497,8 @@ def identify_slot_in(search, allowed, store=None, pc_bank=None, threshold=0.52,
                 continue
             for template in variants:
                 score, scale = _match_template(search, template, AVATAR_SCALES, True)
-                if score > best.get(key, (-1.0, 1.0, None))[0]:
-                    best[key] = (score, scale, 'avatar')
+                if score > best.get(key, (-1.0, 1.0, None, None))[0]:
+                    best[key] = (score, scale, 'avatar', canonical)
     if pc_bank is not None and len(pc_bank):
         gray = _gray(search) if search.ndim == 3 else search
         width = frame_width or search.shape[1]
@@ -481,19 +506,22 @@ def identify_slot_in(search, allowed, store=None, pc_bank=None, threshold=0.52,
             key = norm_char_name(canonical)
             if key not in allowed_keys:
                 continue
-            if score > best.get(key, (-1.0, 1.0, None))[0]:
-                best[key] = (score, scale, 'pc')
+            if score > best.get(key, (-1.0, 1.0, None, None))[0]:
+                best[key] = (score, scale, 'pc', canonical)
     if not best:
         return None
     ranked = sorted(best.items(), key=lambda kv: kv[1][0], reverse=True)
-    top_key, (top_score, top_scale, top_src) = ranked[0]
+    top_key, (top_score, top_scale, top_src, top_canonical) = ranked[0]
     second = ranked[1][1][0] if len(ranked) > 1 else -1.0
     if top_score < threshold:
         return None
     if second > -1.0 and top_score - second < margin:
         return None
-    return {'name': top_key, 'score': round(top_score, 4), 'scale': top_scale,
-            'source': top_src}
+    # 返回**存盘用的 canonical 名**(char_aemeath), 不是归一 key: 调用方会拿它
+    # 去 learn_slot / 建角色, 用 'aemeath' 这种归一 key 会在模板库里裂成
+    # char_aemeath 和 aemeath 两套, 越学越乱。
+    return {'name': top_canonical or top_key, 'key': top_key,
+            'score': round(top_score, 4), 'scale': top_scale, 'source': top_src}
 
 
 def read_team(frame, store=None, pc_bank=None, allowed=None):

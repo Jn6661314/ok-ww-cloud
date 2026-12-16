@@ -1,0 +1,19 @@
+{
+  "_note": "手机投屏「选择共鸣者」界面裁下来的角色卡头像(实机 V2408A 2400x1080, 2026-12-16)。文件名 = canonical 名(对应 Labels.char_<name>), zh 是界面上的中文名(右侧详情面板实测读出)。用途: 编队界面认卡/自动换人/核对识别结果; 队伍栏实时识别用的是 android_avatar 里学的手机同分辨率模板, 不是这些卡面。",
+  "aemeath": "爱弥斯",
+  "denia": "达妮娅",
+  "verina": "维里奈",
+  "qingxiao": "清宵",
+  "lucy": "露西",
+  "rebecca": "丽贝卡",
+  "mornye": "莫宁",
+  "chisa": "千咲",
+  "galbrena": "嘉贝莉娜",
+  "lupa": "露帕",
+  "cartethyia": "卡提希娅",
+  "zani": "赞妮",
+  "phoebe": "菲比",
+  "lingyang": "凌阳",
+  "rover": "漂泊者·导电",
+  "douling": "卜灵"
+}

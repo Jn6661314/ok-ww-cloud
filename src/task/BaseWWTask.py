@@ -1865,6 +1865,12 @@ class BaseWWTask(BaseTask):
 
         注意: 手游队伍栏一次只画两个头像, 所以这里拿到的槽位数**不等于**队伍
         人数(3 人队的常态就是 2 个槽位), 它只表示"这一帧能看见谁"。
+
+        ``allowed`` 是「只在这几个人里挑」的白名单, 来自手填编队。手填编队一旦
+        过期(实测用户游戏里是爱弥斯/达妮娅/维里奈, 配置里还写着 Rover/Jiyan/
+        Yuanwu), 白名单会把真角色全挡掉, 认出来全是 None, 切人只能退回固定键位
+        -> 切错人 -> 用错轴乱打。所以白名单一个都没认出来时, 自动放开再认一次,
+        并把结果记为一次"手填编队过期"提示。
         """
         from src import android_team_avatars as ava
         if frame is None:
@@ -1873,21 +1879,42 @@ class BaseWWTask(BaseTask):
             return None, []
         slots = ava.read_team(frame, self.android_avatar_store(),
                               self.android_pc_face_bank(), allowed=allowed)
+        if allowed and slots and all(not slot.get('name') for slot in slots):
+            loose = ava.read_team(frame, self.android_avatar_store(),
+                                  self.android_pc_face_bank())
+            if any(slot.get('name') for slot in loose):
+                if not getattr(self, '_android_stale_team_warned', False):
+                    self._android_stale_team_warned = True
+                    self.log_warning(
+                        '手填编队和画面里的头像对不上(认出来的是 '
+                        + ', '.join(str(s.get('name')) for s in loose if s.get('name'))
+                        + ')，已按画面识别继续; 建议点一下「识别当前编队」或重选编队')
+                return frame, loose
         return frame, slots
 
     def android_learn_visible_avatars(self, slots, frame=None, min_score=0.90):
         """把高置信度认出来的头像顺手存成变体(同角色不同姿态越用越全)。
 
         只有分数 >= min_score 才学, 免得把误识别固化成模板。
+
+        标签来源要挑: ``source == 'pc'`` 是项目自带的官方立绘模板认出来的, 名字
+        天然可靠, 学过之后再认就是手机同分辨率模板(实测 0.94~0.96), 越用越准;
+        纯靠手机旧模板自认(self-echo)只有分数极高时才学, 否则会把错标签反复
+        写回库里 —— 这正是"头像越认越不准"的来源。
         """
         from src import android_team_avatars as ava
         if not slots or frame is None:
             return 0
         learned = 0
         for slot in slots:
-            if slot.get('name') and slot.get('score', 0) >= min_score:
-                if ava.learn_slot(frame, slot['bar'], slot['name'], self.android_avatar_store()):
-                    learned += 1
+            name = slot.get('name')
+            score = float(slot.get('score') or 0)
+            if not name or score < min_score:
+                continue
+            if slot.get('source') != 'pc' and score < 0.95:
+                continue
+            if ava.learn_slot(frame, slot['bar'], name, self.android_avatar_store()):
+                learned += 1
         if learned:
             self.log_info(f'手机投屏: 学会 {learned} 张队伍栏头像模板 '
                           f'(共 {len(self.android_avatar_store())} 个角色)')

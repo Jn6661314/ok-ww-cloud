@@ -56,7 +56,18 @@ class TestIdentifySlotIn(unittest.TestCase):
         found = ava.identify_slot_in(target, ['Aemeath', 'Chisa'], store=store,
                                      threshold=0.3, margin=0.0)
         self.assertIsNotNone(found)
-        self.assertEqual(found['name'], 'aemeath')
+        # name 必须是**存盘用的 canonical**, 否则调用方拿去 learn_slot 会把
+        # 同一个角色写成 char_aemeath / aemeath 两套模板(key 另存一份归一值)。
+        self.assertEqual(found['name'], 'char_aemeath')
+        self.assertEqual(found['key'], 'aemeath')
+
+    def test_flat_template_is_not_a_match(self):
+        """纯色模板不能让任何槽位"满分命中"(实测一张近乎全黑的卡面模板拿 1.000)。"""
+        blank = np.zeros((60, 60, 3), dtype=np.uint8)
+        store = _FakeStore({'char_aemeath': [blank]})
+        found = ava.identify_slot_in(_portrait(5), ['Aemeath'], store=store,
+                                     threshold=0.3, margin=0.0)
+        self.assertIsNone(found)
 
     def test_empty_allowed_returns_none(self):
         self.assertIsNone(ava.identify_slot_in(_portrait(3), [], store=_FakeStore({})))
