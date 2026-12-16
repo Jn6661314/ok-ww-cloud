@@ -254,6 +254,7 @@ RELATIVE_FILES = [
     'src/task/multi_touch.py',
     # 爱弥斯：变奏入场就输出（上游要求双队友满协奏退场, 实战几乎不成立）
     'src/char/Aemeath.py',
+    'src/char/Verina.py',
     # 自定义轴（队伍代码/工坊）
     'src/gui/CharacterCodeTab.py',
     # 自动打本配队（第一阶段）：coco-ww v2.0.0 的规划层 + 手动配队页，

@@ -439,6 +439,11 @@ class BaseChar:
                     not has_animation or now - start > animation_min_duration):
                 self.logger.debug(f'click_resonance not available break')
                 break
+            if (base_char_color_helper.is_phone_mirror(self.task) and not has_animation
+                    and resonance_click_time != 0 and now - resonance_click_time > 0.5):
+                # 投屏下 CD/图标亮度读不准，按完仍显示“可用”是常态；再等只会
+                # 反复白按或提前退出角色专属连招。按过一次就交回角色脚本。
+                break
             if (time_out == 0 and not has_animation and resonance_click_time != 0
                     and now - resonance_click_time > RESONANCE_STILL_READY_TIME_OUT):
                 # The icon still reads as ready after pressing (a skill with charges, a

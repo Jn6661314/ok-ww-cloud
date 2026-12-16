@@ -27,8 +27,15 @@ class Aemeath(BaseChar):
         self.lib2_cast_this_turn = False
         self.must_cast_lib2_this_turn = False
 
+    def _phone_mirror(self):
+        return bool(getattr(getattr(self.task, 'touch', None), 'is_phone_mirror', False))
+
+    def _template_threshold(self, threshold=0.7):
+        # 投屏低清 + 编码压缩会把 PC 小模板分数压低，0.7 下 lib2/强化E 永远认不出。
+        return 0.48 if self._phone_mirror() else threshold
+
     def lib2_available(self):
-        return bool(self.task.find_one('aemeath_lib2', threshold=0.7))
+        return bool(self.task.find_one('aemeath_lib2', threshold=self._template_threshold()))
 
     def waits_for_intro(self):
         # 有副C(爱达千、爱达穗、爱琳莫)时只在变奏入场输出，两个队友都不是副C时由爱弥斯站场输出
@@ -56,10 +63,18 @@ class Aemeath(BaseChar):
     def lib(self):
         is_lib2 = self.lib2_available()
         liberated = self.click_liberation(wait_if_cd_ready=0)
-        if liberated:
-            if is_lib2:
-                self.lib2_cast_this_turn = True
-        return liberated
+        if not liberated:
+            return False
+        if is_lib2:
+            self.lib2_cast_this_turn = True
+            return True
+        if self._phone_mirror():
+            # 手机端低清模板认不出二段大图标，但第一次大招按完后间隔一小段
+            # 再按一次 R 就能接上二段；没到窗口时只是白点，不会误伤。
+            self.sleep(0.6)
+            self.task.send_key('r', after_sleep=0.2)
+            self.lib2_cast_this_turn = True
+        return True
 
     def record_enhance_e(self):
         self.enhance_e_cast_this_turn = True
@@ -109,8 +124,9 @@ class Aemeath(BaseChar):
             self.cycle_sleep()
 
     def enhance_e_available(self):
-        return self.task.find_one('aemeath_e1', threshold=0.7) or self.task.find_one('aemeath_e2',
-                                                                                     threshold=0.7)
+        threshold = self._template_threshold()
+        return self.task.find_one('aemeath_e1', threshold=threshold) or self.task.find_one(
+            'aemeath_e2', threshold=threshold)
 
     def heavy_wait_highlight_down(self):
         self.task.mouse_down()

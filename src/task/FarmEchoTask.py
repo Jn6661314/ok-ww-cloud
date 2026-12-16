@@ -290,16 +290,19 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         start = time.time()
         picked = False
         steps = 0
+        # 先原地等一拍：击杀动画/掉落提示要先出现，立刻往前走会直接跑过声骸。
+        self.sleep(0.6)
         while time.time() - start < time_out:
             if self.find_f_with_text(target_text=self.absorb_echo_text()):
                 picked = True
                 steps = 0
-                self.sleep(0.6)
+                self.sleep(0.4)
                 continue
             if picked:
                 break
-            # 短按前进: 走太久会离开掉落范围(手游吸收范围比 PC 小)
-            self.send_key('w', down_time=0.35, after_sleep=0.35)
+            # 小步移动 + 小步横移，避免一直按 W 跑出掉落范围（用户说的“乱跑”）。
+            key = 'w' if steps % 3 != 2 else ('a' if steps % 2 else 'd')
+            self.send_key(key, down_time=0.12, after_sleep=0.2)
             steps += 1
         if picked:
             self.log_info('手机投屏: 自动找到并吸收了掉落声骸')
