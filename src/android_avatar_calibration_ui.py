@@ -116,7 +116,9 @@ def _build_dialog_class():
             self._frame = frame.copy()
             self._bars = bars
             for index, bar in enumerate(bars):
-                x, y, w, h = [int(v) for v in bar]
+                # find_slot_bars 返回 (bar_y, bar_cx, bar_len)，不是矩形；
+                # 用 template_rect 换成头像裁剪框再画给用户看。
+                x, y, w, h = ava.template_rect(bar, self._frame.shape)
                 cv2.rectangle(self._frame, (x, y), (x + w, y + h), (0, 255, 0), 3)
                 cv2.putText(self._frame, str(index + 1), (x, max(20, y - 8)),
                             cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 255, 0), 3)
