@@ -107,11 +107,13 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
                     # BaseCombatTask.combat_once()，所以刷本链路里的大招兜底
                     # 在自动战斗中从来没执行过。这里补上同一个链路。
                     if getattr(getattr(self, 'touch', None), 'is_phone_mirror', False):
-                        # 上一帧可能刚进动画；先把动画等完，期间不点普攻/不切人。
+                        # 按 R 不阻塞；每帧只在真进动画时才暂停。
                         if self.phone_mirror_wait_liberation_end():
                             continue
+                        if self.phone_mirror_check_liberation_animation():
+                            continue
                         self.phone_mirror_try_liberation()
-                        if getattr(self, 'in_liberation', False):
+                        if self.phone_mirror_check_liberation_animation():
                             continue
                     if not switched_to_healer:
                         self.switch_healer()

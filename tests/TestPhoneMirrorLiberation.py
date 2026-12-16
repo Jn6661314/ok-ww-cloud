@@ -2,6 +2,7 @@
 
 import os
 import sys
+import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -68,6 +69,7 @@ class AutoCombatLiberationTest(unittest.TestCase):
         task.in_world = Mock(return_value=True)
         task.in_combat = Mock(side_effect=[True, False])
         task.phone_mirror_wait_liberation_end = Mock(return_value=False)
+        task.phone_mirror_check_liberation_animation = Mock(return_value=False)
         task.phone_mirror_try_liberation = Mock(return_value=True)
         task.switch_healer = Mock()
         task._current_char_for_perform = Mock(return_value=SimpleNamespace(perform=Mock()))
@@ -77,25 +79,39 @@ class AutoCombatLiberationTest(unittest.TestCase):
         task.tr = lambda s: s
         self.assertTrue(task.run_auto_combat())
         task.phone_mirror_wait_liberation_end.assert_called_once_with()
+        task.phone_mirror_check_liberation_animation.assert_called()
         task.phone_mirror_try_liberation.assert_called_once_with()
 
 
 class PhoneMirrorAnimationWaitTest(unittest.TestCase):
 
-    def test_press_waits_for_animation_to_finish(self):
+    def _task(self):
         task = object.__new__(BaseCombatTask)
         task.logs = []
         task.log_info = task.logs.append
         task.log_warning = task.logs.append
-        task.send_key = Mock(return_value=True)
-        task.in_team = Mock(side_effect=[(True, 0), (False, 0), (False, 0),
-                                         (True, 0), (True, 0)])
         task.next_frame = Mock()
         task.sleep = Mock()
         task.reset_no_enemy_timers = Mock()
+        return task
+
+    def test_press_never_blocks(self):
+        task = self._task()
+        task.send_key = Mock(return_value=True)
+        task.phone_mirror_hud_visible = Mock()
         task.get_liberation_key = Mock(return_value='r')
         self.assertTrue(task.phone_mirror_press_liberation())
         task.send_key.assert_called_once_with('r')
+        task.phone_mirror_hud_visible.assert_not_called()
+        self.assertGreater(task._pm_lib_monitor_until, time.time())
+
+    def test_check_waits_only_when_animation_starts(self):
+        task = self._task()
+        task.phone_mirror_hud_visible = Mock(side_effect=[False, False, True, True])
+        task._pm_lib_monitor_until = time.time() + 2
+        task._pm_lib_false_frames = 0
+        self.assertFalse(task.phone_mirror_check_liberation_animation())
+        self.assertTrue(task.phone_mirror_check_liberation_animation())
         self.assertFalse(task.in_liberation)
         self.assertTrue(any('大招动画开始' in line for line in task.logs))
         self.assertTrue(any('大招动画结束' in line for line in task.logs))

@@ -627,7 +627,13 @@ class BaseChar:
         waiter = getattr(self.task, 'phone_mirror_press_liberation', None)
         if callable(waiter):
             self._lib_try_at = time.time()
-            return waiter(key=self.get_liberation_key())
+            pressed = waiter(key=self.get_liberation_key())
+            if pressed:
+                # 只在真进动画时才等待；没放出大招就立刻继续角色连招。
+                checker = getattr(self.task, 'phone_mirror_check_liberation_animation', None)
+                if callable(checker):
+                    checker()
+            return pressed
 
         now = time.time()
         if now - getattr(self, '_lib_try_at', 0) < retry_gap:
