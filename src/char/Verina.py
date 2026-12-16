@@ -34,19 +34,22 @@ class Verina(BaseChar):
                 return
             cast_skill()
 
-        if self.should_stop():
-            return
-
         self.task.wait_until(lambda: self.task.in_team()[0], time_out=2.0)
         self.sleep(self.RECOVER_TIME)
-        
+
         phone_mirror = bool(getattr(getattr(self.task, 'touch', None), 'is_phone_mirror', False))
         if self.can_heavy_attack() and (
                 phone_mirror or self.is_mouse_forte_full()):
             # 投屏下 PC 的 mouse_forte 小模板认不出手游回路，维里奈就永远不重击；
             # 手游按一次重击没有任何副作用，按冷却间隔直接做即可。
+            self.logger.info('维里奈: 执行投屏重击')
             self.heavy_attack(self.HEAVY_ATTACK_TIME)
             self.last_heavy = time.time()
+
+        # 协奏满/超时必须让位给切人，但不能挡在重击前面：
+        # 投屏下协奏环常被读成满，之前这里直接 return，重击永远排在后面。
+        if self.should_stop():
+            return
         self.task.jump(after_sleep=0.01)
         self.continues_normal_attack(self.JUMP_ATTACK_TIME)
 
