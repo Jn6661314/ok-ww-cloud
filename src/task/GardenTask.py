@@ -14,6 +14,9 @@ logger = Logger.get_logger(__name__)
 
 class GardenTask(WWOneTimeTask, BaseWWTask):
     GARDEN_TARGET_POINTS = re.compile('6000')
+    # 手机端只读底部进度条上独立的 6000；不能把卡片说明里的 3000-6000
+    # 当成“已达上限”，否则周常会被误判成已完成。
+    GARDEN_POINTS_EXACT_RE = re.compile(r'^\s*6000\s*$|已达到上限|已達到上限')
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -48,6 +51,7 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
             if not self._phone_click_garden_card():
                 self.log_warning(self.tr('投屏未找到周常乐园卡片'))
                 return
+            self._phone_prepare_garden_start()
         else:
             # PC 指南书里需要再点一次卡片中心。
             self.click(0.246, 0.486, after_sleep=1)
@@ -151,6 +155,42 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
         self.click(0.927, 0.893, after_sleep=2)
         return True
 
+    def _phone_prepare_garden_start(self):
+        """按 PC 原流程做投屏版：选祝福 → 第一张 → 确认 → 阶段确认 → 开始。
+
+        用户提供的手机截图确认：祝福页有四张「祝福·…」卡，底部「确认」；
+        接着还有「乐园阶段1/7目标」页，也要点一次「确认」，最后才是开始游戏。
+        """
+        choose = self.ocr(0.20, 0.55, 0.95, 0.98,
+                          match=re.compile(r'选择祝福|選擇祝福'),
+                          name='garden_choose_blessing') or []
+        if choose:
+            self.click(choose[0], after_sleep=1.5, name='garden_choose_blessing')
+
+        blessings = self.ocr(0.25, 0.15, 0.95, 0.75,
+                             match=re.compile(r'祝福·|祝福・'),
+                             name='garden_blessing') or []
+        if blessings:
+            # 原脚本 PC 流程选第一个祝福；手机截图里第一张也是已装备那张。
+            self.click(blessings[0], after_sleep=1, name='garden_blessing')
+
+        # 祝福页确认 + 阶段目标页确认，两页文案相同，最多点两次。
+        for _ in range(2):
+            confirms = self.ocr(0.35, 0.60, 0.95, 0.98,
+                                match=re.compile(r'^\s*确认\s*$|^\s*確認\s*$'),
+                                name='garden_confirm') or []
+            if not confirms:
+                break
+            self.click(confirms[-1], after_sleep=1.5, name='garden_confirm')
+
+        start = self.ocr(0.50, 0.55, 1.0, 1.0,
+                         match=re.compile(r'开始游戏|開始遊戲'),
+                         name='garden_start_game_text') or []
+        if start:
+            self.click(start[0], after_sleep=2, name='garden_start_game_text')
+            return True
+        return False
+
     def _phone_click_garden_card(self):
         """在周度游历列表页按 OCR 点「幻梦游园·狂想」卡片，不点敬请期待。"""
         cards = self.ocr(0.05, 0.20, 0.85, 0.85,
@@ -170,8 +210,9 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
         # 把卡片说明里的「3000-6000」当成已完成。
         box = ((0.05, 0.50, 0.40, 0.75) if self._is_phone_mirror()
                else (0.102, 0.793, 0.284, 0.956))
-        current = self.ocr(*box, match=self.GARDEN_TARGET_POINTS,
-                           name='phone_garden_points' if self._is_phone_mirror() else None)
+        phone = self._is_phone_mirror()
+        current = self.ocr(*box, match=self.GARDEN_POINTS_EXACT_RE if phone else self.GARDEN_TARGET_POINTS,
+                           name='phone_garden_points' if phone else None)
         self.log_info(self.tr('Garden current: {current}').format(current=current))
         return bool(current)
 

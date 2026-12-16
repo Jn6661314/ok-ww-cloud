@@ -223,6 +223,27 @@ class WrongClickFixTest(unittest.TestCase):
         self.assertTrue(GardenTask._phone_click_garden_card(task))
         self.assertEqual(clicked[-1].name, '幻梦游园')
 
+    def test_garden_phone_selects_blessing_before_start(self):
+        clicked = []
+        task = object.__new__(GardenTask)
+        task.ocr = Mock(side_effect=[
+            [box('选择祝福', 900, 700)],
+            [box('祝福·幻梦机遇', 500, 300)],
+            [box('确认', 1000, 800)],
+            [box('确认', 700, 500)],
+            [box('开始游戏', 1200, 900)],
+        ])
+        task.click = lambda item, **kwargs: clicked.append(item)
+        task.tr = lambda s: s
+        self.assertTrue(GardenTask._phone_prepare_garden_start(task))
+        self.assertEqual([item.name for item in clicked],
+                         ['选择祝福', '祝福·幻梦机遇', '确认', '确认', '开始游戏'])
+
+    def test_garden_points_exact_ignores_card_range(self):
+        self.assertIsNone(GardenTask.GARDEN_POINTS_EXACT_RE.match('3000-6000'))
+        self.assertIsNotNone(GardenTask.GARDEN_POINTS_EXACT_RE.match('6000'))
+        self.assertIsNotNone(GardenTask.GARDEN_POINTS_EXACT_RE.match('已达到上限'))
+
     def test_garden_phone_does_not_click_pc_fixed_positions(self):
         task = object.__new__(GardenTask)
         task.touch = SimpleNamespace(is_phone_mirror=True)
