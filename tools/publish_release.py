@@ -303,7 +303,10 @@ def api(method, path, token, payload=None):
 
 
 def git(*args):
-    return subprocess.run(['git', *args], capture_output=True, text=True, timeout=60)
+    # 必须从仓库目录执行：发布脚本常被从任意工作目录调用，
+    # 不指定 cwd 时 `git tag -f` 会报 “not a git repository”。
+    return subprocess.run(['git', *args], cwd=REPO_ROOT,
+                          capture_output=True, text=True, timeout=60)
 
 
 def main():
