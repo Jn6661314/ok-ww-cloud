@@ -65,20 +65,28 @@ def _build_dialog_class():
             self.task, self.team_names = _task_and_configured_team()
             # 选项直接复用手填编队的三个名字；没填时才退回全角色列表。
             self.characters = self.team_names or [name for name in _MUMU_TEAM_CHARACTERS if name]
-            # 中文/英文/别名都能打：补全列表里同时放官方名、canonical 名和翻译名。
-            self.labels = [name for name in self.characters if name]
+            # 显示成「中文 (英文)」，中文/英文/别名都能打；映射回手填编队的官方名。
+            self.labels = []
+            self.label_to_value = {}
             try:
+                from src.endgame.characters import ZH_NAMES, EXTRA_ALIASES
                 from src.android_team_detect import _display_to_canonical
-                for name in list(self.characters):
-                    canonical = _display_to_canonical(name, self.task)
-                    if canonical and canonical not in self.labels:
-                        self.labels.append(canonical)
-                    if self.task is not None:
-                        translated = self.task.tr(canonical or name)
-                        if translated and translated not in self.labels:
-                            self.labels.append(str(translated))
+                for name in self.characters:
+                    zh = ZH_NAMES.get(name, '')
+                    shown = f'{zh} ({name})' if zh and zh != name else name
+                    if shown not in self.labels:
+                        self.labels.append(shown)
+                    self.label_to_value[shown] = name
+                    for alias in (zh, _display_to_canonical(name, self.task),
+                                  *EXTRA_ALIASES.get(name, ())):
+                        alias = str(alias or '').strip()
+                        if alias and alias != shown and alias not in self.labels:
+                            self.labels.append(alias)
+                        if alias:
+                            self.label_to_value.setdefault(alias, name)
             except Exception:
-                pass
+                self.labels = [name for name in self.characters if name]
+                self.label_to_value = {name: name for name in self.labels}
 
             self.image_label = QLabel('正在读取手机画面…')
             self.image_label.setAlignment(Qt.AlignCenter)
@@ -120,12 +128,17 @@ def _build_dialog_class():
                 row.addWidget(QLabel(f'框 {index + 1} 是：'))
                 combo = QComboBox()
                 combo.setEditable(True)  # 直接打中文/英文搜索，不用翻长列表
-                combo.setPlaceholderText('输入角色名或拼音/英文筛选')
+                combo.setPlaceholderText('输入中文/英文筛选，如 爱弥斯 或 Aemeath')
+                combo.setCompletionMode(QComboBox.CompletionMode.PopupCompletion)
                 combo.addItem('（不选）')
                 combo.addItems(self.labels)
                 completer = QCompleter(self.labels, combo)
                 completer.setCaseSensitivity(Qt.CaseInsensitive)
+                completer.setFilterMode(Qt.MatchContains)
+                completer.setCompletionMode(QCompleter.PopupCompletion)
                 combo.setCompleter(completer)
+                # QComboBox 自带补全有时不弹，输入时显式弹一次。
+                combo.lineEdit().textEdited.connect(lambda text, c=completer: c.complete())
                 combo.currentTextChanged.connect(self._update_current_label)
                 row.addWidget(combo, 1)
                 self.slots_layout.addLayout(row)
@@ -138,6 +151,13 @@ def _build_dialog_class():
                 return ''
             if text in self.team_names:
                 return text
+            try:
+                from ok.ui.qt.tasks.config_editors import resolve_searchable_choice
+                resolved = resolve_searchable_choice(text, self.label_to_value)
+                if resolved in self.team_names:
+                    return resolved
+            except Exception:
+                pass
             try:
                 from src.android_team_detect import _display_to_canonical
                 canonical = _display_to_canonical(text, self.task)
