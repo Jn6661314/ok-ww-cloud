@@ -3086,7 +3086,7 @@ class BaseWWTask(BaseTask):
         存了这些图标; 投屏/触屏端优先用它定位, 不再依赖某个分辨率下的固定比例坐标。
         """
         touch = getattr(self, 'touch', None)
-        if touch is None or not getattr(touch, 'is_touch', False):
+        if not getattr(touch, 'is_phone_mirror', False):
             return None
         try:
             from src import phone_mirror_button_detect as detect
@@ -3523,14 +3523,17 @@ class BaseWWTask(BaseTask):
                 return False
             self.sleep(0.5)
         if levels:
-            # 刷 4C 这类任务在配置里指定了 Boss Level，必须按配置选，不能
-            # 一律选最高（画面上最高是 90，用户配置 80 时被带偏）。
-            configured = str(self.config.get('Boss Level', '') or '') if hasattr(self, 'config') else ''
+            # 手机投屏：刷 4C 这类任务按配置里的 Boss Level 选，不能一律选最高。
+            # 云鸣潮/本地保持上游的“选最高等级”行为。
+            phone_mirror = getattr(getattr(self, 'touch', None), 'is_phone_mirror', False) is True
+            configured = (str(self.config.get('Boss Level', '') or '')
+                          if phone_mirror and hasattr(self, 'config') else '')
             picked = [item for item in levels if item[0] == configured] if configured else []
             level, target = picked[0] if picked else levels[-1]
-            self.log_info(self.tr('投屏：OCR 选推荐等级 {level}').format(level=level))
+            if phone_mirror:
+                self.log_info(self.tr('投屏：OCR 选推荐等级 {level}').format(level=level))
             self.click(target, after_sleep=1)
-            self._book_challenge_level_selected = True
+            self._book_challenge_level_selected = phone_mirror
         start = time.time()
         while time.time() - start < time_out:
             found = self.find_book_text(BOOK_SINGLE_CHALLENGE_TEXTS, log=True,

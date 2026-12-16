@@ -34,20 +34,24 @@ class Verina(BaseChar):
                 return
             cast_skill()
 
+        # 非投屏保持上游顺序：协奏满/在场超时立刻让位给切人。
+        # 只有投屏下协奏环常被误读成满，才把重击提到 should_stop 之前。
+        phone_mirror = bool(getattr(getattr(self.task, 'touch', None), 'is_phone_mirror', False))
+        if not phone_mirror and self.should_stop():
+            return
+
         self.task.wait_until(lambda: self.task.in_team()[0], time_out=2.0)
         self.sleep(self.RECOVER_TIME)
 
-        phone_mirror = bool(getattr(getattr(self.task, 'touch', None), 'is_phone_mirror', False))
         if self.can_heavy_attack() and (
                 phone_mirror or self.is_mouse_forte_full()):
-            # 投屏下 PC 的 mouse_forte 小模板认不出手游回路，维里奈就永远不重击；
-            # 手游按一次重击没有任何副作用，按冷却间隔直接做即可。
-            self.logger.info('维里奈: 执行投屏重击')
+            if phone_mirror:
+                # 投屏下 PC 的 mouse_forte 小模板认不出手游回路，维里奈就永远不重击；
+                # 手游按一次重击没有副作用，按冷却间隔直接做即可。
+                self.logger.info('维里奈: 执行投屏重击')
             self.heavy_attack(self.HEAVY_ATTACK_TIME)
             self.last_heavy = time.time()
 
-        # 协奏满/超时必须让位给切人，但不能挡在重击前面：
-        # 投屏下协奏环常被读成满，之前这里直接 return，重击永远排在后面。
         if self.should_stop():
             return
         self.task.jump(after_sleep=0.01)

@@ -1,3 +1,4 @@
+import os
 import re
 import time
 
@@ -14,6 +15,7 @@ from src.char.Roccia import Roccia
 from src.task.BaseWWTask import BaseWWTask
 
 logger = Logger.get_logger(__name__)
+_PHONE_TARGET_LOCK_TEMPLATE = None
 # 云游戏血条消失后仍视为战斗中的秒数, 之后才检查结束条件(声骸识别)
 CLOUD_HEALTH_LOST_GRACE = 3
 # 没有锁定目标且看不到血条持续超过该秒数时, 认定怪物已经死亡/消失, 结束自动战斗。
@@ -685,7 +687,42 @@ class CombatCheck(BaseWWTask):
             return getattr(current_char, 'target_box_short_combat_check', False)
         return False
 
+    def phone_mirror_target_locked(self):
+        """手机投屏: 用用户给的锁定标记模板判断目标是否已经锁定。
+
+        手游没有 PC 的 has_target 菱形框，敌人头顶的白色锁定标记才是锚点。
+        之前 has_target() 在投屏下永远匹配 PC 模板，于是已经锁定还会疯狂按 Y，
+        并且 in_combat() 也拿不到 has_target，反复误判脱战。
+        """
+        global _PHONE_TARGET_LOCK_TEMPLATE
+        frame = getattr(self, 'frame', None)
+        if frame is None or frame.size == 0:
+            return False
+        if _PHONE_TARGET_LOCK_TEMPLATE is None:
+            path = os.path.join(os.getcwd(), 'assets', 'templates', 'phone_target_lock.png')
+            _PHONE_TARGET_LOCK_TEMPLATE = cv2.imread(path, cv2.IMREAD_COLOR)
+        template = _PHONE_TARGET_LOCK_TEMPLATE
+        if template is None or template.size == 0:
+            return False
+        h, w = frame.shape[:2]
+        # 标记出现在敌人身上，投屏战斗里敌人基本都在画面中部；
+        # 避开右侧队伍栏/技能栏和底部交互文字，减少误报。
+        roi = frame[int(h * 0.08):int(h * 0.72), int(w * 0.12):int(w * 0.88)]
+        if roi.size == 0:
+            return False
+        best = 0.0
+        for scale in (0.8, 1.0, 1.25, 1.55, 1.9):
+            scaled = cv2.resize(template, None, fx=scale, fy=scale,
+                                interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC)
+            if scaled.shape[0] >= roi.shape[0] or scaled.shape[1] >= roi.shape[1]:
+                continue
+            result = cv2.matchTemplate(roi, scaled, cv2.TM_CCOEFF_NORMED)
+            best = max(best, float(result.max()))
+        return best >= 0.78
+
     def has_target(self, double_check=False):
+        if getattr(getattr(self, 'touch', None), 'is_phone_mirror', False) is True:
+            return self.phone_mirror_target_locked() or self.check_health_bar()
         if self.is_browser():
             return self.cloud_has_target()
         if self.is_adb():
@@ -817,7 +854,8 @@ class CombatCheck(BaseWWTask):
     def has_health_bar(self):
         # 安卓端(手游 UI)血条带抗锯齿/渐变, 红色填充率只有 0.8~0.9;
         # PC 用的 0.95 会把手游血条全部漏掉 -> 一直认为没有敌人。
-        adb = self.is_adb()
+        phone_mirror = getattr(getattr(self, 'touch', None), 'is_phone_mirror', False) is True
+        adb = self.is_adb() or phone_mirror
         if self._in_combat:
             min_height = self.height_of_screen(9 / 2160)
             max_height = min_height * 3

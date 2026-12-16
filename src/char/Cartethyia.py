@@ -221,7 +221,10 @@ class Cartethyia(BaseChar):
                     self.record_resonance_use()
                 else:
                     self.click_resonance()
-                self.task.in_liberation = False
+                if self._phone_mirror():
+                    # 投屏二段大的盲点判定会留下动画标志，非投屏沿用 click_liberation
+                    # 自己的动画结束清理，避免提前放行影响 PC/云。
+                    self.task.in_liberation = False
                 return True
 
     def is_lib_big_available(self):
