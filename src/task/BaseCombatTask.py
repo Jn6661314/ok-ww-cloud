@@ -698,7 +698,9 @@ class BaseCombatTask(CombatCheck):
             self.log_warning(f'手机投屏: 大招键 {key} 未校准, 已跳过')
             return False
         self._pm_lib_in_since = now
-        self.log_debug(f'手机投屏: 盲点一次大招({key})')
+        # INFO 级：实机排查时需要看到它真的按到了哪个键，否则“没放大招”
+        # 无法区分是没调用、没送达、还是游戏没响应。
+        self.log_info(f'手机投屏: 盲点一次大招({key})')
         return True
 
     def combat_once(self, wait_combat_time=200, raise_if_not_found=True, target=False):
@@ -1058,7 +1060,7 @@ class BaseCombatTask(CombatCheck):
                     self.sleep(0.1)
                     continue
                 if now - last_click > 0.1:
-                    if (self.is_adb() and avatar_tries < 3
+                    if ((self.is_adb() or _is_phone_mirror(self)) and avatar_tries < 3
                             and self.android_switch_by_avatar(switch_to.index)):
                         # 手机投屏: 直接点目标角色的头像(实时识别), 不按固定键位。
                         # 手游队伍栏头像会随出战角色换位置, 固定键切过去常常是别人,
