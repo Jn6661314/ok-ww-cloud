@@ -755,6 +755,28 @@ class TestMultiAccountConfigUI(unittest.TestCase):
                 dialog.deleteLater()
                 window.deleteLater()
 
+    def test_dialog_is_wide_enough_for_account_columns(self):
+        with tempfile.TemporaryDirectory() as folder:
+            runner = daily_runner()
+            task = ExampleTask()
+            runner._executor = executor_for([runner, task], folder)
+            store = MultiAccountConfigStore(folder)
+            store.save([account(task=task)])
+            window = QWidget()
+            window.resize(1920, 1080)
+            window.show()
+            dialog = MultiAccountConfigDialog(window, runner)
+            try:
+                dialog.open()
+                self.app.processEvents()
+                # 旧版把 panel 钉死在 1040，账号/任务列全被挤窄。
+                self.assertGreaterEqual(dialog.panel.width(), 1300)
+                self.assertLess(dialog.panel.width(), window.width())
+            finally:
+                dialog.close()
+                dialog.deleteLater()
+                window.deleteLater()
+
     def test_dialog_close_discards_edits_and_locks_to_outer_task(self):
         with tempfile.TemporaryDirectory() as folder:
             runner = daily_runner()

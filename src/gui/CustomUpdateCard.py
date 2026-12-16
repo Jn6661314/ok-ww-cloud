@@ -19,10 +19,11 @@
 """
 
 import threading
+import time
 
 from PySide6.QtCore import QUrl, Qt, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QProgressBar, QVBoxLayout, QWidget
 
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.dialogs import Dialog
@@ -82,6 +83,7 @@ class CustomUpdateCard(QWidget):
     _check_finished = Signal(object)
     _incremental_ready = Signal(object)  # (entry, index) 或 None；探测增量可用性完成
     _incremental_result = Signal(object)  # (ok: bool, message: str)
+    _incremental_progress = Signal(int, int, str)  # (done bytes, total bytes, note)
 
     def __init__(self, parent=None, current_version=None, show_notes=True):
         super().__init__(parent)
@@ -93,6 +95,7 @@ class CustomUpdateCard(QWidget):
         self.show_notes = show_notes
         self._incremental = None  # 当前版本的 (entry, index)，可用时非空
         self._updating = False
+        self._last_progress_at = 0.0
 
         self.version_label = Label(self.tr('当前版本：{version}').format(version=self.current_version),
                                    'secondary', self)
@@ -119,6 +122,12 @@ class CustomUpdateCard(QWidget):
         self.download_button.hide()
         self.download_button.clicked.connect(self._show_download_dialog)
 
+        self.update_progress = QProgressBar(self)
+        self.update_progress.setObjectName('incremental_update_progress')
+        self.update_progress.setRange(0, 0)  # 未开始前用不确定模式
+        self.update_progress.setValue(0)
+        self.update_progress.hide()
+
         controls = QHBoxLayout()
         controls.setContentsMargins(0, 0, 0, 0)
         controls.setSpacing(10)
@@ -139,11 +148,13 @@ class CustomUpdateCard(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
         layout.addLayout(controls)
+        layout.addWidget(self.update_progress)
         layout.addWidget(self.notes_label)
 
         self._check_finished.connect(self._apply_check_result)
         self._incremental_ready.connect(self._apply_incremental_probe)
         self._incremental_result.connect(self._apply_incremental_result)
+        self._incremental_progress.connect(self._apply_incremental_progress)
         theme.install(self)
 
     # --- 对外接口（兼容 MainWindow）------------------------------------------
@@ -274,13 +285,20 @@ class CustomUpdateCard(QWidget):
         self.incremental_button.setEnabled(False)
         self.download_button.setEnabled(False)
         self._set_busy(True)
-        self._set_status(self.tr('正在下载增量更新…'))
+        self._last_progress_at = 0.0
+        self.update_progress.setRange(0, 0)
+        self.update_progress.setValue(0)
+        self.update_progress.show()
+        self._set_status(self.tr('正在下载增量更新…（正在读取更新清单）'))
+
+        def report(done, total, note):
+            self._incremental_progress.emit(int(done), int(total), str(note))
 
         def work():
             try:
                 update_sources.start_incremental_update(
                     version, current_version=self.current_version,
-                    entry=entry, index=index, spawn=True)
+                    entry=entry, index=index, spawn=True, progress=report)
                 self._incremental_result.emit((True, self.tr('增量文件已就绪，程序即将重启完成更新。')))
             except Exception as error:
                 logger.error(f'incremental update failed: {error}', error)
@@ -288,9 +306,30 @@ class CustomUpdateCard(QWidget):
 
         threading.Thread(target=work, daemon=True, name='incremental-apply').start()
 
+    def _apply_incremental_progress(self, done, total, note):
+        """把下载字节数显示成进度条 + 百分比，卡住时也能看到停在哪个文件/源。"""
+        now = time.monotonic()
+        finished = total > 0 and done >= total
+        if not finished and now - self._last_progress_at < 0.12:
+            return
+        self._last_progress_at = now
+        if total > 0:
+            self.update_progress.setRange(0, total)
+            self.update_progress.setValue(min(done, total))
+            percent = min(100, int(done * 100 / total))
+            text = self.tr('正在下载增量更新：{percent}%（{done} / {total} · {note}）')
+        else:
+            self.update_progress.setRange(0, 0)
+            percent = 0
+            text = self.tr('正在下载增量更新：{note}（大小未知，请稍候）')
+        short_note = str(note or '')[-90:]
+        self._set_status(text.format(percent=percent, done=done, total=total,
+                                     note=short_note))
+
     def _apply_incremental_result(self, result):
         ok, message = result
         self._updating = False
+        self.update_progress.hide()
         self._set_busy(False)
         self.incremental_button.setEnabled(True)
         self.download_button.setEnabled(True)

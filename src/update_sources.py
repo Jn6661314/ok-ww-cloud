@@ -6,11 +6,13 @@
 * 本模块 —— 联网取 releases 索引 / manifest / 文件，逐文件 SHA256 校验，写 plan.json；
 * apply_update_helper.py —— 独立进程，等主程序退出后换文件、失败回滚、重启。
 
-多源顺序（都是同一个 GitHub 仓库的不同入口，按顺序试、失败源降权）：
+多源顺序（都是同一个 GitHub 仓库的不同入口）：
   raw.githubusercontent → cdn.jsdelivr → fastly.jsdelivr → gh-proxy → ghproxy.net
 前两个是官方源 / 正规 CDN；后两个是国内 GitHub 中转镜像（免登录、免令牌，
 代理的是同一个 GitHub 仓库，所以维护者只需推 GitHub，镜像自动同步）。
-每个文件都按 manifest 里的 SHA256 校验，中转镜像只管能不能下到正确内容。
+默认按上面顺序试，但会记住实测延迟：国内访问 raw 慢时会自动改用更快的
+CDN / 中转镜像，失败源还会临时降权。每个文件都按 manifest 里的 SHA256 校验，
+中转镜像只管能不能下到正确内容。下载过程支持字节级进度回调。
 """
 
 import hashlib
@@ -61,6 +63,10 @@ NETWORK_ERRORS = (OSError, urllib.error.URLError, TimeoutError)
 
 _failed_hosts = {}
 _failed_lock = threading.Lock()
+# 实测延迟：取索引/下文件时记下每个源的往返时间，后续优先用快的入口。
+# 国内用户常被 raw.githubusercontent 拖慢，这个比写死"国内源优先"更稳。
+_source_latency = {}
+_latency_lock = threading.Lock()
 
 
 class UpdateSourceError(Exception):
@@ -80,10 +86,28 @@ def _reason(error):
 
 
 def _ordered(urls):
+    """按"连不上 -> 实测延迟 -> 原顺序"排序。
+
+    默认顺序仍是官方 raw → CDN → 国内中转；一旦某个源实测更慢（或连不上），
+    后续请求自动换到快的入口。这样国内访问慢时不必让用户手动改配置。
+    """
     now = time.monotonic()
     with _failed_lock:
         down = {h for h, at in _failed_hosts.items() if now - at < SOURCE_PENALTY}
-    return sorted(urls, key=lambda url: _host(url) in down)
+    with _latency_lock:
+        latency = dict(_source_latency)
+    return [url for _index, url in sorted(
+        enumerate(urls),
+        key=lambda pair: (int(_host(pair[1]) in down),
+                          latency.get(_host(pair[1]), 1.0 + pair[0] * 0.01),
+                          pair[0]))]
+
+
+def _note_latency(url, seconds):
+    with _latency_lock:
+        host = _host(url)
+        previous = _source_latency.get(host)
+        _source_latency[host] = seconds if previous is None else previous * 0.6 + seconds * 0.4
 
 
 def _note_result(url, error=None):
@@ -108,6 +132,7 @@ def fetch_first(urls, parse, urlopen=None, timeout=META_TIMEOUT):
     """挨个试入口，返回第一个取到且 parse 通过的 (结果, url)。都不行抛 UpdateSourceError。"""
     errors = []
     for url in _ordered(urls):
+        started = time.monotonic()
         try:
             with _open(url, urlopen, timeout) as response:
                 raw = response.read()
@@ -117,6 +142,7 @@ def fetch_first(urls, parse, urlopen=None, timeout=META_TIMEOUT):
                 error.close()
             errors.append(f'{_host(url)} {_reason(error)}')
             continue
+        _note_latency(url, time.monotonic() - started)
         _note_result(url)
         try:
             return parse(json.loads(raw.decode('utf-8'))), url
@@ -170,39 +196,89 @@ def load_manifest(entry, version, urlopen=None):
     return manifest
 
 
-def download_file(commit, rel, sha256, dest, urlopen=None, repo=REPO):
-    """从多源取单个文件，按 SHA256 校验后原子落到 dest。已存在且校验通过则跳过。"""
+def _report_progress(progress, done, total, note):
+    if progress is None:
+        return
+    try:
+        progress(done, total, note)
+    except Exception:  # 进度回调失败绝不能中断下载
+        pass
+
+
+def _response_size(response, fallback=None):
+    """优先信 Content-Length，没有就用清单里的 size。"""
+    headers = getattr(response, 'headers', None)
+    if headers is not None:
+        try:
+            value = headers.get('Content-Length')
+            if value is not None:
+                return max(0, int(value))
+        except (TypeError, ValueError):
+            pass
+    return fallback or 0
+
+
+def download_file(commit, rel, sha256, dest, urlopen=None, repo=REPO,
+                  expected_size=None, progress=None):
+    """从多源流式取单个文件，按 SHA256 校验后原子落到 dest。
+
+    已存在且校验通过则跳过；失败源的半成品直接丢弃，不污染 dest。
+    ``progress(done, total, note)`` 在每片数据落盘后回调，用于 UI 百分比。
+    """
     if Path(dest).is_file() and iu.sha256_file(dest) == sha256:
+        _report_progress(progress, expected_size or 0, expected_size or 0, '已存在')
         return  # 上次下到一半留下的，已校验正确直接用
     urls = [t.format(repo=repo, commit=commit, path=urllib.parse.quote(rel, safe='/'))
             for t in FILE_SOURCES]
     last_error = None
+    total = expected_size or 0
+    dest = Path(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    temp = dest.with_name(dest.name + '.part')
     for _round in range(2):  # 每个源先各试一次，都不行再来一轮（应对临时抖动）
         for url in _ordered(urls):
+            started = time.monotonic()
+            done = 0
+            digest = hashlib.sha256()
             try:
                 with _open(url, urlopen, TIMEOUT) as response:
-                    data = response.read()
+                    size = _response_size(response, expected_size)
+                    total = size or total
+                    _report_progress(progress, 0, total, _host(url))
+                    temp.unlink(missing_ok=True)
+                    with open(temp, 'wb') as stream:
+                        while True:
+                            chunk = response.read(1 << 16)
+                            if not chunk:
+                                break
+                            stream.write(chunk)
+                            digest.update(chunk)
+                            done += len(chunk)
+                            _report_progress(progress, done, total, _host(url))
             except NETWORK_ERRORS as error:
+                temp.unlink(missing_ok=True)
                 _note_result(url, error)
                 if isinstance(error, urllib.error.HTTPError):
                     error.close()
                 last_error = error
                 continue
+            _note_latency(url, time.monotonic() - started)
             _note_result(url)
-            if hashlib.sha256(data).hexdigest() != sha256:
+            if digest.hexdigest() != sha256:
+                temp.unlink(missing_ok=True)
                 last_error = UpdateSourceError(f'{_host(url)} 内容校验不过')
+                _report_progress(progress, 0, total, '校验失败，换源重试')
                 continue
-            dest = Path(dest)
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            temp = dest.with_name(dest.name + '.part')
-            temp.write_bytes(data)
             os.replace(str(temp), str(dest))
+            _report_progress(progress, done or total, total, '已校验')
             return
+    temp.unlink(missing_ok=True)
     raise UpdateSourceError(f'下载 {rel} 失败: {_reason(last_error) if last_error else "未知原因"}')
 
 
 def prepare_update(target_version, app_root, staging_root, current_version=None,
-                   urlopen=None, entry=None, index=None, restart=True, commit=None):
+                   urlopen=None, entry=None, index=None, restart=True, commit=None,
+                   progress=None):
     """下载并校验目标版本增量，写 plan.json。
 
     返回 (plan, plan_path, helper_path)。调用方负责拷助手脚本并启动。
@@ -240,10 +316,29 @@ def prepare_update(target_version, app_root, staging_root, current_version=None,
     files_dir = stage / 'files'
     download = plan['download']
     if download:
+        total_bytes = sum(int(manifest['files'][rel].get('size') or 0) for rel in download)
+        done_bytes = {}
+        notes = {}
+        progress_lock = threading.Lock()
+
+        def file_progress(rel):
+            def callback(done, size, note):
+                with progress_lock:
+                    done_bytes[rel] = done
+                    notes[rel] = note
+                    actual = sum(done_bytes.values())
+                _report_progress(progress, actual, total_bytes,
+                                 f'{notes.get(rel) or "下载中"} · {rel}')
+            return callback
+
+        _report_progress(progress, 0, total_bytes, '准备下载')
         with ThreadPoolExecutor(DOWNLOAD_WORKERS) as pool:
             futures = {
                 pool.submit(download_file, target_commit, rel,
-                            manifest['files'][rel]['sha256'], files_dir / rel, urlopen)
+                            manifest['files'][rel]['sha256'], files_dir / rel,
+                            urlopen=urlopen,
+                            expected_size=int(manifest['files'][rel].get('size') or 0) or None,
+                            progress=file_progress(rel))
                 : rel for rel in download
             }
             for future in futures:
@@ -251,6 +346,7 @@ def prepare_update(target_version, app_root, staging_root, current_version=None,
                     future.result()
                 except Exception as error:
                     raise UpdateSourceError(f'下载 {futures[future]} 失败: {error}') from error
+        _report_progress(progress, total_bytes, total_bytes, '下载完成')
 
     plan_data = {
         'app_root': str(app_root),
@@ -313,7 +409,8 @@ def probe_incremental(version, current_version=None, urlopen=None):
 
 
 def start_incremental_update(version, current_version=None, urlopen=None,
-                             entry=None, index=None, root=None, spawn=True):
+                             entry=None, index=None, root=None, spawn=True,
+                             progress=None):
     """下载校验增量并启动助手。返回 ``(plan, plan_path, helper_path)``。
 
     ``spawn=False`` 时只准备不启动（供测试/分步调用）。
@@ -322,7 +419,8 @@ def start_incremental_update(version, current_version=None, urlopen=None,
     stage = staging_root(root)
     plan, plan_path = prepare_update(
         version, root, stage, current_version=current_version,
-        urlopen=urlopen, entry=entry, index=index, restart=True)
+        urlopen=urlopen, entry=entry, index=index, restart=True,
+        progress=progress)
     # 拷助手脚本到 staging（用当前版本的助手，plan 格式对得上；换掉 src/ 也不影响它）
     helper = plan_path.parent / 'apply_update_helper.py'
     shutil.copyfile(helper_script_path(), helper)

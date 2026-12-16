@@ -171,6 +171,12 @@ class KeymapTest(unittest.TestCase):
         self.assertIn('斩杀', keys['f_break'])
         self.assertIn('F2', keys['f2'])
 
+    def test_lock_on_key_is_back_in_calibration(self):
+        # 手游右下有明确索敌按钮（assets/phone_ui/y.png），不能靠普攻猜。
+        keys = dict(keymap.CALIBRATION_KEYS)
+        self.assertIn('y', keys)
+        self.assertIn('索敌', keys['y'])
+
     def test_break_aliases_never_overwrite_interact_f(self):
         self.assertTrue(keymap.save({'f': (0.8, 0.65), '斩杀': (0.5, 0.4)}))
         with open(keymap.keymap_path(), 'r', encoding='utf-8') as f:

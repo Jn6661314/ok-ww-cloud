@@ -191,19 +191,16 @@ class CombatCheck(BaseWWTask):
         """
         phone_mirror = getattr(getattr(self, 'touch', None), 'is_phone_mirror', False) is True
         if phone_mirror:
-            # 手机投屏没有“锁敌键”这个按钮: 屏幕上只有普攻/技能/闪避。以前这里
-            # 一律 send_key('y'), 而 y 的键位被校准到了 (0.24, 0.91) —— 左下摇杆
-            # 区。于是每轮重锁都往左下空地连点, 既锁不到怪, 又顺手把角色往那边
-            # 推, 表现就是“一直傻乎乎按一个莫名其妙的位置”。
-            # 手游的锁敌是自动的(普攻/技能命中即锁), 所以这里只补一次普攻:
-            # 没目标就点攻击键, 锁敌交给游戏自己。
+            # 手游右下有明确的索敌按钮(白色准星图标, y 键已恢复校准)。
+            # 优先点它；只有用户还没校准 y 时才退回一次普攻兜底，绝不用中键
+            # (物理鼠标从中键位置划到画面中心会被 NectarLink 读成上滑回主页)。
             try:
                 from src import phone_mirror_keymap as keymap
                 if keymap.lookup('y') is not None:
                     return self.send_key('y', **kwargs)
             except Exception:
                 pass
-            logger.debug('手机投屏: 无锁敌键, 用一次普攻代替锁敌')
+            logger.debug('手机投屏: y 索敌键未校准, 用一次普攻兜底')
             return self.click(**kwargs)
         if self.is_adb():
             return self.send_key('y', **kwargs)

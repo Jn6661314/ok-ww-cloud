@@ -103,8 +103,16 @@ class TapTargetTest(unittest.TestCase):
         check.tap_target()
         return check
 
+    def test_phone_mirror_uses_lock_on_key_when_calibrated(self):
+        # 手游右下有明确的索敌按钮(y / assets/phone_ui/y.png)，校准后必须点它。
+        with patch('src.phone_mirror_keymap.lookup', return_value=(0.80, 0.82)):
+            check = self._check(phone_mirror=True, is_adb=False)
+        check.send_key.assert_called_once_with('y')
+        check.click.assert_not_called()
+        check.middle_click.assert_not_called()
+
     def test_phone_mirror_uses_normal_attack_not_middle_click(self):
-        # 手游靠普攻自动索敌；键位表已删掉 y，投屏下只能补一次普攻。
+        # y 尚未校准时退回到普攻兜底，但永远不能滑到中键。
         with patch('src.phone_mirror_keymap.lookup', return_value=None):
             check = self._check(phone_mirror=True, is_adb=False)
         check.click.assert_called_once()

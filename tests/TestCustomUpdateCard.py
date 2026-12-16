@@ -94,6 +94,14 @@ class TestCustomUpdateCard(unittest.TestCase):
         self.assertIn('增量', card.status_label.text())
         self.assertIsNotNone(card._incremental)
 
+    def test_incremental_progress_shows_percent(self):
+        card = self._card()
+        card._apply_incremental_progress(512, 1024, 'raw.githubusercontent.com')
+        self.assertEqual(card.update_progress.maximum(), 1024)
+        self.assertEqual(card.update_progress.value(), 512)
+        self.assertIn('50%', card.status_label.text())
+        self.assertIn('raw.githubusercontent.com', card.status_label.text())
+
     def test_incremental_probe_unavailable_keeps_download_only(self):
         card = self._card()
         card._apply_check_result((self.release, None, False))

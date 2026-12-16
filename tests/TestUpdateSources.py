@@ -17,9 +17,16 @@ from src import update_sources as us
 class FakeResponse:
     def __init__(self, body):
         self._body = body if isinstance(body, bytes) else body.encode('utf-8')
+        self._pos = 0
 
-    def read(self):
-        return self._body
+    def read(self, size=-1):
+        if size is None or size < 0:
+            chunk = self._body[self._pos:]
+            self._pos = len(self._body)
+            return chunk
+        chunk = self._body[self._pos:self._pos + size]
+        self._pos += len(chunk)
+        return chunk
 
     def __enter__(self):
         return self
@@ -82,6 +89,7 @@ class SourceTemplatesTest(unittest.TestCase):
 class FetchIndexTest(unittest.TestCase):
     def setUp(self):
         us._failed_hosts.clear()
+        us._source_latency.clear()
 
     def test_fetch_index_from_first_source(self):
         url = us.INDEX_SOURCES[0].format(repo=us.REPO, ref=us.INDEX_BRANCH, path=us.INDEX_FILE)
@@ -118,6 +126,7 @@ def always_open(fn):
 class DownloadFileTest(unittest.TestCase):
     def setUp(self):
         us._failed_hosts.clear()
+        us._source_latency.clear()
 
     def test_download_verifies_sha256(self):
         data = b'hello content'
@@ -130,6 +139,27 @@ class DownloadFileTest(unittest.TestCase):
             self.assertEqual(dest.read_bytes(), data)
             # 已存在且正确 → 不再请求（opener 里没有该 url 也能过）
             us.download_file('a' * 40, 'src/x.py', sha, dest, urlopen=opener)
+
+    def test_download_reports_byte_progress(self):
+        data = b'x' * (130 * 1024)
+        sha = iu.sha256_bytes(data)
+        url = us.FILE_SOURCES[0].format(repo=us.REPO, commit='a' * 40, path='src/big.py')
+        seen = []
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / 'big.py'
+            us.download_file('a' * 40, 'src/big.py', sha, dest, urlopen=make_opener({url: data}),
+                             expected_size=len(data), progress=lambda *args: seen.append(args))
+            self.assertEqual(dest.stat().st_size, len(data))
+        self.assertTrue(seen)
+        self.assertEqual(seen[-1][0], len(data))
+        self.assertEqual(seen[-1][1], len(data))
+
+    def test_measured_latency_reorders_sources(self):
+        urls = [t.format(repo=us.REPO, commit='a' * 40, path='src/x.py')
+                for t in us.FILE_SOURCES]
+        us._source_latency[us._host(urls[2])] = 0.01
+        us._source_latency[us._host(urls[0])] = 9.0
+        self.assertEqual(us._ordered(urls)[0], urls[2])
 
     def test_bad_content_rejected_then_other_source(self):
         good = b'correct'
@@ -150,6 +180,7 @@ class PrepareUpdateTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         us._failed_hosts.clear()
+        us._source_latency.clear()
 
     def tearDown(self):
         self.tmp.cleanup()
