@@ -569,8 +569,8 @@ config = {
     # 自定义轴（队伍代码/队伍工坊）：ok-ww 历史版本自带，现以自定义页签形式保留。
     'custom_tabs': [
         ["src.gui.CharacterCodeTab", "CharacterCodeTab"],
-        # 自动打本配队：手动配队 + 规划 + 深塔执行层入口（矩阵/海墟执行层未接入）
-        ["src.gui.EndgamePlanTab", "EndgamePlanTab"],
+        # 自动打本页与深塔/矩阵/海墟任务改由 ok_import/ok_coco_battle 插件注册；
+        # 宿主不再直接注册，插件停用时任务与页签都不加载。
         # 减特征设置：界面勾选框写 stealth_lite.json，重启生效（默认全关）
         ["src.gui.StealthLiteTab", "StealthLiteTab"],
     ],
@@ -585,7 +585,8 @@ config = {
             'use_npu': True,
         }
     },
-    'plugin': False,
+    # 打开插件管理页，使 ok_coco_battle 能在界面上启用/停用；插件启停状态在 configs/plugin_switches.json。
+    'plugin': True,
     'my_app': ['src.globals', 'Globals'],
     'start_timeout': 120,  # default 60
     'wait_until_settle_time': 0,
@@ -718,11 +719,7 @@ config = {
         ["src.task.EnhanceEchoTask", "EnhanceEchoTask"],
         ["src.task.ChangeEchoTask", "ChangeEchoTask"],
         ["src.task.GardenTask", "GardenTask"],
-        # 自动打本执行层（深塔/终焉矩阵/冥歌海墟）：visible=False, 不在任务页列出,
-        # 只从「自动打本配队」页的对应按钮启动; 不进每日任务链。
-        ["src.task.TowerTask", "TowerTask"],
-        ["src.task.MatrixTask", "MatrixTask"],
-        ["src.task.WastesTask", "WastesTask"],
+        # 深塔/终焉矩阵/冥歌海墟改由 ok_coco_battle 插件注册（见 manifest.json）。
         # ["src.task.DiagnosisTask", "DiagnosisTask"],
     ], 'trigger_tasks': [
         ["src.task.AutoCombatTask", "AutoCombatTask"],

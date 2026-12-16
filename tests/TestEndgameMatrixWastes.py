@@ -66,10 +66,12 @@ class _BridgeBase:
         unresolved = sorted(n for n in calls if n not in allowed_indirect and not hasattr(obj, n))
         self.assertEqual(unresolved, [], f'{self.task_class_name} 未解析的方法: {unresolved}')
 
-    def test_registered_in_config_tasks(self):
-        import config
-        tasks = config.config.get('onetime_tasks', [])
-        names = {t[1] for t in tasks if isinstance(t, (list, tuple)) and len(t) >= 2}
+    def test_registered_in_plugin_manifest(self):
+        import json
+        manifest_path = Path(__file__).resolve().parent.parent / 'ok_import' / 'ok_coco_battle' / 'manifest.json'
+        manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+        tasks = manifest.get('tasks', [])
+        names = {entry[1] for entry in tasks if isinstance(entry, (list, tuple)) and len(entry) >= 2}
         self.assertIn(self.task_class_name, names)
 
     def test_source_attribution_header(self):

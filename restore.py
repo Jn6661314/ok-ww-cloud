@@ -131,6 +131,10 @@ RELATIVE_FILES = [
     'ok/util/window.py',
     # 三合一菜单：ConfigOption 的显示名与内部配置名分离（内部名仍是文件名）
     'ok/util/config.py',
+    # 插件管理：宿主级启停开关、按开关加载/卸载插件、插件卡片启用/停用按钮。
+    'ok/core/plugins.py',
+    'ok/core/task_manager.py',
+    'ok/ui/qt/plugins/PluginTab.py',
     'ok/ui/qt/MainWindow.py',
     # About 页「检查更新」替换：官方走 pyappify/MirrorChyan 自动更新,
     # 定制改为解析本仓库 GitHub Releases + 弹窗选夸克/百度网盘自行下载。
@@ -277,6 +281,9 @@ RELATIVE_FILES = [
     'src/endgame/wastes_tokens.py',
     # COCO 战斗总开关（设置页开关式启停，关闭时回退原版战斗逻辑）
     'src/coco_battle.py',
+    # COCO 战斗插件：ok_import 目录整目录同步；任务与页签由 manifest 注册，
+    # 启停状态在 configs/plugin_switches.json（用户数据区，不随包覆盖）。
+    'ok_import/ok_coco_battle/',
     'src/gui/EndgamePlanTab.py',
     # 减特征设置页：界面勾选框（四层开关默认全关，改完重启生效）
     'src/gui/StealthLiteTab.py',

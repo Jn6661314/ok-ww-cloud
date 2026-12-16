@@ -67,11 +67,13 @@ class TestEndgameTowerBridge(unittest.TestCase):
         unresolved = sorted(n for n in calls if n not in allowed_indirect and not hasattr(obj, n))
         self.assertEqual(unresolved, [], f'未解析的方法: {unresolved}')
 
-    def test_tower_registered_in_config_tasks(self):
-        # 任务未被 executor 实例化就等于启动按钮永远拿不到实例。
-        import config
-        tasks = config.config.get('onetime_tasks', [])
-        names = {t[1] for t in tasks if isinstance(t, (list, tuple)) and len(t) >= 2}
+    def test_tower_registered_in_plugin_manifest(self):
+        # 任务改由 ok_coco_battle 插件注册；manifest 必须声明，启动按钮才拿得到实例。
+        import json
+        manifest_path = Path(__file__).resolve().parent.parent / 'ok_import' / 'ok_coco_battle' / 'manifest.json'
+        manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+        tasks = manifest.get('tasks', [])
+        names = {entry[1] for entry in tasks if isinstance(entry, (list, tuple)) and len(entry) >= 2}
         self.assertIn('TowerTask', names)
 
 
