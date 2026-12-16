@@ -103,6 +103,11 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
             while self.in_combat():
                 ret = True
                 try:
+                    # AutoCombatTask 有独立 while 循环，不走
+                    # BaseCombatTask.combat_once()，所以刷本链路里的大招兜底
+                    # 在自动战斗中从来没执行过。这里补上同一个链路。
+                    if getattr(getattr(self, 'touch', None), 'is_phone_mirror', False):
+                        self.phone_mirror_try_liberation()
                     if not switched_to_healer:
                         self.switch_healer()
                         switched_to_healer = True

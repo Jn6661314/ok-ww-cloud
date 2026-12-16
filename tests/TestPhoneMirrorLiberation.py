@@ -55,5 +55,28 @@ class LibPortraitTest(unittest.TestCase):
                          PHONE_MIRROR_LIB_READY_THRESHOLD)
 
 
+class AutoCombatLiberationTest(unittest.TestCase):
+
+    def test_auto_combat_calls_phone_mirror_liberation_fallback(self):
+        from src.task.AutoCombatTask import AutoCombatTask
+        task = object.__new__(AutoCombatTask)
+        task.scene = SimpleNamespace(in_team=Mock(return_value=True))
+        task.in_team_and_world = Mock(return_value=True)
+        task.config = {'Use Liberation': True}
+        task.touch = SimpleNamespace(is_phone_mirror=True)
+        task.warm_up_char_features = Mock()
+        task.in_world = Mock(return_value=True)
+        task.in_combat = Mock(side_effect=[True, False])
+        task.phone_mirror_try_liberation = Mock(return_value=True)
+        task.switch_healer = Mock()
+        task._current_char_for_perform = Mock(return_value=SimpleNamespace(perform=Mock()))
+        task.combat_end = Mock()
+        task.reset_auto_combat = Mock()
+        task.log_error = Mock()
+        task.tr = lambda s: s
+        self.assertTrue(task.run_auto_combat())
+        task.phone_mirror_try_liberation.assert_called_once_with()
+
+
 if __name__ == '__main__':
     unittest.main()

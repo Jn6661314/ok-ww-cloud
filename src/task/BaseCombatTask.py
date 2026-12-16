@@ -676,6 +676,8 @@ class BaseCombatTask(CombatCheck):
         判定永远失真, 结果就是整局一次解放都不放。技能没满时点一下游戏自己
         忽略, 没有任何副作用; 满了就当场放出去, 所以这里按固定间隔盲点。
         """
+        if not getattr(self, 'use_liberation', True):
+            return False
         now = time.time()
         if now - getattr(self, '_pm_lib_at', 0.0) < interval:
             return False
