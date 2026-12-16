@@ -172,6 +172,11 @@ RELATIVE_FILES = [
     'src/android_team_detect.py',
     # 手机投屏队伍栏识别：血条定位槽位 + 手机头像模板(多变体)认角色
     'src/android_team_avatars.py',
+    # 手机投屏队伍栏认角色的**官方头像库**(ORB 定身份): 从手机版客户端资源里解出
+    # 的同一份立绘, 同角色 34~77 内点 / 不同角色 <=4, 换手机换投屏比例都稳
+    'src/android_official_avatars.py',
+    'assets/phone_ui/official_avatars/names.json',
+    'assets/phone_ui/official_avatars/',
     # 手机投屏抓屏适配层：裁掉 NectarLink 工具条/黑边 + 归一化分辨率 + 坐标换算
     'ok/device/capture_methods/phone_mirror.py',
     # 手机投屏(内置引擎)：自带投屏内核，不用再装 NectarLink 桌面端
@@ -307,6 +312,26 @@ def restore_to(dest: Path, stamp: str, do_backup: bool, label: str) -> int:
     for rel in RELATIVE_FILES:
         source = FILES / rel
         target = dest / rel
+        if rel.endswith('/'):
+            # 目录条目(角色头像库这类"一堆图片"固定的素材): 整目录同步过去。
+            # 只增不删: 用户在 working 里新增的东西不动, 免得误删现场数据。
+            if not source.is_dir():
+                print(f'[警告] 备份中缺少目录: {source}')
+                continue
+            try:
+                if do_backup and target.is_dir():
+                    keeper = backup_root / rel
+                    keeper.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copytree(target, keeper, dirs_exist_ok=True)
+                    backed_up += 1
+                target.mkdir(parents=True, exist_ok=True)
+                shutil.copytree(source, target, dirs_exist_ok=True)
+                restored += sum(1 for p in source.rglob('*') if p.is_file())
+            except OSError as error:
+                print(f'[失败] {target}: {error}')
+                print('        请先关闭 ok-ww 再重试。')
+                return 1
+            continue
         if not source.is_file():
             print(f'[警告] 备份中缺少文件: {source}')
             continue
@@ -440,7 +465,8 @@ def sync_repo_git(repo: Path) -> int:
         print(f'[git] {repo} 不是 git 仓库，跳过定制提交')
         return 0
 
-    files = [rel for rel in RELATIVE_FILES if (repo / rel).is_file()]
+    files = [rel for rel in RELATIVE_FILES
+             if (repo / rel).is_file() or (rel.endswith('/') and (repo / rel).is_dir())]
     if not files:
         print('[git] repo 里找不到定制文件，跳过定制提交')
         return 0
@@ -539,6 +565,19 @@ def verify_deploy(working: Path, repo: Path) -> int:
     problems = []
     for rel in RELATIVE_FILES:
         source = FILES / rel
+        if rel.endswith('/'):
+            if not source.is_dir():
+                continue
+            for item in sorted(p for p in source.rglob('*') if p.is_file()):
+                sub = item.relative_to(source)
+                want = item.read_bytes()
+                for label, root in (('working', working), ('repo', repo)):
+                    target = root / rel / sub
+                    if not target.is_file():
+                        problems.append(f'{label}/{rel}{sub.as_posix()} 缺失')
+                    elif target.read_bytes() != want:
+                        problems.append(f'{label}/{rel}{sub.as_posix()} 与仓库内容不一致')
+            continue
         if not source.is_file():
             continue
         want = source.read_bytes()

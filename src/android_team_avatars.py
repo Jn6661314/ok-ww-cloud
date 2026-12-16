@@ -417,13 +417,21 @@ class PcFaceBank:
 
 
 def identify_slot(search, store=None, pc_bank=None, threshold=None, margin=None,
-                  frame_width=None):
+                  frame_width=None, official=None):
     """认一个槽位: 手机学出来的模板和电脑端脸部模板一起排名, 取最高分。
 
     ``frame_width`` 必须是**整帧**宽度(不是 search 裁剪块宽度), 电脑端模板的
     缩放要靠它换算; 不传则退化为用 search 宽度(只适合整帧就是 search 的场景)。
     要求过阈值 + 第一名明显胜出, 否则返回 None(宁可留空也不猜)。
+
+    ``official`` 是官方头像库(ORB 定身份)。它和同一份美术资源对齐, 实测同角色
+    35~77 内点、不同角色 <=4, 比"像素相关"稳一个量级, 所以**先问它**, 认不出
+    才退回模板排名 —— 模板排名只在没有官方头像的老角色上还有用。
     """
+    if official is not None and len(official):
+        found = official.identify(search)
+        if found:
+            return found
     candidates = []
     if store is not None and len(store):
         for canonical, variants in store.all_variants():
@@ -471,7 +479,7 @@ def norm_char_name(name):
 
 
 def identify_slot_in(search, allowed, store=None, pc_bank=None, threshold=0.52,
-                     margin=0.02, frame_width=None):
+                     margin=0.02, frame_width=None, official=None):
     """只在配置编队 ``allowed`` 里认这一个槽位, 绝不返回编队外的角色名。
 
     为什么要单独一套: 原来的 ``identify_slot`` 把全局几百张模板一起排名, 手游
@@ -489,6 +497,10 @@ def identify_slot_in(search, allowed, store=None, pc_bank=None, threshold=0.52,
     allowed_keys = {norm_char_name(n) for n in (allowed or []) if norm_char_name(n)}
     if not allowed_keys:
         return None
+    if official is not None and len(official):
+        found = official.identify(search, allowed=allowed_keys)
+        if found and found.get('key') in allowed_keys:
+            return found
     best = {}
     if store is not None and len(store):
         for canonical, variants in store.all_variants():
@@ -524,7 +536,7 @@ def identify_slot_in(search, allowed, store=None, pc_bank=None, threshold=0.52,
             'score': round(top_score, 4), 'scale': top_scale, 'source': top_src}
 
 
-def read_team(frame, store=None, pc_bank=None, allowed=None):
+def read_team(frame, store=None, pc_bank=None, allowed=None, official=None):
     """读出整支队伍: 血条定槽位 -> 槽位里认角色。
 
     注意: 手游队伍栏一次只画两个头像, 所以返回的槽位数是"这一帧能看见几个"
@@ -539,13 +551,15 @@ def read_team(frame, store=None, pc_bank=None, allowed=None):
         search = crop(frame, search_rect(bar, frame.shape))
         if allowed:
             found = identify_slot_in(search, allowed, store, pc_bank,
-                                      frame_width=frame_width)
+                                      frame_width=frame_width, official=official)
         else:
-            found = identify_slot(search, store, pc_bank, frame_width=frame_width)
+            found = identify_slot(search, store, pc_bank, frame_width=frame_width,
+                                  official=official)
         slots.append({'index': index, 'bar': bar,
                       'name': found['name'] if found else None,
                       'score': found['score'] if found else 0.0,
-                      'scale': found['scale'] if found else 1.0,
+                      'scale': found.get('scale', 1.0) if found else 1.0,
+                      'inliers': found.get('inliers', 0) if found else 0,
                       'source': found['source'] if found else None})
     return slots
 

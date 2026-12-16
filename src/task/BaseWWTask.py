@@ -1860,6 +1860,23 @@ class BaseWWTask(BaseTask):
             self._android_pc_face_bank = bank
         return bank
 
+    def android_official_avatar_bank(self):
+        """手游官方角色头像库(ORB 定身份), 目录 ``assets/phone_ui/official_avatars``。
+
+        这批头像是从手机版客户端资源里解出来的**同一份立绘图**, 和队伍栏画的是
+        同一张, 所以 ORB 内点数区分度极大(同角色 35~77, 不同角色 <=4), 换手机/
+        改投屏比例都不影响。识别顺序是「先官方库, 认不出再退回模板排名」, 免得
+        PC 脸部模板把爱弥斯认成漂泊者这种老毛病再出现。
+        """
+        from src import android_official_avatars as off
+        bank = getattr(self, '_android_official_avatar_bank', None)
+        if bank is None:
+            root = os.path.dirname(os.path.dirname(os.path.dirname(
+                os.path.abspath(__file__))))
+            bank = off.OfficialAvatarBank(os.path.join(root, 'assets', off.OFFICIAL_SUBDIR))
+            self._android_official_avatar_bank = bank
+        return bank
+
     def android_team_avatar_slots(self, frame=None, allowed=None):
         """血条定位 + 头像识别, 返回 (frame, slots)。slots 元素见 read_team。
 
@@ -1878,10 +1895,12 @@ class BaseWWTask(BaseTask):
         if frame is None:
             return None, []
         slots = ava.read_team(frame, self.android_avatar_store(),
-                              self.android_pc_face_bank(), allowed=allowed)
+                              self.android_pc_face_bank(), allowed=allowed,
+                              official=self.android_official_avatar_bank())
         if allowed and slots and all(not slot.get('name') for slot in slots):
             loose = ava.read_team(frame, self.android_avatar_store(),
-                                  self.android_pc_face_bank())
+                                  self.android_pc_face_bank(),
+                                  official=self.android_official_avatar_bank())
             if any(slot.get('name') for slot in loose):
                 if not getattr(self, '_android_stale_team_warned', False):
                     self._android_stale_team_warned = True
@@ -1899,6 +1918,8 @@ class BaseWWTask(BaseTask):
 
         标签来源要挑: ``source == 'pc'`` 是项目自带的官方立绘模板认出来的, 名字
         天然可靠, 学过之后再认就是手机同分辨率模板(实测 0.94~0.96), 越用越准;
+        ``source == 'official'`` 是官方头像库用 ORB 字面量比对出来的(内点 35~77,
+        第二名 <=4), 比任何像素相关都可信, 同样可以当标签源;
         纯靠手机旧模板自认(self-echo)只有分数极高时才学, 否则会把错标签反复
         写回库里 —— 这正是"头像越认越不准"的来源。
         """
@@ -1909,9 +1930,16 @@ class BaseWWTask(BaseTask):
         for slot in slots:
             name = slot.get('name')
             score = float(slot.get('score') or 0)
-            if not name or score < min_score:
+            if not name:
                 continue
-            if slot.get('source') != 'pc' and score < 0.95:
+            source = slot.get('source')
+            if source == 'official':
+                # 官方库认出来的, 内点数已经过门槛才走到这里
+                pass
+            elif source == 'pc':
+                if score < min_score:
+                    continue
+            elif score < 0.95:
                 continue
             if ava.learn_slot(frame, slot['bar'], name, self.android_avatar_store()):
                 learned += 1
