@@ -161,7 +161,7 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             return False
         for _ in range(max(1, int(time_out * 2))):
             boxes = self.ocr(0.0, 0.0, 1.0, 1.0,
-                             match=re.compile(r'^\s*开启挑战\s*$|^\s*開始挑戰\s*$|^\s*开始挑战\s*$'),
+                             match=re.compile(r'开启挑战|開始挑戰|开始挑战'),
                              name='phone_start_challenge') or []
             if boxes:
                 self.click(boxes[-1], after_sleep=2, name='phone_start_challenge')
@@ -500,10 +500,17 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         book_serial = serial_number + sum(structure[:-1]) if structure else serial_number
         is_team = self.click_on_book_target(book_serial, total_number, structure)
         if is_team:
-            if teleport_to_boss == 'Weekly Challenge':
+            if teleport_to_boss == 'Weekly Challenge' and not getattr(
+                    self, '_book_challenge_level_selected', False):
+                # 只有没有详情页的入口才在这里补选等级/单人挑战；详情页里
+                # select_book_challenge_level() 已经按配置选过并点过了，
+                # 再点一次会把流程推回上一步，表现为“不会开启挑战”。
                 self.click_configured_boss_level()
                 self.click_solo_challenge()
             self.click_team_challenge()
+            if self._is_phone_mirror():
+                # 兜底：队伍页最后由 OCR 再确认一次「开启挑战」，确保真的进本。
+                self._phone_wait_and_click_start_challenge(time_out=3)
         else:
             self.realm_entry_at_heal_point = False  # 传送到 boss 附近再走进本, 退本不会回到信标
             self.wait_click_travel()

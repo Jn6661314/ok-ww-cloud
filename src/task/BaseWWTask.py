@@ -3500,6 +3500,7 @@ class BaseWWTask(BaseTask):
             bool: True 表示走到了详情页并处理完; False 表示该模式点完直接挑战
             就直进队伍界面(没有详情页)。
         """
+        self._book_challenge_level_selected = False
         start = time.time()
         levels = []
         while time.time() - start < time_out:
@@ -3510,9 +3511,14 @@ class BaseWWTask(BaseTask):
                 return False
             self.sleep(0.5)
         if levels:
-            level, target = levels[-1]
+            # 刷 4C 这类任务在配置里指定了 Boss Level，必须按配置选，不能
+            # 一律选最高（画面上最高是 90，用户配置 80 时被带偏）。
+            configured = str(self.config.get('Boss Level', '') or '') if hasattr(self, 'config') else ''
+            picked = [item for item in levels if item[0] == configured] if configured else []
+            level, target = picked[0] if picked else levels[-1]
             self.log_info(self.tr('投屏：OCR 选推荐等级 {level}').format(level=level))
             self.click(target, after_sleep=1)
+            self._book_challenge_level_selected = True
         start = time.time()
         while time.time() - start < time_out:
             found = self.find_book_text(BOOK_SINGLE_CHALLENGE_TEXTS, log=True,
