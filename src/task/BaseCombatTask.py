@@ -668,6 +668,57 @@ class BaseCombatTask(CombatCheck):
             current = 0
         return current
 
+    def phone_mirror_wait_liberation_end(self, timeout=7):
+        """投屏大招动画期间不点任何东西，等队伍栏重新出现再放行。"""
+        if not getattr(self, 'in_liberation', False):
+            return False
+        self.reset_no_enemy_timers()
+        self.log_info('手机投屏: 大招动画中，暂停普攻/切人')
+        start = time.time()
+        while time.time() - start < timeout and not self.in_team()[0]:
+            self.next_frame()
+            self.sleep(0.1)
+        self.in_liberation = False
+        self.reset_no_enemy_timers()
+        self.log_info(f'手机投屏: 大招动画结束，恢复操作 {time.time() - start:.1f}s')
+        return True
+
+    def phone_mirror_press_liberation(self, key=None, press_gap=1.2,
+                                      enter_wait=1.5, max_animation=7):
+        """投屏下按一次大招，并等到动画真正放完才返回。
+
+        之前只按键、不等动画：R 生效后 `in_liberation` 没置起来，AutoCombatTask
+        立刻继续普攻/切人，把大招打断了。这里把“按 → 等动画开始 → 等动画结束”
+        收成一个函数，自动战斗兜底和角色代码都走它。
+        """
+        now = time.time()
+        if now - getattr(self, '_pm_lib_last_press', 0.0) < press_gap:
+            return False
+        self._pm_lib_last_press = now
+        key = key or self.get_liberation_key() or 'r'
+        if self.send_key(key) is False:
+            self.log_warning(f'手机投屏: 大招键 {key} 未校准, 已跳过')
+            return False
+        self.log_info(f'手机投屏: 盲点一次大招({key})')
+        start = time.time()
+        while time.time() - start < enter_wait:
+            if not self.in_team()[0]:
+                self.in_liberation = True
+                self.reset_no_enemy_timers()
+                self.log_info('手机投屏: 大招动画开始，暂停普攻/切人')
+                anim_start = time.time()
+                while time.time() - anim_start < max_animation and not self.in_team()[0]:
+                    self.next_frame()
+                    self.sleep(0.1)
+                duration = time.time() - anim_start
+                self.in_liberation = False
+                self.reset_no_enemy_timers()
+                self.log_info(f'手机投屏: 大招动画结束，恢复操作 {duration:.1f}s')
+                return True
+            self.next_frame()
+            self.sleep(0.1)
+        return False
+
     def phone_mirror_try_liberation(self, interval=3.5):
         """投屏战斗循环里定时盲点一次大招。
 
@@ -700,15 +751,10 @@ class BaseCombatTask(CombatCheck):
         except Exception:
             pass
         key = self.get_liberation_key() or 'r'
-        sent = self.send_key(key)
-        if sent is False:
-            self.log_warning(f'手机投屏: 大招键 {key} 未校准, 已跳过')
-            return False
-        self._pm_lib_in_since = now
-        # INFO 级：实机排查时需要看到它真的按到了哪个键，否则“没放大招”
-        # 无法区分是没调用、没送达、还是游戏没响应。
-        self.log_info(f'手机投屏: 盲点一次大招({key})')
-        return True
+        pressed = self.phone_mirror_press_liberation(key=key)
+        if pressed:
+            self._pm_lib_in_since = now
+        return pressed
 
     def combat_once(self, wait_combat_time=200, raise_if_not_found=True, target=False):
         """执行一次完整的战斗流程。
@@ -984,6 +1030,10 @@ class BaseCombatTask(CombatCheck):
             free_intro (bool, optional): 是否强制认为拥有入场技 (通常在协奏值满时)。默认为 False。
             target_low_con (bool, optional): 是否优先切换到协奏值较低的角色。默认为 False。
         """
+        if _is_phone_mirror(self) and getattr(self, 'in_liberation', False):
+            # 大招动画里切人会把技能打断；等队伍栏回来再决定下一个角色。
+            logger.info('switch_next_char(phone mirror): 大招动画中，等结束再切人')
+            self.phone_mirror_wait_liberation_end()
         has_intro = free_intro
         current_con = 0
         self.update_lib_portrait_icon()

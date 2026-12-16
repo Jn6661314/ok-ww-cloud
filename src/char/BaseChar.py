@@ -622,6 +622,13 @@ class BaseChar:
         Returns:
             bool: 真的进入了解放动画返回 True, 否则 False(不报警)
         """
+        # 统一走 task 的“按 R -> 等动画开始 -> 等动画结束”链路，
+        # 避免角色代码按完大招后立刻普攻/切人打断动画。
+        waiter = getattr(self.task, 'phone_mirror_press_liberation', None)
+        if callable(waiter):
+            self._lib_try_at = time.time()
+            return waiter(key=self.get_liberation_key())
+
         now = time.time()
         if now - getattr(self, '_lib_try_at', 0) < retry_gap:
             return False
