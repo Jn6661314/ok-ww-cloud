@@ -154,6 +154,23 @@ class DesktopPhoneMirrorInteraction(PynputInteraction):
             logger.debug(f'桌面投屏强制提窗失败: {error}')
             return False
 
+    def _foreground_hwnd(self):
+        try:
+            import win32gui
+            return win32gui.GetForegroundWindow()
+        except Exception:
+            return None
+
+    def _restore_foreground(self, hwnd):
+        if not hwnd:
+            return
+        try:
+            import win32gui
+            if win32gui.GetForegroundWindow() != hwnd:
+                win32gui.SetForegroundWindow(hwnd)
+        except Exception:
+            pass
+
     def _ensure_foreground(self):
         """Pynput 只能操作前台窗口; 前后台点击必须走同一套坐标换算。
 
@@ -231,14 +248,16 @@ class DesktopPhoneMirrorInteraction(PynputInteraction):
     def click_ratio(self, x_ratio, y_ratio, down_time=0.05):
         """按校准画面的比例在投屏窗口里点一下(含整体偏移)。"""
         held_joystick = self._suspend_held_joystick()
+        from pynput import mouse
+        controller = mouse.Controller()
+        saved_pos = None
         try:
+            saved_pos = controller.position
             if not self._ensure_foreground():
                 return False
             x_ratio, y_ratio, frame, point = self._abs_point(x_ratio, y_ratio)
             if point is None:
                 return False
-            from pynput import mouse
-            controller = mouse.Controller()
             controller.position = point
             time.sleep(0.02)
             controller.press(mouse.Button.left)
@@ -248,9 +267,11 @@ class DesktopPhoneMirrorInteraction(PynputInteraction):
                          f'帧={frame} 屏幕={point}')
             return True
         finally:
+            if saved_pos is not None:
+                controller.position = saved_pos
             self._resume_held_joystick(held_joystick)
 
-    def click(self, x=-1, y=-1, move_back=False, name=None, down_time=0.01,
+    def click(self, x=-1, y=-1, move_back=True, name=None, down_time=0.01,
               move=False, key="left"):
         """普通点击也要吃整体偏移, 并且和键位点击一样先提窗。
 
@@ -272,6 +293,7 @@ class DesktopPhoneMirrorInteraction(PynputInteraction):
                 if size is not None:
                     x += ox * size[0]
                     y += oy * size[1]
+            # move_back 默认开启：Pynput 点完会把光标放回原处，尽量不影响用户鼠标。
             return super().click(x, y, move_back=move_back, name=name,
                                  down_time=down_time, move=move, key=key)
         finally:

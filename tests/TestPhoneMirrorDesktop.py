@@ -116,11 +116,13 @@ class DesktopInteractionTest(unittest.TestCase):
 
     def test_a_mapped_key_clicks_the_phone_button(self):
         keymap.save({'e': (0.8, 0.65)})
+        self.mouse.return_value.position = (100, 100)
         self.assertTrue(self.interaction.send_key('e', down_time=0.01))
 
         # 比例坐标 -> 归一化帧坐标 -> 抓屏层的屏幕绝对坐标
         self.assertEqual(self.capture.abs_calls, [(1728, 702)])
-        self.assertEqual(self.mouse.return_value.position, (1738, 722))
+        # 点击后光标回到用户原来的位置，不抢鼠标。
+        self.assertEqual(self.mouse.return_value.position, (100, 100))
         self.mouse.return_value.press.assert_called_once()
         self.mouse.return_value.release.assert_called_once()
         self.keyboard.return_value.press.assert_not_called(), '映射命中后不该再发键盘事件'

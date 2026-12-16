@@ -43,9 +43,13 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
         if self.is_weekly_garden_completed():
             self.log_info(self.tr('Garden task completed; limit reached'), notify=True)
             return
-        if not self._is_phone_mirror():
-            # PC 指南书里需要再点一次卡片中心；手机端已在 open_garden_weekly_page
-            # 里按 OCR 点过「幻梦游园」卡片，绝不再点这个 PC 比例坐标。
+        if self._is_phone_mirror():
+            # 必须先看清列表页底部的 6000 游历值，再点卡片进详情/游戏。
+            if not self._phone_click_garden_card():
+                self.log_warning(self.tr('投屏未找到周常乐园卡片'))
+                return
+        else:
+            # PC 指南书里需要再点一次卡片中心。
             self.click(0.246, 0.486, after_sleep=1)
         while True:
             self.sleep(0.1)
@@ -138,23 +142,27 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
                 self.log_warning(self.tr('投屏未找到周度游历页签'))
                 return False
             self.click(tour[0], after_sleep=1.5, name='garden_weekly_tab')
-            card = self.ocr(0.05, 0.20, 0.85, 0.85,
-                            match=re.compile(r'幻梦游园|游园|狂想|敬请期待'),
-                            name='garden_card') or []
-            if not card:
-                self.log_warning(self.tr('投屏未找到周常乐园卡片'))
-                return False
-            # 「敬请期待」不是入口，优先点真实游园卡片。
-            real = [box for box in card if '幻梦' in str(getattr(box, 'name', ''))
-                    or '游园' in str(getattr(box, 'name', ''))]
-            self.click((real or card)[0], after_sleep=2, name='garden_card')
-            self.log_info(self.tr('投屏：OCR 点击周度游历卡片'))
+            # 停在这里让调用方先看底部 6000 游历值，别急着点卡片把列表切走。
             return True
         self.openF2Book('gray_book_quest')
         self.sleep(1)
         self.click(0.343, 0.129, after_sleep=1)
         self.click(0.927, 0.893, after_sleep=3)
         self.click(0.927, 0.893, after_sleep=2)
+        return True
+
+    def _phone_click_garden_card(self):
+        """在周度游历列表页按 OCR 点「幻梦游园·狂想」卡片，不点敬请期待。"""
+        cards = self.ocr(0.05, 0.20, 0.85, 0.85,
+                         match=re.compile(r'幻梦游园|游园|狂想|敬请期待'),
+                         name='garden_card') or []
+        if not cards:
+            return False
+        real = [box for box in cards
+                if '幻梦' in str(getattr(box, 'name', ''))
+                or '游园' in str(getattr(box, 'name', ''))]
+        self.click((real or cards)[0], after_sleep=2, name='garden_card')
+        self.log_info(self.tr('投屏：OCR 点击周度游历卡片'))
         return True
 
     def is_weekly_garden_completed(self):
