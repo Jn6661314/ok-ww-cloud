@@ -14,6 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import cv2
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -219,6 +220,52 @@ class TravelButtonOcrFallbackTest(unittest.TestCase):
                          bwt.TRAVEL_BUTTON_SEARCH_BOX)
         self.assertEqual(tuple(task.ocr.call_args_list[1].args),
                          bwt.TRAVEL_BUTTON_SEARCH_BOX_WIDE)
+
+
+class PhoneMirrorTargetLockTest(unittest.TestCase):
+
+    def _task_with_lock(self):
+        from src.combat.CombatCheck import CombatCheck
+        task = CombatCheck.__new__(CombatCheck)
+        task.touch = SimpleNamespace(is_phone_mirror=True)
+        template = cv2.imread(os.path.join(WORK, 'assets', 'templates', 'phone_target_lock.png'))
+        self.assertIsNotNone(template)
+        frame = np.full((900, 1600, 3), 128, dtype=np.uint8)
+        frame[400:400 + template.shape[0], 700:700 + template.shape[1]] = template
+        task._executor = SimpleNamespace(
+            frame=frame,
+            device_manager=SimpleNamespace(get_preferred_device=lambda: None))
+        return task
+
+    def test_existing_lock_marker_counts_as_target(self):
+        task = self._task_with_lock()
+        self.assertTrue(task.has_target())
+
+    def test_existing_lock_marker_does_not_tap_target_again(self):
+        task = self._task_with_lock()
+        task.tap_target = Mock()
+        task.target_enemy_time_out = 3
+        self.assertTrue(task.target_enemy(wait=True))
+        task.tap_target.assert_not_called()
+
+
+class PhoneMirrorAutoPickTest(unittest.TestCase):
+
+    def test_uses_ocr_touch_for_absorb_without_scene_gate(self):
+        from src.task.AutoPickTask import AutoPickTask
+        task = AutoPickTask.__new__(AutoPickTask)
+        task.touch = SimpleNamespace(is_phone_mirror=True)
+        task.config = {'Pick Up White List': ['吸收', 'Absorb']}
+        task.scene = Mock()
+        combat = SimpleNamespace(check_abyss_start=Mock(return_value=False))
+        task.get_task_by_class = Mock(return_value=combat)
+        task.ocr = Mock(return_value=[SimpleNamespace(y=10)])
+        task.click_box = Mock()
+        task.log_debug = Mock()
+        self.assertTrue(task.run())
+        task.scene.in_team.assert_not_called()
+        task.click_box.assert_called_once()
+        combat.check_abyss_start.assert_any_call(True)
 
 
 if __name__ == '__main__':
