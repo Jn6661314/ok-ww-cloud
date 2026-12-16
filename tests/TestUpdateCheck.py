@@ -60,6 +60,7 @@ class VersionCompareTest(unittest.TestCase):
     def test_is_newer_numeric_segments(self):
         self.assertTrue(u.is_newer('v1.9.10', 'v1.9.3'))
         self.assertTrue(u.is_newer('v1.10.0', 'v1.9.3'))
+        self.assertTrue(u.is_newer('v1.10.1', 'v1.10.0'))
         self.assertFalse(u.is_newer('v1.9.3', 'v1.9.3'))
         self.assertFalse(u.is_newer('v1.8.39', 'v1.9.3'))
         self.assertFalse(u.is_newer('v1.9', 'v1.9.0'))
