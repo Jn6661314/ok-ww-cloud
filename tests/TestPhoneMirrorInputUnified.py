@@ -143,6 +143,8 @@ class DesktopInputTest(unittest.TestCase):
         self.capture = FakeDesktopCapture()
         self.window = FakeWindow()
         self.interaction = DesktopPhoneMirrorInteraction(self.capture, self.window)
+        # 提窗在单测里由 FakeWindow.bring_to_front 记录，不依赖真实 Win32 前台进程。
+        self.interaction._force_foreground = lambda: True
         self.time_patch = patch('ok.device.interaction_methods.phone_mirror_desktop.time.sleep')
         self.time_patch.start()
         self.addCleanup(self.time_patch.stop)

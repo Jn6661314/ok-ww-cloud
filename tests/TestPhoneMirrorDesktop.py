@@ -106,6 +106,8 @@ class DesktopInteractionTest(unittest.TestCase):
         self.capture = FakeCapture()
         self.window = FakeWindow()
         self.interaction = DesktopPhoneMirrorInteraction(self.capture, self.window)
+        # 提窗在单测里由 FakeWindow.bring_to_front 记录，不依赖真实 Win32 前台进程。
+        self.interaction._force_foreground = lambda: True
 
     def tearDown(self):
         path = keymap.keymap_path()

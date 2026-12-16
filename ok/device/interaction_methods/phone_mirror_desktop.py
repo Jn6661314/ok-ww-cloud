@@ -91,17 +91,82 @@ class DesktopPhoneMirrorInteraction(PynputInteraction):
         ox, oy = keymap.load_offset()
         return (float(ox), float(oy))
 
+    def _force_foreground(self):
+        """把 NectarLink 窗口真正提到前台（不能只信 bring_to_front 的返回值）。
+
+        上游 _activate_hwnd 最后无条件 return True，Windows 拒绝 SetForegroundWindow
+        时也会误报成功；随后 Pynput 的 clickable() 看到不是前台就把点击丢掉，
+        表现就是「后台跑任务时完全点不到窗口」。这里用 AttachThreadInput /
+        SwitchToThisWindow 做二级提窗，并用 GetForegroundWindow 真实验证。
+        """
+        window = getattr(self, 'hwnd_window', None)
+        hwnd = getattr(window, 'hwnd', None) if window is not None else None
+        if not hwnd:
+            return False
+        try:
+            import win32api
+            import win32con
+            import win32gui
+            import win32process
+
+            def foreground():
+                try:
+                    return win32gui.GetForegroundWindow()
+                except Exception:
+                    return None
+
+            if foreground() == hwnd:
+                return True
+            if win32gui.IsIconic(hwnd):
+                win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+            win32gui.BringWindowToTop(hwnd)
+            try:
+                win32gui.SetForegroundWindow(hwnd)
+            except Exception:
+                pass
+            if foreground() == hwnd:
+                return True
+            # Windows 只允许前台线程或最近收到输入的进程置前；临时附着线程输入队列。
+            try:
+                target_tid = win32process.GetWindowThreadProcessId(hwnd)[0]
+                current_tid = win32api.GetCurrentThreadId()
+                if target_tid and target_tid != current_tid:
+                    win32process.AttachThreadInput(current_tid, target_tid, True)
+                    try:
+                        win32gui.BringWindowToTop(hwnd)
+                        win32gui.SetForegroundWindow(hwnd)
+                    finally:
+                        win32process.AttachThreadInput(current_tid, target_tid, False)
+            except Exception:
+                pass
+            if foreground() == hwnd:
+                return True
+            try:
+                win32gui.SetWindowPos(hwnd, win32con.HWND_TOPMOST, 0, 0, 0, 0,
+                                      win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_SHOWWINDOW)
+                win32gui.SetWindowPos(hwnd, win32con.HWND_NOTOPMOST, 0, 0, 0, 0,
+                                      win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_SHOWWINDOW)
+                win32gui.SwitchToThisWindow(hwnd, True)
+            except Exception:
+                pass
+            return foreground() == hwnd
+        except Exception as error:
+            logger.debug(f'桌面投屏强制提窗失败: {error}')
+            return False
+
     def _ensure_foreground(self):
         """Pynput 只能操作前台窗口; 前后台点击必须走同一套坐标换算。
 
-        以前只有 send_key 走键位表时会把 NectarLink 窗口提到前面, 识图后的
-        click() 没有 —— 任务在后台时鼠标点到了别的窗口, 表现就是"点不准"。
-        所有输入入口统一先提窗, 前台/后台拿到的是同一张画面和同一套坐标。
+        所有输入入口统一先提窗，并且用 GetForegroundWindow 真实验证；上游
+        bring_to_front 可能误报成功，必须再补一次强制提窗。
         """
         window = getattr(self, 'hwnd_window', None)
         bring = getattr(window, 'bring_to_front', None) if window is not None else None
         if callable(bring):
             bring()
+        if not self._force_foreground():
+            logger.info('桌面投屏: 无法把窗口提到前台，这次输入已跳过')
+            return False
         if not self.clickable():
             logger.info('桌面投屏: 窗口不在前台, 这次输入已跳过')
             return False

@@ -1478,7 +1478,26 @@ class BaseWWTask(BaseTask):
         self.sleep(0.5)
         self.info_set('current task', f'in main esc={esc}')
 
+    def _phone_modal_panel_visible(self):
+        """投屏下识别常见面板标题：这些页面背景仍是队伍/HUD，不能当成大世界。"""
+        if not getattr(getattr(self, 'touch', None), 'is_phone_mirror', False):
+            return False
+        try:
+            boxes = self.ocr(0.0, 0.0, 0.62, 0.25,
+                             match=re.compile(r'活跃行迹|周度游历|素材获取|幻梦游园|千道门扉|索拉指南'),
+                             name='phone_modal_title') or []
+            return bool(boxes)
+        except Exception:
+            return False
+
     def is_main(self, esc=True):
+        # 投屏下指南书/活动页背后仍能看到队伍栏和技能 HUD，in_team_and_world()
+        # 会把它们误判成"已在大世界"，于是 openF2Book 在错误页面上继续找培养目标。
+        # 识别到面板标题就先返回大世界，再走原来的主界面判定。
+        if self._phone_modal_panel_visible():
+            self.log_info(self.tr('手机投屏: 当前在面板页，先返回大世界'))
+            self.back(after_sleep=1.5)
+            return False
         # 安卓端"连接已断开"弹窗必须在大世界判定之前处理:
         # 弹窗背后仍是大世界, in_team 会返回 True, 任务以为一切正常,
         # 但所有点击都被弹窗挡住, 于是表现为"卡住不动也不跳过"。

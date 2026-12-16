@@ -209,22 +209,25 @@ class WrongClickFixTest(unittest.TestCase):
         task = object.__new__(GardenTask)
         task.touch = SimpleNamespace(is_phone_mirror=True)
         task.ensure_main = Mock()
-        task.openF2Book = Mock()
+        task.open_touch_book = Mock(return_value=True)
         task.phone_ui_icon_click = Mock(return_value=True)
-        task.ocr = Mock(return_value=[box('周常乐园', 900, 700)])
+        task.ocr = Mock(side_effect=[
+            [box('周度游历', 500, 160)],
+            [box('幻梦游园', 400, 500)],
+        ])
         task.click = lambda item, **kwargs: clicked.append(item)
         task.log_warning = Mock()
         task.log_info = Mock()
         task.tr = lambda s: s
         self.assertTrue(GardenTask.open_garden_weekly_page(task))
         task.phone_ui_icon_click.assert_called_once_with('activity_trace', after_sleep=1.5)
-        self.assertEqual(clicked[0].name, '周常乐园')
+        self.assertEqual([item.name for item in clicked], ['周度游历', '幻梦游园'])
 
     def test_garden_phone_does_not_click_pc_fixed_positions(self):
         task = object.__new__(GardenTask)
         task.touch = SimpleNamespace(is_phone_mirror=True)
         task.ensure_main = Mock()
-        task.openF2Book = Mock()
+        task.open_touch_book = Mock(return_value=True)
         task.phone_ui_icon_click = Mock(return_value=True)
         task.ocr = Mock(return_value=[])
         task.click = Mock()

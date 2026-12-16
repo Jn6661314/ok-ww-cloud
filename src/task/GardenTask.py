@@ -1,4 +1,5 @@
 import re
+import time
 
 
 from ok import Logger, run_task
@@ -42,7 +43,10 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
         if self.is_weekly_garden_completed():
             self.log_info(self.tr('Garden task completed; limit reached'), notify=True)
             return
-        self.click(0.246, 0.486, after_sleep=1)
+        if not self._is_phone_mirror():
+            # PC 指南书里需要再点一次卡片中心；手机端已在 open_garden_weekly_page
+            # 里按 OCR 点过「幻梦游园」卡片，绝不再点这个 PC 比例坐标。
+            self.click(0.246, 0.486, after_sleep=1)
         while True:
             self.sleep(0.1)
             target = self.find_best_garden_feature()
@@ -91,27 +95,60 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
                 self.sleep(0.2)
         self.log_info(self.tr('Garden task completed; limit reached'), notify=True)
 
+    def _click_activity_trace_phone(self, time_out=6):
+        """投屏下点指南书左侧第一个「活跃行迹」图标，带重试。
+
+        用户录屏确认：入口是第一个菱形图标，不是文字；图标刚渲染出来时第一帧
+        偶尔认不出，给几秒重试，避免整条周常任务因为一帧没认出来直接跳过。
+        """
+        if self.phone_ui_icon_click('activity_trace', after_sleep=1.5):
+            return True
+        from src import phone_mirror_button_detect as detect
+        deadline = time.monotonic() + time_out
+        while True:
+            frame = self.executor.nullable_frame()
+            hit = detect.detect_ui_icons(frame).get('activity_trace') if frame is not None else None
+            if hit:
+                x, y = hit['center']
+                self.log_info(self.tr('投屏：图标识别点击活跃行迹页签'))
+                self.click(x, y, after_sleep=1.5)
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            self.sleep(0.5)
+
     def open_garden_weekly_page(self):
         if self._is_phone_mirror():
             # 不在大世界时先退回主界面，避免把当前活动/副本页面当成指南书乱点。
             self.ensure_main(time_out=60)
             # 手游里周常乐园在指南书左侧第一个「活动行迹」页签里。
-            # 先走原脚本的 openF2Book，再点用户给的图标模板，最后按原脚本的
-            # 6000 分锚点/入口文字定位，绝不再点 PC 的顶部标签固定坐标。
-            self.openF2Book('gray_book_quest')
-            if not self.phone_ui_icon_click('activity_trace', after_sleep=1.5):
+            # 只打开指南书面板，不调用 openF2Book('gray_book_quest')——后者会
+            # 再点一次「培养目标」行，把页面带到素材获取，正是那个莫名其妙的点击。
+            if not self.open_touch_book():
+                self.log_warning(self.tr('投屏未能打开索拉指南'))
+                return False
+            if not self._click_activity_trace_phone():
                 self.log_warning(self.tr('投屏未找到活动行迹页签图标'))
                 return False
-            boxes = self.ocr(0.0, 0.0, 1.0, 1.0,
-                             match=re.compile(r'周常乐园|乐园|6000'),
-                             name='garden_entry') or []
-            if not boxes:
-                self.log_warning(self.tr('投屏未找到周常乐园入口文字'))
+            # 实机确认：活跃行迹页里入口叫「周度游历」，卡片是「幻梦游园·狂想」。
+            tour = self.ocr(0.20, 0.08, 0.80, 0.35,
+                            match=re.compile(r'周度游历|周常乐园'),
+                            name='garden_weekly_tab') or []
+            if not tour:
+                self.log_warning(self.tr('投屏未找到周度游历页签'))
                 return False
-            preferred = [box for box in boxes if '周常乐园' in str(getattr(box, 'name', ''))]
-            target = preferred[0] if preferred else boxes[0]
-            self.click(target, after_sleep=2, name='garden_entry')
-            self.log_info(self.tr('投屏：OCR 点击周常乐园入口'))
+            self.click(tour[0], after_sleep=1.5, name='garden_weekly_tab')
+            card = self.ocr(0.05, 0.20, 0.85, 0.85,
+                            match=re.compile(r'幻梦游园|游园|狂想|敬请期待'),
+                            name='garden_card') or []
+            if not card:
+                self.log_warning(self.tr('投屏未找到周常乐园卡片'))
+                return False
+            # 「敬请期待」不是入口，优先点真实游园卡片。
+            real = [box for box in card if '幻梦' in str(getattr(box, 'name', ''))
+                    or '游园' in str(getattr(box, 'name', ''))]
+            self.click((real or card)[0], after_sleep=2, name='garden_card')
+            self.log_info(self.tr('投屏：OCR 点击周度游历卡片'))
             return True
         self.openF2Book('gray_book_quest')
         self.sleep(1)
@@ -121,7 +158,9 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
         return True
 
     def is_weekly_garden_completed(self):
-        box = ((0.0, 0.0, 1.0, 1.0) if self._is_phone_mirror()
+        # 实机：手机上周度游历的 6000 在底部游历值进度条左端；限制区域避免
+        # 把卡片说明里的「3000-6000」当成已完成。
+        box = ((0.05, 0.50, 0.40, 0.75) if self._is_phone_mirror()
                else (0.102, 0.793, 0.284, 0.956))
         current = self.ocr(*box, match=self.GARDEN_TARGET_POINTS,
                            name='phone_garden_points' if self._is_phone_mirror() else None)

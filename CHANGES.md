@@ -24,6 +24,9 @@
 - **刷 4C**：`click_solo_challenge()` / `click_realm_confirm()` 投屏下模板认不出时再走 OCR「挑战/确认」，都没命中就不点 PC 固定坐标；`aim_boss` 的 PC 搜索框和「无铭探索者」上层地图切换只在非投屏执行，投屏继续用地图徽章识别。
 - **梦魇巢穴**：滚动条固定坐标改为按原脚本书页列表的 swipe 滑动（投屏分支）。
 - **状态恢复**：周常乐园/刷 4C 投屏入口先 `ensure_main()`，不在大世界会先退出返回主界面，避免在当前页面乱点。
+- **按用户录屏重做周常入口**：活跃行迹页的入口实际叫「周度游历」，活动卡片是「幻梦游园·狂想 / 千道门扉的异想」；`GardenTask` 改为 `ensure_main → open_touch_book → 左上角第一个图标(带重试) → OCR「周度游历」 → OCR「幻梦游园」卡片`，不再 `openF2Book('gray_book_quest')` 点「培养目标」，也不再点 PC 的 0.343/0.927 固定坐标。
+- **面板态不再误判大世界**：投屏下指南书/活动页背后仍有队伍 HUD，旧 `is_main()` 会判成在大世界；新增面板标题 OCR（活跃行迹/周度游历/素材获取/幻梦游园/千道门扉/索拉指南），识别到就先返回大世界。
+- **后台提窗真实校验**：`phone_mirror_desktop` 新增 `_force_foreground()`，用 AttachThreadInput / SwitchToThisWindow 做二级提窗并用 GetForegroundWindow 验证，解决上游 `bring_to_front()` 误报成功导致 Pynput 后台点击被跳过。
 - 全量 1165 项测试通过（6 项二维码编码测试跳过）。
 
 ## 2026-12-15 v1.10.0 手机投屏：大招释放 / 编队识别 / 书页等级与开始挑战（部分实机验证）
