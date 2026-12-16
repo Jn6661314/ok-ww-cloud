@@ -147,15 +147,29 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         self.click_relative(*PHONE_MIRROR_MINIMAP_CLICK, after_sleep=2)
         return True
 
+    def _phone_ocr_click(self, texts, box, name):
+        """按原脚本的 OCR 入口点按钮；命中就点，不再猜 PC 比例坐标。"""
+        boxes = self.ocr(*box, match=list(texts), name=name) or []
+        if not boxes:
+            return False
+        self.click(boxes[0], after_sleep=1, name=name)
+        return True
+
     def click_solo_challenge(self):
-        """单人/队伍挑战确认。投屏下先按模板定位，认不出才回退 PC 坐标。"""
+        """单人/队伍挑战确认。投屏下先按模板，再按 OCR，绝不点 PC 固定坐标。"""
         if self._is_phone_mirror():
             hit = self.find_one('gray_button_challenge', threshold=0.7)
             if hit:
                 self.click_box(hit, after_sleep=2, name='gray_button_challenge')
                 self.wait_click_skip_dialog_confirm(time_out=1)
                 return
-            self.log_warning(self.tr('投屏未找到挑战按钮模板，回退固定坐标'))
+            if self._phone_ocr_click(
+                    (re.compile(r'单人挑战|双人挑战|开始挑战|开启挑战|挑战'),),
+                    (0.50, 0.70, 1.0, 0.98), 'phone_solo_challenge'):
+                self.wait_click_skip_dialog_confirm(time_out=1)
+                return
+            self.log_warning(self.tr('投屏未找到挑战按钮(OCR)，本次不点击'))
+            return
         self.click(0.880, 0.911, after_sleep=2)
         # 结晶波片(含备用)不足时, 进队伍界面前会弹「无法获取奖励, 是否继续进入」;
         # 勾选本次登录不再提示并确认, 刷声骸不需要领奖励. 弹窗点击后立即出现, 不弹时只多等 1 秒
@@ -168,7 +182,12 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             if hit:
                 self.click_box(hit, after_sleep=5, name='gray_start_battle')
                 return
-            self.log_warning(self.tr('投屏未找到开始战斗模板，回退固定坐标'))
+            if self._phone_ocr_click(
+                    (re.compile(r'开始挑战|开启挑战|进入挑战|确定|确认|挑战'),),
+                    (0.50, 0.70, 1.0, 1.0), 'phone_realm_confirm'):
+                return
+            self.log_warning(self.tr('投屏未找到开始战斗按钮(OCR)，本次不点击'))
+            return
         self.click(0.908, 0.919, after_sleep=5)
 
     def on_combat_check(self):
@@ -854,7 +873,8 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         return box
 
     def teleport_to_nearest_boss(self):
-        if self.aim_boss is not None:
+        # aim_boss 搜索框是 PC 布局；投屏下沿用原脚本的地图徽章识别路径。
+        if self.aim_boss is not None and not self._is_phone_mirror():
             self.log_info(self.tr('teleport_to_nearest_boss {aim_boss}').format(aim_boss=self.aim_boss))
             self.ensure_main(time_out=180)
             self.openF2Book("gray_book_all_monsters")
@@ -866,11 +886,17 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             self.click(0.89, 0.92)
             self.wait_in_team_and_world(time_out=30, raise_if_not_found=False)
             return
+        if self.aim_boss is not None:
+            self.log_warning(self.tr('投屏下跳过 PC 首领搜索框，改用地图徽章识别'))
+        if self._is_phone_mirror():
+            # 投屏下若停在副本结算/指南书/活动页，直接开地图会点到错误 UI。
+            self.ensure_main(time_out=60)
         self.open_map()
 
         boss = self.config.get('Boss')
-        if boss == 'Nameless Explorer':
-            self.click(0.06, 0.50, after_sleep=0.5)  # 无铭探索者图标在上层地图，切换到上层
+        # 上层地图切换是 PC 固定坐标；投屏的地图徽章识别已经覆盖这个场景。
+        if boss == 'Nameless Explorer' and not self._is_phone_mirror():
+            self.click(0.06, 0.50, after_sleep=0.5)
 
         if self._is_phone_mirror():
             # 投屏: 候选徽章逐个点开验证, 详情页确实有「快速旅行/前往」才确认传送。

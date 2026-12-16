@@ -21,6 +21,9 @@ from src.task.DailyTask import (  # noqa: E402
     ANDROID_ACTIVITY_PAGE_RE, ANDROID_DAILY_POINTS_FREE_RE,
     ANDROID_DAILY_POINTS_RE, BATTLE_PASS_TEXT_RE, CLAIM_TEXT_RE, DailyTask,
 )
+from src.task.FarmEchoTask import FarmEchoTask  # noqa: E402
+from src.task.GardenTask import GardenTask  # noqa: E402
+from src.task.NightmareNestTask import NightmareNestTask  # noqa: E402
 from src.task.touch_mode import TOUCH_PANEL_CLOSE_CLICK, TouchMode  # noqa: E402
 
 
@@ -197,6 +200,62 @@ class OcrClickTest(unittest.TestCase):
         self.assertTrue(DailyTask._open_battle_pass(task))
         ocr.assert_called_once()
         self.assertEqual(clicked, [])
+
+
+class WrongClickFixTest(unittest.TestCase):
+
+    def test_garden_phone_uses_activity_trace_icon_and_ocr(self):
+        clicked = []
+        task = object.__new__(GardenTask)
+        task.touch = SimpleNamespace(is_phone_mirror=True)
+        task.ensure_main = Mock()
+        task.openF2Book = Mock()
+        task.phone_ui_icon_click = Mock(return_value=True)
+        task.ocr = Mock(return_value=[box('周常乐园', 900, 700)])
+        task.click = lambda item, **kwargs: clicked.append(item)
+        task.log_warning = Mock()
+        task.log_info = Mock()
+        task.tr = lambda s: s
+        self.assertTrue(GardenTask.open_garden_weekly_page(task))
+        task.phone_ui_icon_click.assert_called_once_with('activity_trace', after_sleep=1.5)
+        self.assertEqual(clicked[0].name, '周常乐园')
+
+    def test_garden_phone_does_not_click_pc_fixed_positions(self):
+        task = object.__new__(GardenTask)
+        task.touch = SimpleNamespace(is_phone_mirror=True)
+        task.ensure_main = Mock()
+        task.openF2Book = Mock()
+        task.phone_ui_icon_click = Mock(return_value=True)
+        task.ocr = Mock(return_value=[])
+        task.click = Mock()
+        task.log_warning = Mock()
+        task.tr = lambda s: s
+        self.assertFalse(GardenTask.open_garden_weekly_page(task))
+        task.click.assert_not_called()
+
+    def test_farm_echo_phone_never_falls_back_to_pc_challenge_coordinate(self):
+        task = object.__new__(FarmEchoTask)
+        task.touch = SimpleNamespace(is_phone_mirror=True)
+        task.find_one = Mock(return_value=None)
+        task._phone_ocr_click = Mock(return_value=False)
+        task.click = Mock()
+        task.log_warning = Mock()
+        task.tr = lambda s: s
+        FarmEchoTask.click_solo_challenge(task)
+        task.click.assert_not_called()
+
+    def test_nightmare_phone_scroll_uses_swipe_not_scrollbar(self):
+        task = object.__new__(NightmareNestTask)
+        task.touch = SimpleNamespace(is_phone_mirror=True)
+        task.open_boss_book = Mock()
+        task.find_book_proceed_texts = Mock(return_value=[box('前往', 100, 100)])
+        task.swipe_relative = Mock(return_value=True)
+        task.click = Mock()
+        task.log_info = Mock()
+        task.tr = lambda s: s
+        NightmareNestTask.go_nightmare_scroll(task)
+        task.swipe_relative.assert_called_once()
+        task.click.assert_not_called()
 
 
 class ClosePanelTest(unittest.TestCase):

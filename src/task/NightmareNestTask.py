@@ -269,12 +269,28 @@ class NightmareNestTask(WWOneTimeTask, BaseCombatTask):
             actions.append(self.go_nightmare_scroll)
         self.queues = actions
 
+    def _is_phone_mirror(self):
+        return bool(getattr(getattr(self, 'touch', None), 'is_phone_mirror', False))
+
+    def _phone_scroll_book(self):
+        """按原脚本的书页列表滑动思路，投屏下用 swipe 代替 PC 滚动条固定坐标。"""
+        if not getattr(self, 'find_book_proceed_texts', None):
+            return False
+        boxes = self.find_book_proceed_texts()
+        if boxes:
+            return bool(self.swipe_relative(0.5, 0.78, 0.5, 0.40, settle_time=0.8))
+        return False
+
     def go_nightmare(self):
         self.open_boss_book('mengyan')
         self.log_info(self.tr('go nightmare'))
 
     def go_nightmare_scroll(self):
         self.open_boss_book('mengyan')
+        if self._is_phone_mirror():
+            self._phone_scroll_book()
+            self.log_info(self.tr('go nightmare scroll (phone)'))
+            return
         self.click(3737 / 3840, 0.54, after_sleep=1)
         self.log_info(self.tr('go nightmare scroll'))
 
@@ -283,6 +299,10 @@ class NightmareNestTask(WWOneTimeTask, BaseCombatTask):
 
     def go_nest_scroll(self):
         self.open_boss_book('canxiang')
+        if self._is_phone_mirror():
+            self._phone_scroll_book()
+            self.log_info(self.tr('go nest scroll (phone)'))
+            return
         self.click(0.9730, 0.8806, after_sleep=1)
 
     def find_nest(self):

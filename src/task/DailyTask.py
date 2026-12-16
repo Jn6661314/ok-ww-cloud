@@ -296,7 +296,9 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
         self.log_info(self.tr('check weekly garden'))
         try:
             garden_task = self.get_task_by_class(GardenTask)
-            garden_task.open_garden_weekly_page()
+            if garden_task.open_garden_weekly_page() is False:
+                self.log_warning(self.tr('未找到周常乐园入口，本次跳过'))
+                return
             if garden_task.is_weekly_garden_completed():
                 self.log_info(self.tr('weekly garden already completed'))
                 return

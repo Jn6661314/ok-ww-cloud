@@ -243,6 +243,7 @@ RELATIVE_FILES = [
     # 刷 4C 声骸：官方 FarmEchoTask 的手机投屏兼容层（传送/进本/选等级的
     # PC 硬编码坐标改走模板/触屏路径；战斗/捡声骸沿用 BaseWWTask 的通用兼容）
     'src/task/FarmEchoTask.py',
+    'src/task/GardenTask.py',
     # 残象聚落：锁不到敌人(双极飞出范围)时原地重锁, 仍失败就跳过当前聚落
     'src/task/NightmareNestTask.py',
     # 拉海洛方块：官方 v3.8.18 + 无尽模式/详情页直启 + 云鸣潮/MuMu 输入分流

@@ -42,6 +42,7 @@ def make_task(phone_mirror):
     task.touch = SimpleNamespace(is_phone_mirror=phone_mirror)
     task.log_info = Mock()
     task.log_warning = Mock()
+    task.ocr = Mock(return_value=[])
     task.tr = lambda s: s
     task.send_key = Mock()
     task.click_relative = Mock()
@@ -85,11 +86,11 @@ class SoloChallengeTest(unittest.TestCase):
         task.click_box.assert_called_once()
         task.click.assert_not_called()  # 没回退 PC 坐标
 
-    def test_phone_mirror_falls_back_when_template_missing(self):
+    def test_phone_mirror_never_falls_back_to_pc_coordinate(self):
         task = make_task(phone_mirror=True)
         task.find_one.return_value = None
         task.click_solo_challenge()
-        task.click.assert_called_once_with(0.880, 0.911, after_sleep=2)
+        task.click.assert_not_called()  # 模板+OCR 都没命中就不乱点 PC 坐标
 
     def test_pc_keeps_original_coordinate(self):
         task = make_task(phone_mirror=False)
@@ -108,11 +109,11 @@ class RealmConfirmTest(unittest.TestCase):
         task.click_box.assert_called_once()
         task.click.assert_not_called()
 
-    def test_phone_mirror_falls_back(self):
+    def test_phone_mirror_never_falls_back_to_pc_coordinate(self):
         task = make_task(phone_mirror=True)
         task.find_one.return_value = None
         task.click_realm_confirm()
-        task.click.assert_called_once_with(0.908, 0.919, after_sleep=5)
+        task.click.assert_not_called()  # 模板+OCR 都没命中就不乱点 PC 坐标
 
     def test_pc_keeps_original(self):
         task = make_task(phone_mirror=False)
