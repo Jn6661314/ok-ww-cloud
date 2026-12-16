@@ -170,6 +170,7 @@ RELATIVE_FILES = [
     'src/mirror_stream_config.py',
     # 配置页「识别当前编队」按钮：在 executor 线程复用 task 跑一次手机版头像确认
     'src/android_team_detect.py',
+    'src/android_avatar_calibration_ui.py',
     # 手机投屏队伍栏识别：血条定位槽位 + 手机头像模板(多变体)认角色
     'src/android_team_avatars.py',
     # 手机投屏队伍栏认角色的**官方头像库**(ORB 定身份): 从手机版客户端资源里解出

@@ -176,5 +176,61 @@ class SubmitManualDetectTest(unittest.TestCase):
         notify.assert_called_once_with(False, result[1])
 
 
+class AvatarCalibrationTest(unittest.TestCase):
+
+    def test_display_name_maps_to_canonical(self):
+        task = SimpleNamespace(tr=lambda s: s)
+        self.assertEqual(detect._display_to_canonical('Aemeath', task), 'char_aemeath')
+        self.assertEqual(detect._display_to_canonical('Verina', task), 'char_verina')
+
+    def test_calibrates_slots_from_user_assignments(self):
+        store = SimpleNamespace(load=lambda force=False: None)
+        task = SimpleNamespace(touch=SimpleNamespace(is_phone_mirror=True),
+                               android_avatar_store=lambda: store,
+                               tr=lambda s: s)
+        frame = object()
+        with patch('ok.og', SimpleNamespace(executor=object())), \
+                patch.object(detect, 'pick_task', return_value=task), \
+                patch('src.android_team_avatars.find_slot_bars', return_value=[(1, 2, 3, 4), (5, 6, 7, 8)]), \
+                patch('src.android_team_avatars.learn_slot', return_value='/tmp/a.png') as learn:
+            ok, message = detect.calibrate_avatar_slots([(1, 'Verina')], frame)
+        self.assertTrue(ok)
+        self.assertIn('Verina', message)
+        learn.assert_called_once()
+        self.assertEqual(learn.call_args.args[1], (5, 6, 7, 8))
+        self.assertEqual(learn.call_args.args[2], 'char_verina')
+
+    def test_submits_calibration_for_selected_slot(self):
+        jobs = []
+
+        class Executor:
+            def submit(self, job, name=None):
+                jobs.append((job, name))
+
+        store = SimpleNamespace(load=lambda force=False: None)
+        task = SimpleNamespace(
+            touch=SimpleNamespace(is_phone_mirror=True),
+            android_config={'自定义校准角色': 'Aemeath', '自定义校准槽位': '右'},
+            android_avatar_store=lambda: store,
+            android_team_avatar_slots=lambda: (object(), [{'bar': 'left'}, {'bar': 'right'}]),
+        )
+        og = SimpleNamespace(executor=Executor())
+        reports = []
+        with patch('ok.og', og), \
+                patch.object(detect, 'pick_task', return_value=task), \
+                patch('src.android_team_avatars.learn_slot', return_value='/tmp/aemeath.png') as learn, \
+                patch.object(detect, '_notify', side_effect=lambda ok, message: reports.append((ok, message))), \
+                patch.object(detect, 'bring_okww_to_front'):
+            ok, message = detect.submit_manual_avatar_calibration()
+            result = jobs[0][0]()
+        self.assertTrue(ok)
+        self.assertIn('后台开始', message)
+        self.assertTrue(result[0])
+        learn.assert_called_once()
+        self.assertEqual(learn.call_args.args[1], 'right')
+        self.assertEqual(learn.call_args.args[2], 'char_aemeath')
+        self.assertEqual(reports, [(True, result[1])])
+
+
 if __name__ == '__main__':
     unittest.main()

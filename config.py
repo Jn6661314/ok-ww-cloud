@@ -365,6 +365,34 @@ _MUMU_TEAM_CHARACTERS = [
 # 页内用 group 分成三块卡片。内部名仍是「MuMu 安卓 Config」—— 这个文件里已经
 # 有用户的编队设置, 而且 BaseWWTask 等运行时按此名读取, 保持不变最省事; 菜单上
 # 显示的名字用 display_name 覆盖成「手机投屏/远程串流」。
+def _calibrate_android_avatar_callback():
+    """「校准角色头像」按钮: 打开实时画面窗口，用户点名每个框对应谁。"""
+    try:
+        from src import phone_mirror_frames as frames
+        from src.android_avatar_calibration_ui import open_calibration_dialog
+        from src.phone_mirror_engine import get_engine
+    except Exception as e:
+        logger.error(f'手机投屏: 打开头像校准窗口失败({e})')
+        return False
+    engine = get_engine()
+    if not frames.can_show(engine):
+        hint = frames.status_hint()
+        logger.warning(f'手机投屏: 暂不能校准头像 - {hint}')
+        try:
+            from PySide6.QtWidgets import QApplication
+            from ok.ui.qt.kit.dialogs import Dialog
+            parent = QApplication.activeWindow()
+            if parent is not None:
+                dialog = Dialog(parent, '手机投屏 · 暂不能校准头像', hint)
+                dialog.set_cancel_visible(False)
+                dialog.exec()
+                dialog.deleteLater()
+        except Exception as e:
+            logger.debug(f'手机投屏: 弹头像校准提示失败: {e}')
+        return False
+    return open_calibration_dialog(engine=engine)
+
+
 def _detect_android_team_callback():
     """「识别当前编队」按钮: 手动发起一次手机版编队图像确认。"""
     try:
@@ -384,6 +412,7 @@ android_config_option = ConfigOption('MuMu 安卓 Config', {
     'MuMu 编队角色2': '',
     'MuMu 编队角色3': '',
     '识别当前编队': '',
+    '校准角色头像': '',
     # ---- 手机投屏 ----
     'Enable': False,
     '模式': MODE_ENGINE,
@@ -419,6 +448,8 @@ android_config_option = ConfigOption('MuMu 安卓 Config', {
        'MuMu 编队': {'group': '编队'},
        '识别当前编队': {'type': 'button', 'text': '识别当前编队(手机投屏)', 'callback': _detect_android_team_callback,
                         'group': '编队'},
+       '校准角色头像': {'type': 'button', 'text': '校准角色头像(手机投屏)',
+                        'callback': _calibrate_android_avatar_callback, 'group': '编队'},
        # 桌面端模式由「远程串流」的 NectarLink 手机投屏预设接管, 这边不再给
        # Enable 复选框, 显示一段只读提示告诉用户去哪开启。sub_configs 是框架
        # 自带的按父项取值显隐子行的机制, 切模式即时生效。
@@ -453,6 +484,7 @@ android_config_option = ConfigOption('MuMu 安卓 Config', {
        'MuMu 编队角色3': '编队 3 号位. 两人队留空即可',
        'MuMu 编队': '兼容旧版: 手动填逗号分隔的角色名。上面的下拉优先于此项',
        '识别当前编队': '手机投屏专用: 点一次切人键, 用头像消失/留下/新出现确认完整三人编队, 自动填好上面三个下拉。需先启动一次自动战斗、在主界面/队伍栏操作',
+       '校准角色头像': '手机投屏专用: 打开实时队伍栏截图，框出待命头像，给每个框点名对应角色；窗口会实时显示脚本推断的当前上场角色。保存后只学你标过的头像',
        'Enable': '内置引擎模式: 开启后设备下拉里出现「手机投屏」; 改完立即生效, 不用重启。桌面端模式请用下方「远程串流」的开关',
        '模式': '内置引擎 = ok-ww 自带投屏内核, 不用装 NectarLink 桌面端(推荐); 桌面端 = 抓 NectarLink 桌面端投屏窗口(由下方「远程串流」控制)',
        '桌面端提示': DESKTOP_MODE_HINT,

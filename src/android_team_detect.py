@@ -214,6 +214,148 @@ def _notify(ok, message):
         logger.debug(f'编队识别通知发送失败: {e}')
 
 
+def _display_to_canonical(display, task=None):
+    """显示名（Aemeath / 爱弥斯）转头像库 canonical 名（char_aemeath）。"""
+    display = str(display or '').strip()
+    if not display:
+        return None
+    try:
+        from src.char.CharFactory import canonical_display_name, char_dict, resolve_char_alias
+        if task is not None:
+            found = resolve_char_alias(task, display)
+            if found is not None:
+                return str(getattr(found, 'value', found))
+        for canonical, info in char_dict.items():
+            names = {str(getattr(canonical, 'value', canonical)),
+                     info['cls'].__name__,
+                     str(canonical_display_name(canonical))}
+            if display.casefold().replace(' ', '') in {
+                    n.casefold().replace(' ', '') for n in names}:
+                return str(getattr(canonical, 'value', canonical))
+    except Exception as e:
+        logger.debug(f'角色名映射失败，按原样使用: {e}')
+    return display
+
+
+def calibrate_avatar_slots(assignments, frame=None):
+    """按用户标注直接学习多个槽位。
+
+    ``assignments`` 是 ``[(slot_index, display_name), ...]``；``frame``
+    由校准窗口提供（同一帧上画的框，用户点哪个就学哪个）。返回 (ok, message)。
+    """
+    try:
+        from ok import og
+        executor = getattr(og, 'executor', None)
+    except Exception:
+        executor = None
+    task = pick_task(executor) if executor is not None else None
+    if task is None:
+        return False, '没有可复用的任务实例，请先启动一次自动战斗'
+    if frame is None:
+        frame, _ = task.android_team_avatar_slots()
+    if frame is None:
+        return False, '画面还没准备好，稍后再点保存'
+    from src import android_team_avatars as ava
+    bars = ava.find_slot_bars(frame)
+    if not bars:
+        return False, '画面里没有队伍栏，请先停在主界面'
+    store = task.android_avatar_store()
+    saved = []
+    for slot_index, display in assignments:
+        if slot_index < 0 or slot_index >= len(bars):
+            continue
+        canonical = _display_to_canonical(display, task)
+        if not canonical:
+            continue
+        path = ava.learn_slot(frame, bars[slot_index], canonical, store)
+        if path:
+            saved.append(f'{display}')
+    if not saved:
+        return False, '没有写入任何头像模板，请确认已选择角色且头像清晰'
+    try:
+        store.load(force=True)
+    except Exception:
+        pass
+    return True, '已校准头像: ' + ', '.join(saved)
+
+
+def submit_manual_avatar_calibration(name='manual calibrate android avatar', on_done=None):
+    """按用户指定的角色名 + 槽位，把当前队伍栏头像学成模板。
+
+    自动识别只在本局编队候选里挑，用户手动指定身份最可靠；用于识别错人、
+    新角色未收录、或手游头像变体太多的情况。只学用户点名的那一个槽位，
+    不会污染其它角色模板。
+    """
+    def report(ok, message):
+        logger.info(f'手动校准头像: {message}')
+        if callable(on_done):
+            try:
+                on_done(ok, message)
+            except Exception as e:
+                logger.debug(f'手动校准头像回调失败: {e}')
+        _notify(ok, message)
+        bring_okww_to_front()
+
+    try:
+        from ok import og
+    except Exception as e:
+        message = f'拿不到全局对象: {e}'
+        report(False, message)
+        return False, message
+    executor = getattr(og, 'executor', None)
+    if executor is None:
+        message = '任务执行器还没就绪，请先启动一次任务'
+        report(False, message)
+        return False, message
+
+    def job():
+        task = pick_task(executor)
+        if task is None:
+            return False, '没有可复用的任务实例，请先启动一次自动战斗'
+        if not getattr(getattr(task, 'touch', None), 'is_phone_mirror', False):
+            return False, '当前不是手机投屏模式，头像校准只用于手机投屏'
+        cfg = getattr(task, 'android_config', None)
+        if not isinstance(cfg, dict):
+            getter = getattr(task, 'get_global_config', None)
+            cfg = getter('MuMu 安卓 Config') if callable(getter) else None
+        if not isinstance(cfg, dict):
+            return False, '拿不到手机投屏配置'
+        display = cfg.get('自定义校准角色', '')
+        canonical = _display_to_canonical(display, task)
+        if not canonical:
+            return False, '请先在「自定义校准角色」里选一个角色'
+        slot_label = str(cfg.get('自定义校准槽位', '左'))
+        slot_index = 1 if slot_label == '右' else 0
+        frame, slots = task.android_team_avatar_slots()
+        if frame is None or not slots:
+            return False, '画面里没有队伍栏，请先停在主界面且让待命头像显示出来'
+        if slot_index >= len(slots):
+            return False, f'画面里只有 {len(slots)} 个待命头像，没有「{slot_label}」槽位'
+        from src import android_team_avatars as ava
+        store = task.android_avatar_store()
+        path = ava.learn_slot(frame, slots[slot_index]['bar'], canonical, store)
+        if not path:
+            return False, '头像裁剪失败，请把手机画面调清晰后再试'
+        try:
+            store.load(force=True)
+        except Exception:
+            pass
+        return True, f'已把{slot_label}侧头像校准为 {display}（{canonical}）'
+
+    def wrapped_job():
+        ok, message = job()
+        report(ok, message)
+        return ok, message
+
+    try:
+        executor.submit(wrapped_job, name=name)
+    except Exception as e:
+        message = f'提交头像校准失败: {e}'
+        report(False, message)
+        return False, message
+    return True, '头像校准已在后台开始，结果会弹窗提示'
+
+
 def submit_manual_detect(name='manual detect android team', on_done=None):
     """脚本级入口: 提交识别 job 到 executor 线程, 返回 (ok, message)。
 
