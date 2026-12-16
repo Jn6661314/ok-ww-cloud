@@ -682,13 +682,23 @@ class BaseCombatTask(CombatCheck):
         self._pm_lib_at = now
         try:
             if self.in_liberation:
-                return False
+                # 动画检测偶尔会卡住 True（尤其放完被切人/复活），
+                # 超过 6 秒还没清就认为是脏状态，别让它永久挡住大招。
+                since = getattr(self, '_pm_lib_in_since', 0.0) or now
+                if now - since < 6:
+                    return False
+                self.in_liberation = False
+                self._pm_lib_in_since = 0.0
+                self.log_debug('手机投屏: 清掉卡住的大招动画状态')
         except Exception:
             pass
-        if self.send_key('r') is False:
-            self.log_warning('手机投屏: 大招键 r 未校准, 已跳过')
+        key = self.get_liberation_key() or 'r'
+        sent = self.send_key(key)
+        if sent is False:
+            self.log_warning(f'手机投屏: 大招键 {key} 未校准, 已跳过')
             return False
-        self.log_debug('手机投屏: 盲点一次大招(r)')
+        self._pm_lib_in_since = now
+        self.log_debug(f'手机投屏: 盲点一次大招({key})')
         return True
 
     def combat_once(self, wait_combat_time=200, raise_if_not_found=True, target=False):

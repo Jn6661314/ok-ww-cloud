@@ -25,6 +25,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 
@@ -35,6 +36,47 @@ import numpy as np
 # 队伍栏在画面右侧(比例相对**归一化帧**, 帧高恒定 1080)。
 STRIP_X = (0.82, 0.995)
 STRIP_Y = (0.10, 0.80)
+
+# 用户可在头像校准窗口里框选队伍栏区域并保存到这里；find_slot_bars 每次会读。
+TEAM_BAR_REGION_FILE = os.path.join('configs', 'phone_mirror_team_bar_region.json')
+_REGION_LOADED = False
+
+
+def load_team_bar_region():
+    """读取用户校准过的队伍栏扫描区域（归一化比例），失败就用默认值。"""
+    global STRIP_X, STRIP_Y, _REGION_LOADED
+    if _REGION_LOADED:
+        return STRIP_X, STRIP_Y
+    _REGION_LOADED = True
+    try:
+        with open(TEAM_BAR_REGION_FILE, encoding='utf-8') as f:
+            data = json.load(f)
+        x0, y0, x1, y1 = (float(data['x0']), float(data['y0']),
+                          float(data['x1']), float(data['y1']))
+        if 0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1:
+            STRIP_X, STRIP_Y = (x0, x1), (y0, y1)
+    except Exception:
+        pass
+    return STRIP_X, STRIP_Y
+
+
+def set_team_bar_region(x0, y0, x1, y1):
+    """保存用户框选的扫描区域，并立即生效。"""
+    global STRIP_X, STRIP_Y, _REGION_LOADED
+    x0, y0, x1, y1 = float(x0), float(y0), float(x1), float(y1)
+    if not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1):
+        return False
+    STRIP_X, STRIP_Y = (x0, x1), (y0, y1)
+    _REGION_LOADED = True
+    try:
+        folder = os.path.dirname(TEAM_BAR_REGION_FILE)
+        if folder:
+            os.makedirs(folder, exist_ok=True)
+        with open(TEAM_BAR_REGION_FILE, 'w', encoding='utf-8') as f:
+            json.dump({'x0': x0, 'y0': y0, 'x1': x1, 'y1': y1}, f)
+    except Exception:
+        return False
+    return True
 # 血条: 一条连着的高亮横段。按帧宽比例给上下限, 太短是噪点, 太长是天空/地面。
 BAR_MIN_LEN_RATIO = 0.033
 BAR_MAX_LEN_RATIO = 0.065
@@ -127,6 +169,7 @@ def find_slot_bars(frame):
     不出这种对齐。
     """
     h, w = frame.shape[:2]
+    load_team_bar_region()
     x0, x1 = int(STRIP_X[0] * w), int(STRIP_X[1] * w)
     y0, y1 = int(STRIP_Y[0] * h), int(STRIP_Y[1] * h)
     strip = frame[y0:y1, x0:x1]
@@ -306,7 +349,7 @@ class AvatarTemplateStore:
         """[(canonical, [image, ...]), ...] 稳定顺序。"""
         return sorted(self.load().items())
 
-    def save(self, canonical, image):
+    def save(self, canonical, image, force=False):
         """追加一张变体; 重复或写失败返回 None。"""
         if not self.folder or image is None or image.size == 0:
             return None
@@ -320,9 +363,10 @@ class AvatarTemplateStore:
         have = current.get(stem, [])
         if len(have) >= MAX_VARIANTS:
             return None
-        for existing in have:
-            if name_distance(image, existing) >= LEARN_DEDUP_SIM:
-                return None
+        if not force:
+            for existing in have:
+                if name_distance(image, existing) >= LEARN_DEDUP_SIM:
+                    return None
         os.makedirs(self.folder, exist_ok=True)
         filename = f'{stem}.png' if not have else f'{stem}{VARIANT_SEP}{len(have) + 1}.png'
         path = os.path.join(self.folder, filename)
@@ -332,14 +376,18 @@ class AvatarTemplateStore:
         return path
 
 
-def learn_slot(frame, bar, canonical, store):
-    """用一帧画面 + 一个已知角色名, 学一张头像变体(重复的不写盘)。"""
+def learn_slot(frame, bar, canonical, store, force=False):
+    """用一帧画面 + 一个已知角色名, 学一张头像变体。
+
+    自动学习 force=False 仍会去重；用户手动校准 force=True，可反复覆盖/
+    追加同一个角色的头像，不会被“太像已有模板”挡住。
+    """
     if frame is None or canonical is None or store is None:
         return None
     patch = crop(frame, template_rect(bar, frame.shape))
     if patch is None or patch.size == 0:
         return None
-    return store.save(canonical, patch)
+    return store.save(canonical, patch, force=force)
 
 
 def canonical_from_template_name(template_name):

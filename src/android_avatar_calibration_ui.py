@@ -48,6 +48,38 @@ def _build_dialog_class():
     from PySide6.QtWidgets import (QComboBox, QCompleter, QDialog, QHBoxLayout,
                                    QLabel, QMessageBox, QPushButton, QVBoxLayout)
 
+    class RegionLabel(QLabel):
+        """在画面上拖一个框，用来校准队伍栏扫描区域。"""
+
+        def __init__(self, on_region):
+            super().__init__()
+            self._on_region = on_region
+            self._start = None
+            self.setAlignment(Qt.AlignCenter)
+            self.setStyleSheet('background:#111;')
+
+        def mousePressEvent(self, event):
+            self._start = (event.position().x(), event.position().y())
+
+        def mouseMoveEvent(self, event):
+            if self._start is None or not self.width() or not self.height():
+                return
+            x, y = event.position().x(), event.position().y()
+            sx, sy = self._start
+            self._on_region(min(sx, x) / self.width(), min(sy, y) / self.height(),
+                            max(sx, x) / self.width(), max(sy, y) / self.height(),
+                            commit=False)
+
+        def mouseReleaseEvent(self, event):
+            if self._start is None or not self.width() or not self.height():
+                return
+            x, y = event.position().x(), event.position().y()
+            sx, sy = self._start
+            self._on_region(min(sx, x) / self.width(), min(sy, y) / self.height(),
+                            max(sx, x) / self.width(), max(sy, y) / self.height(),
+                            commit=True)
+            self._start = None
+
     class CalibrationDialog(QDialog):
         def __init__(self, parent=None, engine=None):
             super().__init__(parent)
@@ -88,12 +120,20 @@ def _build_dialog_class():
                 self.labels = [name for name in self.characters if name]
                 self.label_to_value = {name: name for name in self.labels}
 
-            self.image_label = QLabel('正在读取手机画面…')
-            self.image_label.setAlignment(Qt.AlignCenter)
-            self.image_label.setStyleSheet('background:#111;')
+            self.pending_region = None
+            self.image_label = RegionLabel(self._on_region_selected)
+            self.image_label.setText('正在读取手机画面…')
             self.current_label = QLabel('当前脚本认为上场角色：未知')
-            self.hint = QLabel('画面里框出的两个头像是待命队员。给每个框选对应角色，保存后只学这些框。')
+            self.hint = QLabel('绿框=脚本找到的待命头像；蓝框=队伍栏扫描区域。'
+                               '识别不到头像时，在画面上拖一个蓝框覆盖整条队伍栏，再点「保存识别区域」。')
             self.hint.setWordWrap(True)
+
+            self.region_label = QLabel('识别区域：默认')
+            save_region = QPushButton('保存识别区域')
+            save_region.clicked.connect(self._save_region)
+            region_row = QHBoxLayout()
+            region_row.addWidget(self.region_label, 1)
+            region_row.addWidget(save_region)
 
             self.slots_layout = QVBoxLayout()
             save = QPushButton('保存校准')
@@ -109,6 +149,7 @@ def _build_dialog_class():
             layout.addWidget(self.image_label)
             layout.addWidget(self.current_label)
             layout.addWidget(self.hint)
+            layout.addLayout(region_row)
             layout.addLayout(self.slots_layout)
             layout.addLayout(buttons)
 
@@ -117,6 +158,24 @@ def _build_dialog_class():
             self.timer.timeout.connect(self._refresh)
             self.timer.start(REFRESH_MS)
             self._refresh()
+
+        def _on_region_selected(self, x0, y0, x1, y1, commit=False):
+            if x1 - x0 < 0.01 or y1 - y0 < 0.01:
+                return
+            self.pending_region = (x0, y0, x1, y1)
+            self.region_label.setText(
+                f'识别区域：待保存 ({x0:.3f}, {y0:.3f}) - ({x1:.3f}, {y1:.3f})')
+
+        def _save_region(self):
+            from src import android_team_avatars as ava
+            if not self.pending_region:
+                QMessageBox.information(self, '还没框选区域',
+                                        '请先在画面上按住鼠标拖一个框，覆盖整条队伍栏。')
+                return
+            if ava.set_team_bar_region(*self.pending_region):
+                self.region_label.setText('识别区域：已保存并立即生效')
+            else:
+                QMessageBox.warning(self, '保存失败', '识别区域写盘失败，请检查 configs 目录权限。')
 
         def _rebuild_combos(self, count):
             while self._combos:
@@ -246,6 +305,14 @@ def _build_dialog_class():
                 cv2.rectangle(self._frame, (x, y), (x + w, y + h), (0, 255, 0), 3)
                 cv2.putText(self._frame, str(index + 1), (x, max(20, y - 8)),
                             cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 255, 0), 3)
+
+            region = self.pending_region or (*ava.STRIP_X[:1], *ava.STRIP_Y[:1],
+                                             ava.STRIP_X[1], ava.STRIP_Y[1])
+            rx0, ry0, rx1, ry1 = region
+            rw, rh = self._frame.shape[1], self._frame.shape[0]
+            cv2.rectangle(self._frame,
+                          (int(rx0 * rw), int(ry0 * rh)),
+                          (int(rx1 * rw), int(ry1 * rh)), (255, 128, 0), 2)
 
             # 只按槽位数量重建下拉：血条坐标每帧微抖，带上坐标会无限叠加行。
             signature = len(bars)

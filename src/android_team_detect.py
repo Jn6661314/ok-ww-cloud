@@ -267,7 +267,7 @@ def calibrate_avatar_slots(assignments, frame=None):
         canonical = _display_to_canonical(display, task)
         if not canonical:
             continue
-        path = ava.learn_slot(frame, bars[slot_index], canonical, store)
+        path = ava.learn_slot(frame, bars[slot_index], canonical, store, force=True)
         if path:
             saved.append(f'{display}')
     if not saved:
@@ -333,7 +333,7 @@ def submit_manual_avatar_calibration(name='manual calibrate android avatar', on_
             return False, f'画面里只有 {len(slots)} 个待命头像，没有「{slot_label}」槽位'
         from src import android_team_avatars as ava
         store = task.android_avatar_store()
-        path = ava.learn_slot(frame, slots[slot_index]['bar'], canonical, store)
+        path = ava.learn_slot(frame, slots[slot_index]['bar'], canonical, store, force=True)
         if not path:
             return False, '头像裁剪失败，请把手机画面调清晰后再试'
         try:
