@@ -367,30 +367,40 @@ _MUMU_TEAM_CHARACTERS = [
 # 显示的名字用 display_name 覆盖成「手机投屏/远程串流」。
 def _calibrate_android_avatar_callback():
     """「校准角色头像」按钮: 打开实时画面窗口，用户点名每个框对应谁。"""
+    import traceback
+
+    def show(title, message, critical=False):
+        logger.error(f'手机投屏: {title} - {message}')
+        try:
+            from PySide6.QtWidgets import QApplication, QMessageBox
+            if QApplication.instance() is None:
+                return
+            parent = QApplication.activeWindow()
+            box = QMessageBox(parent)
+            box.setWindowTitle(title)
+            box.setIcon(QMessageBox.Critical if critical else QMessageBox.Information)
+            box.setText(message)
+            box.exec()
+        except Exception as e:
+            logger.debug(f'手机投屏: 弹头像校准提示失败({e})')
+
     try:
         from src import phone_mirror_frames as frames
         from src.android_avatar_calibration_ui import open_calibration_dialog
         from src.phone_mirror_engine import get_engine
-    except Exception as e:
-        logger.error(f'手机投屏: 打开头像校准窗口失败({e})')
+    except Exception:
+        show('头像校准窗口加载失败', traceback.format_exc(), critical=True)
         return False
-    engine = get_engine()
-    if not frames.can_show(engine):
-        hint = frames.status_hint()
-        logger.warning(f'手机投屏: 暂不能校准头像 - {hint}')
-        try:
-            from PySide6.QtWidgets import QApplication
-            from ok.ui.qt.kit.dialogs import Dialog
-            parent = QApplication.activeWindow()
-            if parent is not None:
-                dialog = Dialog(parent, '手机投屏 · 暂不能校准头像', hint)
-                dialog.set_cancel_visible(False)
-                dialog.exec()
-                dialog.deleteLater()
-        except Exception as e:
-            logger.debug(f'手机投屏: 弹头像校准提示失败: {e}')
+    try:
+        engine = get_engine()
+        if not frames.can_show(engine):
+            hint = frames.status_hint()
+            show('暂不能校准头像', hint)
+            return False
+        return open_calibration_dialog(engine=engine)
+    except Exception:
+        show('头像校准失败', traceback.format_exc(), critical=True)
         return False
-    return open_calibration_dialog(engine=engine)
 
 
 def _detect_android_team_callback():
