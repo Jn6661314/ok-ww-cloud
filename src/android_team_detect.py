@@ -268,10 +268,12 @@ def calibrate_avatar_slots(assignments, frame=None):
         if not canonical:
             continue
         path = ava.learn_slot(frame, bars[slot_index], canonical, store, force=True)
+        logger.info(f'头像校准写入: 槽位{slot_index + 1} {display} -> {canonical}: {path}')
         if path:
             saved.append(f'{display}')
     if not saved:
-        return False, '没有写入任何头像模板，请确认已选择角色且头像清晰'
+        return False, ('没有写入任何头像模板：请确认已选择角色、头像在绿框内；'
+                       '若该角色模板已达上限，手动校准会自动覆盖最旧一张')
     try:
         store.load(force=True)
     except Exception:

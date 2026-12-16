@@ -88,7 +88,8 @@ class PhoneMirrorAnimationWaitTest(unittest.TestCase):
         task.log_info = task.logs.append
         task.log_warning = task.logs.append
         task.send_key = Mock(return_value=True)
-        task.in_team = Mock(side_effect=[(True, 0), (False, 0), (False, 0), (True, 0)])
+        task.in_team = Mock(side_effect=[(True, 0), (False, 0), (False, 0),
+                                         (True, 0), (True, 0)])
         task.next_frame = Mock()
         task.sleep = Mock()
         task.reset_no_enemy_timers = Mock()
@@ -98,6 +99,18 @@ class PhoneMirrorAnimationWaitTest(unittest.TestCase):
         self.assertFalse(task.in_liberation)
         self.assertTrue(any('大招动画开始' in line for line in task.logs))
         self.assertTrue(any('大招动画结束' in line for line in task.logs))
+
+
+class InTeamRouteTest(unittest.TestCase):
+
+    def test_phone_mirror_uses_android_hud_instead_of_pc_badges(self):
+        from src.task.BaseWWTask import BaseWWTask
+        task = object.__new__(BaseWWTask)
+        task.touch = SimpleNamespace(is_phone_mirror=True)
+        task.is_adb = Mock(return_value=False)
+        task.in_team_android = Mock(return_value=(True, 0, 3))
+        self.assertEqual(task.in_team(), (True, 0, 3))
+        task.in_team_android.assert_called_once_with()
 
 
 if __name__ == '__main__':

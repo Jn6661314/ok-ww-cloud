@@ -139,6 +139,16 @@ class VariantStoreTest(unittest.TestCase):
         self.assertTrue(path and os.path.basename(path) == 'char_lupa#2.png')
         self.assertEqual(len(ava.AvatarTemplateStore(self.folder).variants('char_lupa')), 2)
 
+    def test_force_overwrites_oldest_when_full(self):
+        for seed in range(1, ava.MAX_VARIANTS + 1):
+            self.assertIsNotNone(self.store.save('char_lupa', _textured(seed, 120, 120)))
+        self.assertIsNone(self.store.save('char_lupa', _textured(99, 120, 120)))
+        path = self.store.save('char_lupa', _textured(99, 120, 120), force=True)
+        self.assertTrue(path and os.path.exists(path))
+        self.assertEqual(os.path.basename(path), 'char_lupa.png')
+        self.assertEqual(len(ava.AvatarTemplateStore(self.folder).variants('char_lupa')),
+                         ava.MAX_VARIANTS)
+
     def test_variant_filename_parsing(self):
         self.store.save('char_lupa', _team_frame(seeds=(1,))[:120, 2000:2120])
         os.makedirs(self.folder, exist_ok=True)

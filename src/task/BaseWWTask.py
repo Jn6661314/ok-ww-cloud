@@ -2624,7 +2624,10 @@ class BaseWWTask(BaseTask):
         # in_team_and_world() 恒为 False -> is_main() 恒为 False ->
         # ensure_main() 一直等到 600 秒超时, 表现为"卡住不动且没有日志"。
         # 安卓端改用与角色无关的 HUD 元素判定(小地图雷达黄色玩家箭头等)。
-        if self.is_adb():
+        # 手机投屏看着像 PC 窗口，但画面内容就是安卓客户端：没有 char_N_text。
+        # 以前只有 is_adb() 走安卓 HUD 判定，投屏继续拿 PC 模板，结果永远
+        # in_team=False —— 大招动画判定把它当成“动画开始”，每次按 R 都站 7 秒。
+        if self.is_adb() or getattr(getattr(self, 'touch', None), 'is_phone_mirror', False):
             return self.in_team_android()
 
         c1 = self.find_one('char_1_text',

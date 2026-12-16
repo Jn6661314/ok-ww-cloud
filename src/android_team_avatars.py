@@ -361,15 +361,30 @@ class AvatarTemplateStore:
             return None
         current = self.load()
         have = current.get(stem, [])
+        os.makedirs(self.folder, exist_ok=True)
+        variant_names = [
+            name for name in os.listdir(self.folder)
+            if name.lower().endswith('.png') and _variant_key(name) == stem]
+        # 字典序会把 'char_lupa#2.png' 排在 'char_lupa.png' 前面（# < .），
+        # 必须按「无后缀的是第一张，然后 #2/#3/#4」排序，才会覆盖真正最旧的一张。
+        variant_names.sort(key=lambda name: (
+            0 if name == f'{stem}.png' else 1,
+            int(name.split(VARIANT_SEP)[1].split('.')[0]) if VARIANT_SEP in name else 0))
         if len(have) >= MAX_VARIANTS:
-            return None
+            if not force:
+                return None
+            # 用户手动校准必须能反复保存；满额时覆盖最旧那张，
+            # 不让“每角色最多 4 张”的保护把新校准静默丢掉。
+            if not variant_names:
+                return None
+            path = os.path.join(self.folder, variant_names[0])
+        else:
+            filename = f'{stem}.png' if not have else f'{stem}{VARIANT_SEP}{len(have) + 1}.png'
+            path = os.path.join(self.folder, filename)
         if not force:
             for existing in have:
                 if name_distance(image, existing) >= LEARN_DEDUP_SIM:
                     return None
-        os.makedirs(self.folder, exist_ok=True)
-        filename = f'{stem}.png' if not have else f'{stem}{VARIANT_SEP}{len(have) + 1}.png'
-        path = os.path.join(self.folder, filename)
         if not cv2.imwrite(path, image):
             return None
         self._cache = None

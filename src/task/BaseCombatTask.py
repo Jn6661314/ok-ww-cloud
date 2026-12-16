@@ -675,7 +675,14 @@ class BaseCombatTask(CombatCheck):
         self.reset_no_enemy_timers()
         self.log_info('手机投屏: 大招动画中，暂停普攻/切人')
         start = time.time()
-        while time.time() - start < timeout and not self.in_team()[0]:
+        stable = 0
+        while time.time() - start < timeout:
+            if self.in_team()[0]:
+                stable += 1
+                if stable >= 2:
+                    break
+            else:
+                stable = 0
             self.next_frame()
             self.sleep(0.1)
         self.in_liberation = False
@@ -701,20 +708,34 @@ class BaseCombatTask(CombatCheck):
             return False
         self.log_info(f'手机投屏: 盲点一次大招({key})')
         start = time.time()
+        false_frames = 0
         while time.time() - start < enter_wait:
+            # 连续两帧读不到队伍栏才算动画开始，避免切人/受击的一帧 HUD 抖动
+            # 被当成“大招放出来了”，然后白站 7 秒。
             if not self.in_team()[0]:
-                self.in_liberation = True
-                self.reset_no_enemy_timers()
-                self.log_info('手机投屏: 大招动画开始，暂停普攻/切人')
-                anim_start = time.time()
-                while time.time() - anim_start < max_animation and not self.in_team()[0]:
-                    self.next_frame()
-                    self.sleep(0.1)
-                duration = time.time() - anim_start
-                self.in_liberation = False
-                self.reset_no_enemy_timers()
-                self.log_info(f'手机投屏: 大招动画结束，恢复操作 {duration:.1f}s')
-                return True
+                false_frames += 1
+                if false_frames >= 2:
+                    self.in_liberation = True
+                    self.reset_no_enemy_timers()
+                    self.log_info('手机投屏: 大招动画开始，暂停普攻/切人')
+                    anim_start = time.time()
+                    stable = 0
+                    while time.time() - anim_start < max_animation:
+                        if self.in_team()[0]:
+                            stable += 1
+                            if stable >= 2:
+                                break
+                        else:
+                            stable = 0
+                        self.next_frame()
+                        self.sleep(0.1)
+                    duration = time.time() - anim_start
+                    self.in_liberation = False
+                    self.reset_no_enemy_timers()
+                    self.log_info(f'手机投屏: 大招动画结束，恢复操作 {duration:.1f}s')
+                    return True
+            else:
+                false_frames = 0
             self.next_frame()
             self.sleep(0.1)
         return False
