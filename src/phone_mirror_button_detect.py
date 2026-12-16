@@ -84,13 +84,19 @@ UI_ICON_SPECS = {
     'y': ((0.55, 0.0, 1.0, 1.0), None),
     'f2': ((0.40, 0.0, 1.0, 0.22), 'f2'),
     'battle_pass': ((0.40, 0.0, 1.0, 0.22), 'battle_pass'),
+    # 指南书左侧「活跃行迹」页签(纯图标，没有文字可 OCR)。
+    'activity_trace': ((0.0, 0.0, 0.25, 0.60), None),
 }
 SHAPE_SIDE = 32
 SHAPE_IOU_MIN = 0.48
 SHAPE_IOU_MARGIN = 0.10
 # 个别图标(锁敌)在手机上出现的位置/形态不稳定, 认得出来只报告, 不自动填键;
 # 真要填, 要求高得多的相似度。
-UI_ICON_MIN_OVERRIDE = {'y': 0.62}
+UI_ICON_MIN_OVERRIDE = {'y': 0.62, 'activity_trace': 0.50}
+# 活跃行迹是"外菱形 + 内月牙"分离笔画，默认闭运算仍会拆成多个 blob。
+# 对它单独做"邻近 blob 合并"：只并原图笔画，不做大核膨胀，避免线条变粗
+# 后与模板 IoU 掉到接近 0。单位是帧高比例。
+UI_ICON_GROUP_GAP = {'activity_trace': 0.055}
 
 # 横向偏差: 超过这个距离就不认为属于同一组按钮。
 GROUP_X_RATIO = 0.20
@@ -211,6 +217,8 @@ def load_ui_icon_templates(folder=None, force=False):
 
 def _white_blobs(frame, region=None, merge_ratio=0.008):
     """按连通块取白色笔画, 返回 ([(掩码块, (x,y,w,h), 面积)], 整幅掩码)。"""
+    if merge_ratio is None:
+        merge_ratio = 0.008
     mask = white_mask(frame)
     if region is not None:
         h, w = frame.shape[:2]
@@ -233,6 +241,44 @@ def _white_blobs(frame, region=None, merge_ratio=0.008):
     return out, mask
 
 
+def _group_nearby_blobs(blobs, gap):
+    """把断开的笔画按中心距离合并成一枚图标；只并原始掩码，不膨胀线条。"""
+    if not blobs:
+        return []
+    centers = [(bx + bw / 2.0, by + bh / 2.0)
+               for _piece, (bx, by, bw, bh), _area in blobs]
+    parent = list(range(len(blobs)))
+
+    def find(index):
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    for i, (ix, iy) in enumerate(centers):
+        for j in range(i + 1, len(blobs)):
+            jx, jy = centers[j]
+            if (ix - jx) ** 2 + (iy - jy) ** 2 <= gap ** 2:
+                parent[find(j)] = find(i)
+    groups = {}
+    for index, (piece, bounds, area) in enumerate(blobs):
+        groups.setdefault(find(index), []).append((piece, bounds, area))
+    merged = []
+    for members in groups.values():
+        x1 = min(b[0] for _p, b, _a in members)
+        y1 = min(b[1] for _p, b, _a in members)
+        x2 = max(b[0] + b[2] for _p, b, _a in members)
+        y2 = max(b[1] + b[3] for _p, b, _a in members)
+        canvas = np.zeros((y2 - y1, x2 - x1), np.uint8)
+        for piece, (bx, by, bw, bh), _area in members:
+            source = piece[by:by + bh, bx:bx + bw]
+            target = canvas[by - y1:by - y1 + bh, bx - x1:bx - x1 + bw]
+            np.maximum(target, source, out=target)
+        merged.append((canvas, (x1, y1, x2 - x1, y2 - y1),
+                       int((canvas > 0).sum())))
+    return merged
+
+
 def detect_ui_icons(frame, templates=None):
     """认跳跃/闪避/锁敌/F2/F4 这些与角色无关的图标。
 
@@ -250,6 +296,8 @@ def detect_ui_icons(frame, templates=None):
     for label, shape in templates.items():
         region = UI_ICON_SPECS.get(label, ((0.0, 0.0, 1.0, 1.0), None))[0]
         blobs, _ = _white_blobs(frame, region=region)
+        if label in UI_ICON_GROUP_GAP:
+            blobs = _group_nearby_blobs(blobs, UI_ICON_GROUP_GAP[label] * h)
         scored = []
         for piece, (bx, by, bw, bh), area in blobs:
             if max(bw, bh) < ICON_SIZE_MIN_RATIO * h * 0.6:

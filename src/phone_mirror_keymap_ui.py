@@ -1,4 +1,4 @@
-"""校准手机投屏的键位映射: 在投屏画面上点一下, 把这个位置绑到某个键。
+"""校准手机投屏的键位映射: 在电脑屏幕的校准窗口里点一下投屏画面，把这个位置绑到某个键。
 
 为什么要有这个窗口
 ------------------
@@ -172,7 +172,8 @@ def _build_dialog_class():
                 self.hint.setText('先选一个键。')
                 return
             label = dict(keymap.CALIBRATION_KEYS).get(key, key)
-            self.hint.setText(f'请点画面上的「{label}」按钮。点完会自动跳到下一个键。')
+            self.hint.setText(f'请在电脑屏幕的这个校准窗口里，点画面上的「{label}」按钮。'
+                              f'点完会自动跳到下一个键（不是去点手机屏幕）。')
 
         def _autosave(self, message=None):
             """点一个键/调一次偏移就落盘, 不再依赖用户记得点「保存」。"""
@@ -192,7 +193,7 @@ def _build_dialog_class():
         def _on_pick(self, x_ratio, y_ratio):
             key = self._current_key()
             if key is None:
-                self.hint.setText('先在左边选一个键, 再点画面。')
+                self.hint.setText('先在左边选一个键, 再在电脑屏幕的校准窗口里点画面上对应位置。')
                 return
             self.mapping[keymap.normalize_key(key)] = (x_ratio, y_ratio)
             logger.info(f'手机投屏: 键位 {key} -> {x_ratio:.3f}, {y_ratio:.3f}')
@@ -270,7 +271,7 @@ def _build_dialog_class():
                 except Exception as e:
                     logger.debug(f'手机投屏: 自动定位取帧失败({e})')
             if baseline is None:
-                self.hint.setText('还没拿到投屏画面, 等画面出来再点自动定位。')
+                self.hint.setText('还没拿到投屏画面, 等电脑屏幕上的校准窗口出现画面后再点自动定位。')
                 return
             try:
                 # 四个方向点都填了但几何不成立(挤成一团/左右相反)时,
@@ -296,7 +297,7 @@ def _build_dialog_class():
             self._auto_result = result
             if not result.mapping:
                 detail = '；'.join(result.reasons) or '没识别到按钮'
-                self.hint.setText(f'自动定位没找到新按钮: {detail}。可以照旧手动点。')
+                self.hint.setText(f'自动定位没找到新按钮: {detail}。可以在电脑屏幕的校准窗口里手动点。')
                 return
             for key, point in result.mapping.items():
                 self.mapping[key] = point

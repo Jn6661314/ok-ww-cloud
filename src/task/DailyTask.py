@@ -353,12 +353,13 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
           3. 退到主终端里 OCR "先约电台" 文字入口。
         """
         phone_mirror = bool(getattr(self.touch, 'is_phone_mirror', False))
-        if phone_mirror and self._phone_ocr_click(
-                BATTLE_PASS_TEXT_RE, after_sleep=2, name='battle_pass_entry'):
-            if self._battle_pass_opened():
-                return True
+        # 用户明确要求：先用手校准过的触点，OCR 只作为没校准/校准失效时的兜底。
         if self.touch.mapped_key('battle_pass'):
             self.send_key('battle_pass', after_sleep=2)
+            if self._battle_pass_opened():
+                return True
+        if phone_mirror and self._phone_ocr_click(
+                BATTLE_PASS_TEXT_RE, after_sleep=2, name='battle_pass_entry'):
             if self._battle_pass_opened():
                 return True
         if phone_mirror:
@@ -455,33 +456,58 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
         return current, daily_reward_ready
         # 请注意：如果任务【累计消耗180点结晶波片】已完成，current 也可能为 0，因为翻页后也有可能识别不到已用体力。
 
+    def _android_activity_tab_by_icon(self):
+        """用用户给的图标模板找「活跃行迹」页签，返回归一化 (x, y)。
+
+        手游指南书左侧是纯图标栏，硬写 (0.062,0.17) 换个分辨率就点空；
+        这里复用投屏 UI 图标形状指纹（assets/phone_ui/activity_trace.png）。
+        """
+        try:
+            from src import phone_mirror_button_detect as detect
+            frame = self.executor.nullable_frame()
+            hit = detect.detect_ui_icons(frame).get('activity_trace')
+            if not hit:
+                return None
+            height, width = frame.shape[:2]
+            x, y = hit['center']
+            return (x / max(1, width), y / max(1, height))
+        except Exception as error:
+            self.log_debug(self.tr('活跃行迹图标识别失败: {error}').format(error=error))
+            return None
+
     def _android_open_activity_trace(self, time_out=6):
         """手游端: 确保"活跃行迹"子页已打开。
 
         手游征程页的子页签位置与 PC 不同, PC 坐标 (0.17,0.12) 未必选中活跃行迹。
-        先检查页面上是否已出现活跃度读数; 没有就用 OCR 定位"活跃行迹"文字点击。
-        点击落空也只是点到内容区, 不会产生副作用。
+        先检查页面上是否已出现活跃度读数; 没有就先用用户给的图标模板做图形识别,
+        再退回 OCR 文字/旧图标模板。绝不写死 (0.062,0.17) 这类比例坐标。
         """
         deadline = time.time() + time_out
         while True:
             if self.ocr(0.0, 0.0, 1.0, 1.0, match=ANDROID_ACTIVITY_PAGE_RE,
                         name='android_activity_page'):
                 return True
-            tab = self.ocr(0.0, 0.0, 1.0, 0.5, match=ANDROID_ACTIVITY_TAB_RE,
-                           name='android_activity_tab')
-            if tab:
-                self.log_info(self.tr('投屏：OCR 点击活跃行迹页签 {text}').format(
-                    text=getattr(tab[0], 'name', '')))
-                self.click(tab[0], after_sleep=1)
+            # 用户明确要求：这个页签是纯图形，优先按图形识别。
+            icon_point = self._android_activity_tab_by_icon()
+            if icon_point is not None:
+                self.log_info(self.tr('投屏：图标识别点击活跃行迹页签 {point}').format(
+                    point=icon_point))
+                self.click_relative(*icon_point, after_sleep=1)
             else:
-                # 左侧纯图标栏没有文字时，用图标模板而不是写死 (0.062,0.17)。
-                finder = getattr(self, 'find_android_book_tab', None)
-                guide = finder('gray_book_quest') if callable(finder) else None
-                if guide is not None:
-                    self.log_info(self.tr('投屏：图标模板点击征程页签'))
-                    self.click(guide, after_sleep=1)
+                tab = self.ocr(0.0, 0.0, 1.0, 0.5, match=ANDROID_ACTIVITY_TAB_RE,
+                               name='android_activity_tab')
+                if tab:
+                    self.log_info(self.tr('投屏：OCR 点击活跃行迹页签 {text}').format(
+                        text=getattr(tab[0], 'name', '')))
+                    self.click(tab[0], after_sleep=1)
                 else:
-                    self.log_debug(self.tr('投屏：OCR/模板都没找到征程页签'))
+                    finder = getattr(self, 'find_android_book_tab', None)
+                    guide = finder('gray_book_quest') if callable(finder) else None
+                    if guide is not None:
+                        self.log_info(self.tr('投屏：图标模板点击征程页签'))
+                        self.click(guide, after_sleep=1)
+                    else:
+                        self.log_debug(self.tr('投屏：图标/OCR/模板都没找到征程页签'))
             if self.ocr(0.0, 0.0, 1.0, 1.0, match=ANDROID_ACTIVITY_PAGE_RE,
                         name='android_activity_page'):
                 return True

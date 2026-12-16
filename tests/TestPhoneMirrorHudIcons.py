@@ -112,7 +112,7 @@ class FixedUiIconTest(unittest.TestCase):
     def test_templates_come_from_repo_assets(self):
         templates = detect.load_ui_icon_templates(force=True)
         self.assertEqual(detect.ui_icon_dir(), UI_DIR)
-        for label in ('space', 'dodge', 'f2', 'battle_pass'):
+        for label in ('space', 'dodge', 'f2', 'battle_pass', 'activity_trace'):
             self.assertIn(label, templates)
         self.assertEqual(templates['f2'].shape, (detect.SHAPE_SIDE,) * 2)
 
@@ -138,6 +138,15 @@ class FixedUiIconTest(unittest.TestCase):
         self.assertIn('f2', icons)
         self.assertLess(abs(icons['f2']['center'][0] / 1200 - 0.77), 0.03)
         self.assertIn('battle_pass', icons)
+
+    def test_finds_activity_trace_tab_icon_on_left_side(self):
+        frame = np.full((540, 1200, 3), 60, dtype=np.uint8)
+        cx, cy = self._paste(frame, 'activity_trace', 0.05, 0.15, 40)
+        icons = detect.detect_ui_icons(frame)
+        self.assertIn('activity_trace', icons)
+        self.assertLess(abs(icons['activity_trace']['center'][0] / 1200 - 0.05), 0.03)
+        # 分离笔画分组后的中心会稍偏向月牙/外框合并区，给 6% 容差。
+        self.assertLess(abs(icons['activity_trace']['center'][1] / 540 - 0.15), 0.06)
 
     def test_suggest_keymap_maps_ui_entry_icons(self):
         frame = np.full((540, 1200, 3), 60, dtype=np.uint8)

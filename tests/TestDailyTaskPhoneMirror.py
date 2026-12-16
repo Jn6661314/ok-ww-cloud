@@ -95,6 +95,7 @@ class ActivityTraceTest(unittest.TestCase):
 
         task = SimpleNamespace(
             ocr=ocr,
+            _android_activity_tab_by_icon=lambda: None,
             click_relative=lambda x, y, **kwargs: clicked.append((x, y)),
             find_android_book_tab=lambda name: None,
             sleep=lambda _: None,
@@ -105,6 +106,28 @@ class ActivityTraceTest(unittest.TestCase):
         )
         DailyTask._android_open_activity_trace(task, time_out=0)
         self.assertEqual(clicked, [], '找不到 OCR/模板时绝不猜固定坐标 (0.062,0.17)')
+
+
+    def test_prefers_icon_template_over_text(self):
+        clicked = []
+
+        def ocr(*args, **kwargs):
+            if kwargs.get('name') == 'android_activity_page':
+                return []
+            self.fail('图标识别命中时不应再走 OCR')
+
+        task = SimpleNamespace(
+            ocr=ocr,
+            _android_activity_tab_by_icon=lambda: (0.061, 0.168),
+            click_relative=lambda x, y, **kwargs: clicked.append((x, y)),
+            log_info=lambda *a: None,
+            log_debug=lambda *a: None,
+            log_warning=lambda *a: None,
+            tr=lambda s: s,
+            sleep=lambda _: None,
+        )
+        DailyTask._android_open_activity_trace(task, time_out=0)
+        self.assertEqual(clicked, [(0.061, 0.168)])
 
 
 class OcrClickTest(unittest.TestCase):
@@ -147,7 +170,7 @@ class OcrClickTest(unittest.TestCase):
         DailyTask.claim_daily(task)
         self.assertEqual(clicked, [], '手机端每日奖励必须走 OCR，不能点 0.930/0.882')
 
-    def test_open_battle_pass_phone_mirror_uses_ocr_first(self):
+    def test_open_battle_pass_phone_mirror_uses_ocr_when_uncalibrated(self):
         clicked = []
         task = SimpleNamespace(
             touch=SimpleNamespace(is_phone_mirror=True, mapped_key=lambda key: None),

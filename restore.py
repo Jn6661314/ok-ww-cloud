@@ -193,6 +193,8 @@ RELATIVE_FILES = [
     'assets/phone_ui/y.png',
     'assets/phone_ui/f2.png',
     'assets/phone_ui/battle_pass.png',
+    # 手游指南书左侧「活跃行迹」图标，每日任务按图形识别页签用
+    'assets/phone_ui/activity_trace.png',
     'src/phone_mirror_frames.py',
     'src/phone_mirror_keymap_ui.py',
     'src/phone_mirror_preview.py',
