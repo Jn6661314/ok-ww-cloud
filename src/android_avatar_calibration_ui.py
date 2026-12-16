@@ -129,7 +129,6 @@ def _build_dialog_class():
                 combo = QComboBox()
                 combo.setEditable(True)  # 直接打中文/英文搜索，不用翻长列表
                 combo.setPlaceholderText('输入中文/英文筛选，如 爱弥斯 或 Aemeath')
-                combo.setCompletionMode(QComboBox.CompletionMode.PopupCompletion)
                 combo.addItem('（不选）')
                 combo.addItems(self.labels)
                 completer = QCompleter(self.labels, combo)
