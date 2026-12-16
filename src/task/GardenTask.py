@@ -70,12 +70,14 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
                         self.click(purple, after_sleep=1)
                     else:
                         self.click(0.5, 0.2, after_sleep=1)
-                    self.click(self.get_box_by_name('garden_get_confirm_gray'), after_sleep=1)
+                    if not self._phone_click_pick_confirm():
+                        self.click(self.get_box_by_name('garden_get_confirm_gray'), after_sleep=1)
                     continue
                 elif target.name == 'garden_not_interested':
                     not_interested = self.find_feature('garden_not_interested', vertical_variance=0.4)
                     self.click(not_interested[-1], after_sleep=1)
-                    self.click(self.get_box_by_name('garden_not_interested_confirm'), after_sleep=1)
+                    if not self._phone_click_pick_confirm():
+                        self.click(self.get_box_by_name('garden_not_interested_confirm'), after_sleep=1)
                     continue
                 elif target.name == 'garden_start_game':
                     # At Garden Entrance, choose blessing1
@@ -83,6 +85,10 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
                 self.log_info(self.tr('click {name} {confidence:.3f}').format(name=target.name, confidence=target.confidence))
                 self.click(target, after_sleep=1)
             else:
+                # 手机端结算后会弹「进入下一天」；PC 的 garden_next_day 模板
+                # 认不出这个手机按钮，先按文字点，避免卡在当前天。
+                if self._phone_click_next_day():
+                    continue
                 garden_restart = self.find_one('a_garden_restart')
                 garden_back = self.find_one('a_garden_back')
                 if garden_restart and garden_back:
@@ -154,6 +160,36 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
         self.click(0.927, 0.893, after_sleep=3)
         self.click(0.927, 0.893, after_sleep=2)
         return True
+
+    def _phone_click_next_day(self):
+        """手机端结算页按 OCR 点「进入下一天」，不依赖 PC 模板。"""
+        if not self._is_phone_mirror():
+            return False
+        boxes = self.ocr(0.10, 0.35, 0.95, 0.98,
+                         match=re.compile(r'进入下一天|進入下一天|下一天'),
+                         name='garden_next_day') or []
+        if not boxes:
+            return False
+        self.click(boxes[-1], after_sleep=1.5, name='garden_next_day')
+        return True
+
+    def _phone_click_pick_confirm(self):
+        """三选一/声骸页选中后按 OCR 点底部「确认」。
+
+        用户截图确认：手机端卡片打了绿勾，但 PC 的 garden_get_confirm_gray
+        模板认不出浅绿色按钮；脚本只认模板就会卡在已选中不下一步。
+        """
+        if not self._is_phone_mirror():
+            return False
+        for _ in range(3):
+            confirms = self.ocr(0.45, 0.70, 0.98, 0.98,
+                                match=re.compile(r'^\s*确认\s*$|^\s*確認\s*$'),
+                                name='garden_pick_confirm') or []
+            if confirms:
+                self.click(confirms[-1], after_sleep=1, name='garden_pick_confirm')
+                return True
+            self.sleep(0.4)
+        return False
 
     def _phone_prepare_garden_start(self):
         """按 PC 原流程做投屏版：选祝福 → 第一张 → 确认 → 阶段确认 → 开始。

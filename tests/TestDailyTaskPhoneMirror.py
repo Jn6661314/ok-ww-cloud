@@ -223,6 +223,27 @@ class WrongClickFixTest(unittest.TestCase):
         self.assertTrue(GardenTask._phone_click_garden_card(task))
         self.assertEqual(clicked[-1].name, '幻梦游园')
 
+    def test_garden_phone_clicks_next_day_by_ocr(self):
+        clicked = []
+        task = object.__new__(GardenTask)
+        task.touch = SimpleNamespace(is_phone_mirror=True)
+        task.ocr = Mock(return_value=[box('进入下一天', 800, 600)])
+        task.click = lambda item, **kwargs: clicked.append(item)
+        task.tr = lambda s: s
+        self.assertTrue(GardenTask._phone_click_next_day(task))
+        self.assertEqual([item.name for item in clicked], ['进入下一天'])
+
+    def test_garden_phone_clicks_pick_confirm_by_ocr(self):
+        clicked = []
+        task = object.__new__(GardenTask)
+        task.touch = SimpleNamespace(is_phone_mirror=True)
+        task.ocr = Mock(return_value=[box('确认', 900, 800)])
+        task.click = lambda item, **kwargs: clicked.append(item)
+        task.sleep = Mock()
+        task.tr = lambda s: s
+        self.assertTrue(GardenTask._phone_click_pick_confirm(task))
+        self.assertEqual([item.name for item in clicked], ['确认'])
+
     def test_garden_phone_selects_blessing_before_start(self):
         clicked = []
         task = object.__new__(GardenTask)
