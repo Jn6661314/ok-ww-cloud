@@ -223,6 +223,16 @@ class WrongClickFixTest(unittest.TestCase):
         self.assertTrue(GardenTask._phone_click_garden_card(task))
         self.assertEqual(clicked[-1].name, '幻梦游园')
 
+    def test_garden_completed_checks_bottom_progress_region(self):
+        task = object.__new__(GardenTask)
+        task.touch = SimpleNamespace(is_phone_mirror=True)
+        task.ocr = Mock(side_effect=[[], [box('6000', 300, 900)]])
+        task.log_info = Mock()
+        task.tr = lambda s: s
+        self.assertTrue(GardenTask.is_weekly_garden_completed(task))
+        self.assertEqual(task.ocr.call_count, 2)
+        self.assertGreaterEqual(task.ocr.call_args_list[0].args[1], 0.65)
+
     def test_garden_phone_clicks_next_day_by_ocr(self):
         clicked = []
         task = object.__new__(GardenTask)

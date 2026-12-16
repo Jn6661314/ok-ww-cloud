@@ -242,15 +242,21 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
         return True
 
     def is_weekly_garden_completed(self):
-        # 实机：手机上周度游历的 6000 在底部游历值进度条左端；限制区域避免
-        # 把卡片说明里的「3000-6000」当成已完成。
-        box = ((0.05, 0.50, 0.40, 0.75) if self._is_phone_mirror()
-               else (0.102, 0.793, 0.284, 0.956))
+        # 实机复核：底部游历值的独立 6000 在画面更靠下的位置；之前只扫
+        # 0.50~0.75 会漏掉它，于是“已满”仍被当成未满继续启动周常。
         phone = self._is_phone_mirror()
-        current = self.ocr(*box, match=self.GARDEN_POINTS_EXACT_RE if phone else self.GARDEN_TARGET_POINTS,
-                           name='phone_garden_points' if phone else None)
-        self.log_info(self.tr('Garden current: {current}').format(current=current))
-        return bool(current)
+        regions = ([(0.05, 0.70, 0.45, 0.98), (0.05, 0.50, 0.40, 0.75)]
+                   if phone else [(0.102, 0.793, 0.284, 0.956)])
+        for region in regions:
+            current = self.ocr(
+                *region,
+                match=self.GARDEN_POINTS_EXACT_RE if phone else self.GARDEN_TARGET_POINTS,
+                name='phone_garden_points' if phone else None)
+            if current:
+                self.log_info(self.tr('Garden current: {current}').format(current=current))
+                return True
+        self.log_info(self.tr('Garden current: []'))
+        return False
 
     def is_garden_done(self, texts):
         text = " ".join(str(getattr(box, "name", box)) for box in texts)
