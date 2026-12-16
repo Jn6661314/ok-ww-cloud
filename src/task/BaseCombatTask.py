@@ -682,14 +682,19 @@ class BaseCombatTask(CombatCheck):
         self._pm_lib_at = now
         try:
             if self.in_liberation:
-                # 动画检测偶尔会卡住 True（尤其放完被切人/复活），
-                # 超过 6 秒还没清就认为是脏状态，别让它永久挡住大招。
-                since = getattr(self, '_pm_lib_in_since', 0.0) or now
+                # 动画检测偶尔会卡住 True（尤其放完被切人/复活）。
+                # 第一次发现就必须记时间，否则以后每次都“刚开始等”，
+                # 永远清不掉这个脏状态，表现为整局一次大招都不按。
+                since = getattr(self, '_pm_lib_in_since', 0.0)
+                if not since:
+                    self._pm_lib_in_since = now
+                    self.log_info('手机投屏: 大招动画状态卡住，开始 6 秒超时清理')
+                    return False
                 if now - since < 6:
                     return False
                 self.in_liberation = False
                 self._pm_lib_in_since = 0.0
-                self.log_debug('手机投屏: 清掉卡住的大招动画状态')
+                self.log_info('手机投屏: 清掉卡住的大招动画状态')
         except Exception:
             pass
         key = self.get_liberation_key() or 'r'

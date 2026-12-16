@@ -2756,7 +2756,7 @@ class BaseWWTask(BaseTask):
 
         # Function to check if a component forms a ring
 
-    def android_switch_by_avatar(self, index, min_score=0.52):
+    def android_switch_by_avatar(self, index, min_score=0.45):
         """手机投屏切人: 点目标角色在队伍栏上的实时头像, 点出去返回 True。
 
         手游队伍栏只画**待命**的两个头像, 位置随出战角色变化: 键位表里把
@@ -2779,21 +2779,34 @@ class BaseWWTask(BaseTask):
         target = ava.norm_char_name(configured[index])
         if not target:
             return False
+        candidates = []
         for slot in slots:
             name = ava.norm_char_name(slot.get('name'))
             score = float(slot.get('score') or 0)
-            if not name or name != target or score < min_score:
-                continue
+            if name == target and score >= min_score:
+                candidates.append((score, slot))
+        if not candidates:
+            self.log_info(f'投屏: 队伍栏里没认出待切角色 {target}，退回键位切人')
+            return False
+        candidates.sort(key=lambda item: item[0], reverse=True)
+        for score, slot in candidates:
             x, y, w, h = ava.template_rect(slot['bar'], frame.shape)
             cx, cy = x + w / 2.0, y + h / 2.0
             try:
                 self.click(cx, cy, name='switch avatar')
             except Exception as e:
-                self.log_debug(f'投屏点头像切人失败({target}): {e}')
-                return False
-            self.log_debug(f'投屏: 点队伍栏头像切人 {target} @ ({cx:.0f}, {cy:.0f}) 分数 {score:.2f}')
+                self.log_info(f'投屏点头像切人失败({target}): {e}')
+                continue
+            self.log_info(f'投屏: 点队伍栏头像切人 {target} @ ({cx:.0f}, {cy:.0f}) 分数 {score:.2f}')
+            # 校验是否真的切到了目标；第一张头像认错/位置偏时，再试下一张。
+            try:
+                self.sleep(0.35)
+                actual = self.android_current_char_from_team_bar()
+                if actual is not None and actual != index:
+                    continue
+            except Exception:
+                pass
             return True
-        self.log_debug(f'投屏: 队伍栏里没认出待切角色 {target}, 退回键位切人')
         return False
 
     def find_monthly_card(self):
