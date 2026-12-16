@@ -168,11 +168,45 @@ def _build_dialog_class():
                 pass
             return text
 
-        def _update_current_label(self, *args):
-            self.current_label.setText('当前脚本认为上场角色：' + self._current_on_field())
+        def _update_current_label(self, frame=None, *args):
+            text = self._current_on_field(frame)
+            self.current_label.setText(f'当前脚本认为上场角色：{text}')
+            self.setWindowTitle(f'手机投屏 · 校准角色头像 · 当前：{text}')
 
-        def _current_on_field(self):
+        def _live_on_field_from_frame(self, frame):
+            """不等用户标注，直接用当前帧识别待命头像，反推手填编队里缺的人。"""
+            if frame is None or self.task is None or not self.team_names:
+                return None
+            try:
+                from src import android_team_avatars as ava
+                from src.android_team_detect import _display_to_canonical
+                allowed = [_display_to_canonical(name, self.task) for name in self.team_names]
+                allowed = [str(getattr(c, 'value', c)) for c in allowed if c]
+                slots = ava.read_team(
+                    frame, self.task.android_avatar_store(),
+                    self.task.android_pc_face_bank(), allowed=allowed,
+                    official=self.task.android_official_avatar_bank())
+                visible = set()
+                for slot in slots or []:
+                    name = slot.get('name')
+                    if not name or float(slot.get('score') or 0) < 0.52:
+                        continue
+                    canonical = _display_to_canonical(str(name), self.task)
+                    if canonical:
+                        visible.add(str(getattr(canonical, 'value', canonical)))
+                missing = [name for name, canonical in zip(self.team_names, allowed)
+                           if canonical not in visible]
+                if len(missing) == 1:
+                    return missing[0]
+            except Exception:
+                pass
+            return None
+
+        def _current_on_field(self, frame=None):
             from src.char.CharFactory import canonical_display_name
+            live = self._live_on_field_from_frame(frame)
+            if live:
+                return live
             selected = [self._resolve_choice(combo.currentText()) for combo in self._combos]
             selected = [name for name in selected if name and name in self.team_names]
             if self.team_names:
@@ -219,7 +253,7 @@ def _build_dialog_class():
             if signature != self._last_signature:
                 self._last_signature = signature
                 self._rebuild_combos(len(bars))
-            self._update_current_label()
+            self._update_current_label(self._frame)
 
             height, width = self._frame.shape[:2]
             scale = min(DISPLAY_WIDTH / width, MAX_DISPLAY_HEIGHT / height)
