@@ -11,6 +11,7 @@ import os
 import sys
 import unittest
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 WORK = os.environ.get('OKWW_WORK', r"C:/Users/Jn/AppData/Local/ok-ww/data/apps/ok-ww/working")
 os.chdir(WORK)
@@ -18,7 +19,7 @@ sys.path.insert(0, WORK)
 
 from src.task.DailyTask import (  # noqa: E402
     ANDROID_ACTIVITY_PAGE_RE, ANDROID_DAILY_POINTS_FREE_RE,
-    ANDROID_DAILY_POINTS_RE, DailyTask,
+    ANDROID_DAILY_POINTS_RE, BATTLE_PASS_TEXT_RE, CLAIM_TEXT_RE, DailyTask,
 )
 from src.task.touch_mode import TOUCH_PANEL_CLOSE_CLICK, TouchMode  # noqa: E402
 
@@ -86,7 +87,7 @@ class DailyPointsTest(unittest.TestCase):
 
 class ActivityTraceTest(unittest.TestCase):
 
-    def test_clicks_first_left_icon_when_no_text_is_visible(self):
+    def test_never_clicks_fixed_coordinate_when_text_is_missing(self):
         clicked = []
 
         def ocr(*args, **kwargs):
@@ -95,14 +96,74 @@ class ActivityTraceTest(unittest.TestCase):
         task = SimpleNamespace(
             ocr=ocr,
             click_relative=lambda x, y, **kwargs: clicked.append((x, y)),
+            find_android_book_tab=lambda name: None,
             sleep=lambda _: None,
             log_info=lambda *a: None,
+            log_debug=lambda *a: None,
             log_warning=lambda *a: None,
             tr=lambda s: s,
         )
         DailyTask._android_open_activity_trace(task, time_out=0)
-        self.assertIn((0.062, 0.17), clicked,
-                      '手游左侧页签没有文字，必须点第一个图标进入活跃行迹')
+        self.assertEqual(clicked, [], '找不到 OCR/模板时绝不猜固定坐标 (0.062,0.17)')
+
+
+class OcrClickTest(unittest.TestCase):
+
+    def test_phone_ocr_click_uses_recognized_box(self):
+        clicked = []
+        task = SimpleNamespace(
+            ocr=lambda *args, **kwargs: [box('领取', 900, 800)],
+            click=lambda item, **kwargs: clicked.append(item),
+            log_info=lambda *a: None,
+            tr=lambda s: s,
+        )
+        found = DailyTask._phone_ocr_click(task, CLAIM_TEXT_RE, name='claim')
+        self.assertIsNotNone(found)
+        self.assertEqual(clicked[0].name, '领取')
+
+    def test_phone_ocr_click_skips_already_claimed_text(self):
+        task = SimpleNamespace(
+            ocr=lambda *args, **kwargs: [box('已领取', 900, 800)],
+            click=lambda *a, **kw: self.fail('不应点击已领取'),
+            log_info=lambda *a: None,
+            tr=lambda s: s,
+        )
+        from src.task.DailyTask import CLAIMED_TEXT_RE
+        self.assertIsNone(DailyTask._phone_ocr_click(
+            task, CLAIM_TEXT_RE, exclude=CLAIMED_TEXT_RE))
+
+    def test_claim_daily_phone_mirror_never_uses_pc_coordinates(self):
+        clicked = []
+        task = SimpleNamespace(
+            info_set=lambda *a: None,
+            openF2Book=lambda name: None,
+            touch=SimpleNamespace(is_phone_mirror=True, close_panel=lambda **kw: None),
+            log_info=lambda *a: None,
+            tr=lambda s: s,
+            ensure_main=lambda **kw: None,
+            click=lambda *a, **kw: clicked.append(a),
+        )
+        task._phone_ocr_click = Mock(side_effect=[box('领取', 900, 800), None])
+        DailyTask.claim_daily(task)
+        self.assertEqual(clicked, [], '手机端每日奖励必须走 OCR，不能点 0.930/0.882')
+
+    def test_open_battle_pass_phone_mirror_uses_ocr_first(self):
+        clicked = []
+        task = SimpleNamespace(
+            touch=SimpleNamespace(is_phone_mirror=True, mapped_key=lambda key: None),
+            log_info=lambda *a: None,
+            log_debug=lambda *a: None,
+            tr=lambda s: s,
+            is_browser=lambda: False,
+            back=lambda **kw: None,
+            click_relative=lambda *a, **kw: clicked.append(a),
+        )
+        ocr = Mock(return_value=box('先约电台', 800, 100))
+        task._phone_ocr_click = ocr
+        task._battle_pass_opened = Mock(return_value=True)
+        self.assertTrue(DailyTask._open_battle_pass(task))
+        ocr.assert_called_once()
+        self.assertEqual(clicked, [])
 
 
 class ClosePanelTest(unittest.TestCase):

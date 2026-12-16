@@ -37,6 +37,12 @@ ANDROID_ACTIVITY_PAGE_RE = re.compile(r'活跃度|活躍度')
 # 标签和 20/40/60/80/100 里程碑 —— 没有 PC 的 "120/100" 形式。单靠分母 regex
 # 必然读不到，因此额外接受纯数字，并用它与「活跃度」标签的距离排除里程碑。
 ANDROID_DAILY_POINTS_FREE_RE = re.compile(r'^\s*(\d{1,3})\s*$')
+# 手机投屏每日任务：所有入口/奖励按钮都按文字找，不再用 PC 的固定比例坐标。
+ANDROID_ACTIVITY_TAB_RE = re.compile(
+    r'活跃行迹|活躍行跡|每日任务|每日任務|培养目标|培養目標|征程')
+BATTLE_PASS_TEXT_RE = re.compile(r'先约电台|先約電台|Battle\s*Pass', re.IGNORECASE)
+CLAIM_TEXT_RE = re.compile(r'(?:全部|一键|一鍵)?领取|領取|Claim', re.IGNORECASE)
+CLAIMED_TEXT_RE = re.compile(r'已领取|已領取|Claimed', re.IGNORECASE)
 CULTIVATION_TARGET = 'Cultivation Target'
 
 
@@ -314,8 +320,26 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
         finally:
             merge_echo_task.notify_if_not_enough = old_notify_if_not_enough
 
+    def _phone_ocr_click(self, patterns, box=(0.0, 0.0, 1.0, 1.0),
+                         after_sleep=1.0, name=None, exclude=None):
+        """投屏端通用 OCR 点击：命中文字框就点它，不猜固定坐标。"""
+        boxes = self.ocr(*box, match=[patterns] if not isinstance(patterns, (list, tuple))
+                         else list(patterns), name=name) or []
+        for item in boxes:
+            text = str(getattr(item, 'name', '') or '')
+            if exclude is not None and exclude.search(text):
+                continue
+            self.log_info(self.tr('投屏：OCR 点击 {text}').format(text=text))
+            self.click(item, after_sleep=after_sleep)
+            return item
+        return None
+
     def _battle_pass_opened(self) -> bool:
-        return bool(self.wait_ocr(0.2, 0.13, 0.32, 0.22, match=re.compile(r'\d+'),
+        touch = getattr(self, 'touch', None)
+        phone_mirror = bool(touch is not None and getattr(touch, 'is_phone_mirror', False))
+        # PC 的先约电台读数固定在左上小框；手游弹窗排版不同，用大半屏找数字。
+        box = (0.25, 0.0, 1.0, 1.0) if phone_mirror else (0.2, 0.13, 0.32, 0.22)
+        return bool(self.wait_ocr(*box, match=re.compile(r'\d+'),
                                   settle_time=1, time_out=2, raise_if_not_found=False))
 
     def _open_battle_pass(self) -> bool:
@@ -328,13 +352,29 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
           2. 直接点右上角入口(浏览器/投屏给多个候选坐标);
           3. 退到主终端里 OCR "先约电台" 文字入口。
         """
+        phone_mirror = bool(getattr(self.touch, 'is_phone_mirror', False))
+        if phone_mirror and self._phone_ocr_click(
+                BATTLE_PASS_TEXT_RE, after_sleep=2, name='battle_pass_entry'):
+            if self._battle_pass_opened():
+                return True
         if self.touch.mapped_key('battle_pass'):
             self.send_key('battle_pass', after_sleep=2)
             if self._battle_pass_opened():
                 return True
+        if phone_mirror:
+            # 投屏端没有 Alt，也不该照 PC 的 0.86/0.90/0.95 去点右上空地。
+            # 上面的 OCR + 用户校准触点都不行时，退回终端文字入口。
+            try:
+                self.back(after_sleep=1.5)
+                if self._phone_ocr_click(BATTLE_PASS_TEXT_RE, after_sleep=2,
+                                         name='terminal_battle_pass'):
+                    return self._battle_pass_opened()
+            except Exception as error:
+                self.log_debug(f'terminal battle pass fallback failed: {error}')
+            return False
+
         browser = self.is_browser()
-        # 投屏手机端也没有 Alt: 别发 alt(那边既没这个键, 右上也压根不显示图标)
-        with_alt = not browser and not self.touch.is_phone_mirror
+        with_alt = not browser
         positions = ([(0.86, 0.05)] if with_alt
                      else [(0.86, 0.05), (0.90, 0.05), (0.95, 0.05)])
         for x, y in positions:
@@ -346,16 +386,6 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
                 self.send_key_up('alt')
             if self._battle_pass_opened():
                 return True
-
-        try:
-            self.back(after_sleep=1.5)
-            boxes = self.ocr(0, 0, 1, 1, match=re.compile('先约电台'))
-            if boxes:
-                self.click(boxes[0], after_sleep=2)
-                if self._battle_pass_opened():
-                    return True
-        except Exception as error:
-            self.log_debug(f'terminal battle pass fallback failed: {error}')
         return False
 
     def claim_battle_pass(self):
@@ -363,6 +393,20 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
         self.ensure_main()
         if not self._open_battle_pass():
             self.log_error(self.tr('can not battle pass, maybe ended'))
+            self.ensure_main()
+            return
+        touch = getattr(self, 'touch', None)
+        if touch is not None and getattr(touch, 'is_phone_mirror', False):
+            # 手游弹窗里「领取」按钮的位置随奖励行数变化，固定 0.68/0.91 常点到空地。
+            clicked = 0
+            for _ in range(6):
+                if not self._phone_ocr_click(CLAIM_TEXT_RE, after_sleep=0.8,
+                                             name='battle_pass_claim',
+                                             exclude=CLAIMED_TEXT_RE):
+                    break
+                clicked += 1
+            self.log_info(self.tr('投屏：先约电台 OCR 领取 {count} 次').format(count=clicked))
+            touch.close_panel(after_sleep=1)
             self.ensure_main()
             return
         self.click_relative(0.04, 0.3, after_sleep=1)
@@ -419,21 +463,25 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
         点击落空也只是点到内容区, 不会产生副作用。
         """
         deadline = time.time() + time_out
-        # 手游指南书左侧是纯图标栏(没有文字可 OCR)。实测第一个图标
-        # (画面 2376x1080 下的 (148,180)) 就是「活跃行迹」。
-        left_tab = (0.062, 0.17)
         while True:
             if self.ocr(0.0, 0.0, 1.0, 1.0, match=ANDROID_ACTIVITY_PAGE_RE,
                         name='android_activity_page'):
                 return True
-            tab = self.ocr(0.0, 0.0, 1.0, 0.4, match=ANDROID_ACTIVITY_TRACE_RE,
+            tab = self.ocr(0.0, 0.0, 1.0, 0.5, match=ANDROID_ACTIVITY_TAB_RE,
                            name='android_activity_tab')
             if tab:
-                self.log_info(self.tr('click 活跃行迹 tab (android)'))
+                self.log_info(self.tr('投屏：OCR 点击活跃行迹页签 {text}').format(
+                    text=getattr(tab[0], 'name', '')))
                 self.click(tab[0], after_sleep=1)
             else:
-                self.log_info(self.tr('click left guidebook tab 1 (android)'))
-                self.click_relative(*left_tab, after_sleep=1)
+                # 左侧纯图标栏没有文字时，用图标模板而不是写死 (0.062,0.17)。
+                finder = getattr(self, 'find_android_book_tab', None)
+                guide = finder('gray_book_quest') if callable(finder) else None
+                if guide is not None:
+                    self.log_info(self.tr('投屏：图标模板点击征程页签'))
+                    self.click(guide, after_sleep=1)
+                else:
+                    self.log_debug(self.tr('投屏：OCR/模板都没找到征程页签'))
             if self.ocr(0.0, 0.0, 1.0, 1.0, match=ANDROID_ACTIVITY_PAGE_RE,
                         name='android_activity_page'):
                 return True
@@ -560,17 +608,29 @@ class DailyTask(EchoBoxMixin, WWOneTimeTask, BaseCombatTask):
     def claim_daily(self):
         self.info_set('current task', 'claim daily')
         self.openF2Book('gray_book_quest')
+        touch = getattr(self, 'touch', None)
+        if touch is not None and getattr(touch, 'is_phone_mirror', False):
+            # 手游指南书不是 PC 布局：0.885/0.250 与 0.930/0.882 都会点在内容区。
+            # 奖励按钮一律按「领取 / 全部领取」文字定位。
+            clicked = 0
+            for _ in range(4):
+                if not self._phone_ocr_click(CLAIM_TEXT_RE, after_sleep=0.8,
+                                             name='daily_reward_claim',
+                                             exclude=CLAIMED_TEXT_RE):
+                    break
+                clicked += 1
+            self.log_info(self.tr('投屏：每日奖励 OCR 领取 {count} 次').format(count=clicked))
+            # 领完奖励还停在指南书里；用户校准的返回键可能落在指南书图标上，
+            # 直接点面板右上角的 X 才关得掉。
+            touch.close_panel(after_sleep=1)
+            self.ensure_main(time_out=10)
+            return
         if not self.find_one('boss_proceed', box=self.box_of_screen(0.803, 0.189, 0.960, 0.312)):
             self.log_info(self.tr('no_boss_proceed, click claim'))
             # Click [Guidebook] in [Terminal] interface
             self.click(0.885, 0.250, after_sleep=2)
         self.log_info(self.tr('claim daily reward via  coordinate'))
         self.click(0.930, 0.882, after_sleep=1)
-        touch = getattr(self, 'touch', None)
-        if touch is not None and getattr(touch, 'is_phone_mirror', False):
-            # 领完奖励还停在指南书里；用户校准的返回键可能落在指南书图标上，
-            # 直接点面板右上角的 X 才关得掉。
-            touch.close_panel(after_sleep=1)
         self.ensure_main(time_out=10)
 
     def claim_mail(self):

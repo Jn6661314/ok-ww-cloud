@@ -365,6 +365,7 @@ class BattlePassTouchTest(unittest.TestCase):
         task.sleep = lambda *a, **k: None
         task.back = lambda **k: None
         task.ocr = lambda *a, **k: []
+        task._phone_ocr_click = lambda *a, **k: None
         task.log_debug = lambda *a, **k: None
         return DailyTask, task
 
@@ -396,7 +397,7 @@ class BattlePassTouchTest(unittest.TestCase):
         DailyTask._open_battle_pass(task)
 
         self.assertEqual(task.sent_keys, [])
-        self.assertTrue(task.clicked, '没校准时应该退到点右上角候选位置')
+        self.assertEqual(task.clicked, [], '投屏没校准也不能点 PC 的右上角固定坐标')
 
 
 class CropCapture:
