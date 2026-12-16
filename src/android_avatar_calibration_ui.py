@@ -19,10 +19,34 @@ MAX_DISPLAY_HEIGHT = 660
 REFRESH_MS = 600
 
 
+def _task_and_configured_team():
+    """取当前可用 task 和用户手填的三人编队（官方显示名）。"""
+    try:
+        from ok import og
+        from src.android_team_detect import pick_task
+        executor = getattr(og, 'executor', None)
+        task = pick_task(executor) if executor is not None else None
+    except Exception:
+        task = None
+    if task is None:
+        return None, []
+    cfg = getattr(task, 'android_config', None)
+    if not isinstance(cfg, dict):
+        getter = getattr(task, 'get_global_config', None)
+        cfg = getter('MuMu 安卓 Config') if callable(getter) else None
+    if not isinstance(cfg, dict):
+        return task, []
+    names = [str(cfg.get(f'MuMu 编队角色{i}', '') or '').strip() for i in (1, 2, 3)]
+    names = [name for name in names if name]
+    if not names:
+        names = [name.strip() for name in str(cfg.get('MuMu 编队', '')).split(',') if name.strip()]
+    return task, names
+
+
 def _build_dialog_class():
     from PySide6.QtCore import Qt, QTimer
-    from PySide6.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QLabel,
-                                   QMessageBox, QPushButton, QVBoxLayout)
+    from PySide6.QtWidgets import (QComboBox, QCompleter, QDialog, QHBoxLayout,
+                                   QLabel, QMessageBox, QPushButton, QVBoxLayout)
 
     class CalibrationDialog(QDialog):
         def __init__(self, parent=None, engine=None):
@@ -38,7 +62,23 @@ def _build_dialog_class():
             self._last_signature = None
 
             from config import _MUMU_TEAM_CHARACTERS
-            self.characters = [name for name in _MUMU_TEAM_CHARACTERS if name]
+            self.task, self.team_names = _task_and_configured_team()
+            # 选项直接复用手填编队的三个名字；没填时才退回全角色列表。
+            self.characters = self.team_names or [name for name in _MUMU_TEAM_CHARACTERS if name]
+            # 中文/英文/别名都能打：补全列表里同时放官方名、canonical 名和翻译名。
+            self.labels = [name for name in self.characters if name]
+            try:
+                from src.android_team_detect import _display_to_canonical
+                for name in list(self.characters):
+                    canonical = _display_to_canonical(name, self.task)
+                    if canonical and canonical not in self.labels:
+                        self.labels.append(canonical)
+                    if self.task is not None:
+                        translated = self.task.tr(canonical or name)
+                        if translated and translated not in self.labels:
+                            self.labels.append(str(translated))
+            except Exception:
+                pass
 
             self.image_label = QLabel('正在读取手机画面…')
             self.image_label.setAlignment(Qt.AlignCenter)
@@ -79,27 +119,58 @@ def _build_dialog_class():
                 row = QHBoxLayout()
                 row.addWidget(QLabel(f'框 {index + 1} 是：'))
                 combo = QComboBox()
+                combo.setEditable(True)  # 直接打中文/英文搜索，不用翻长列表
+                combo.setPlaceholderText('输入角色名或拼音/英文筛选')
                 combo.addItem('（不选）')
-                combo.addItems(self.characters)
+                combo.addItems(self.labels)
+                completer = QCompleter(self.labels, combo)
+                completer.setCaseSensitivity(Qt.CaseInsensitive)
+                combo.setCompleter(completer)
+                combo.currentTextChanged.connect(self._update_current_label)
                 row.addWidget(combo, 1)
                 self.slots_layout.addLayout(row)
                 self._combos.append(combo)
 
+        def _resolve_choice(self, text):
+            """把用户输入的中文/英文/别名归一成手填编队里的官方名。"""
+            text = str(text or '').strip()
+            if not text or text == '（不选）':
+                return ''
+            if text in self.team_names:
+                return text
+            try:
+                from src.android_team_detect import _display_to_canonical
+                canonical = _display_to_canonical(text, self.task)
+                for name in self.team_names:
+                    if _display_to_canonical(name, self.task) == canonical:
+                        return name
+            except Exception:
+                pass
+            return text
+
+        def _update_current_label(self, *args):
+            self.current_label.setText('当前脚本认为上场角色：' + self._current_on_field())
+
         def _current_on_field(self):
-            from ok import og
-            from src.android_team_detect import pick_task
             from src.char.CharFactory import canonical_display_name
-            task = pick_task(getattr(og, 'executor', None)) if getattr(og, 'executor', None) else None
-            if task is None:
+            selected = [self._resolve_choice(combo.currentText()) for combo in self._combos]
+            selected = [name for name in selected if name and name in self.team_names]
+            if self.team_names:
+                missing = [name for name in self.team_names if name not in selected]
+                if len(missing) == 1:
+                    return missing[0]
+                if not missing:
+                    return '无（手填编队的角色都在画面上）'
+            if self.task is None:
                 return '未知（请先启动一次自动战斗）'
             try:
-                index = task.android_current_char_from_team_bar()
-                team = task.android_configured_team() or []
+                index = self.task.android_current_char_from_team_bar()
+                team = self.task.android_configured_team() or []
                 if index is not None and index < len(team):
                     return str(canonical_display_name(team[index]))
             except Exception:
                 pass
-            return '未知（可先点「识别当前编队」或切换角色）'
+            return '未知（可先给上面的框选角色，脚本自动反推）'
 
         def _refresh(self):
             if self.capture is None:
@@ -123,11 +194,12 @@ def _build_dialog_class():
                 cv2.putText(self._frame, str(index + 1), (x, max(20, y - 8)),
                             cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 255, 0), 3)
 
-            signature = (len(bars), tuple(tuple(int(v) for v in b) for b in bars))
+            # 只按槽位数量重建下拉：血条坐标每帧微抖，带上坐标会无限叠加行。
+            signature = len(bars)
             if signature != self._last_signature:
                 self._last_signature = signature
                 self._rebuild_combos(len(bars))
-            self.current_label.setText('当前脚本认为上场角色：' + self._current_on_field())
+            self._update_current_label()
 
             height, width = self._frame.shape[:2]
             scale = min(DISPLAY_WIDTH / width, MAX_DISPLAY_HEIGHT / height)
@@ -139,8 +211,8 @@ def _build_dialog_class():
             from src.android_team_detect import calibrate_avatar_slots
             assignments = []
             for index, combo in enumerate(self._combos):
-                name = combo.currentText()
-                if name and name != '（不选）':
+                name = self._resolve_choice(combo.currentText())
+                if name:
                     assignments.append((index, name))
             if not assignments:
                 QMessageBox.warning(self, '没有选择角色', '请至少给一个框选上角色名。')
