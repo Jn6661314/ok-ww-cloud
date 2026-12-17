@@ -17,12 +17,34 @@ from src import stealth_lite
 
 logger = Logger.get_logger(__name__)
 
+
+def _stealthfw_state():
+    """移植进来的 stealthfw(OKWW-GB 防封层) 的当前状态。
+
+    返回 (installed: bool, detail: str)。没部署 stealthfw 时 installed=False。
+    """
+    try:
+        import stealthfw
+    except ImportError:
+        return False, '未部署 stealthfw（用原版 ok-ww.exe 启动）'
+    try:
+        if not stealthfw.installed():
+            return False, '本次启动未启用 stealthfw'
+        failures = stealthfw.state().failures()
+        if failures:
+            return True, '已启用，但有层失败：' + '; '.join(
+                f'{name}({detail})' for name, _, detail in failures)
+        return True, '已启用（影子运行时 + 拟人化 P1~P4）'
+    except Exception as exc:
+        return False, f'stealthfw 状态未知: {exc}'
+
+
 # (配置键, 勾选框标题, 说明) —— 顺序即界面顺序。
 SWITCHES = [
     ('enable', '总开关：启用减特征层',
      '关闭时下面所有层都不生效。改完需重启 ok-ww。'),
     ('only_pc_exe', '仅在本机 PC 游戏客户端生效',
-     '云游戏、手机投屏、远程串流一律跳过（建议保持开启）。'),
+     '云游戏、手机投屏、远程串流一律跳过（建议保持开启）。stealthfw 也遵守这条。'),
     ('process_hook', '进程内 hook（实验）',
      '输入 syscall 直发、1~16ms 抖动、BlockInput 置空、低权限进程探测、采集节拍抖动。'),
     ('artifacts', '痕迹清理',
@@ -101,10 +123,17 @@ class StealthLiteTab(CustomTab):
     def _refresh_status(self):
         state = stealth_lite.status()
         layers = ', '.join(sorted(state.get('layers') or {})) or '无'
-        self.status_label.setText('\n'.join([
+        fw_installed, fw_detail = _stealthfw_state()
+        lines = [
             f'配置文件：{stealth_lite.config_path()}',
+            f'stealthfw 防封层：{fw_detail}',
             f'当前进程：{"已启用" if state.get("enabled") else "未启用（或尚未重启）"}',
             f'当前已应用层：{layers}',
             f'底层能力：{state.get("capabilities")}',
-            '提示：影子运行时与清理 Recent/UserAssist 有侵入性，按需开启。',
-        ]))
+        ]
+        if fw_installed:
+            lines.append('说明：stealthfw 接管运行时对象时，本页的分层开关会整体让位'
+                         '（避免两套互相覆盖）；stealthfw 由「启动-防封版.cmd」启动，'
+                         '并遵守本页的总开关与「仅本机 PC」两条限制。')
+        lines.append('提示：影子运行时与清理 Recent/UserAssist 有侵入性，按需开启。')
+        self.status_label.setText('\n'.join(lines))

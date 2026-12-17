@@ -256,6 +256,21 @@ def install(app_root: str | None = None, force: bool = False) -> StealthState:
         _state.installed = True
         return _state
 
+    # 宿主门禁: 定制版的「减特征设置」总开关默认关闭, 防封层必须由用户显式开启。
+    # 两边都改同一批运行时对象, 不协商会互相覆盖。
+    try:
+        from stealthfw import gate
+        allowed, reason = gate.host_permission()
+    except Exception as error:  # noqa: BLE001 - 门禁读不到时按不放行处理
+        allowed, reason = False, f'gate error: {error}'
+    if not allowed:
+        _state.ok("host-gate", reason)
+        _state.enabled = False
+        _state.installed = True
+        logger.info("stealthfw not installed: %s", reason)
+        return _state
+    _state.ok("host-gate", reason)
+
     from stealthfw import naming
 
     _state.names = naming.install(_state.settings.get("seed"))
@@ -297,6 +312,11 @@ def configure(config) -> dict:
     * 关闭遥测
     """
     from stealthfw import capture_guard, naming
+
+    # 宿主门禁拒绝时(用户没开减特征设置总开关), 保持原版配置不动。
+    if not _state.enabled:
+        logger.info("stealthfw configure skipped: framework not installed")
+        return {}
 
     applied = {}
     windows = config.get("windows")
@@ -344,6 +364,42 @@ def _cleanup() -> None:
             native.relink_module()
     except Exception:
         logger.debug("stealth cleanup failed", exc_info=True)
+
+
+def disable(reason: str = "") -> bool:
+    """运行期撤防：把已装的层尽量还原，用于宿主判定当前设备模式不适合伪装。
+
+    宿主（定制版）的「减特征设置」默认 ``only_pc_exe=True``：云游戏 / 手机投屏 /
+    远控串流场景不做伪装。设备模式要到 Globals 里才确定，那时 stealthfw 已经装上，
+    只能在这里撤。
+
+    撤不干净的部分（已经改过的窗口标题、已经写进 config 的字段）由调用方
+    在更早的时机避免——正常路径下门禁会在 install 之前就拦住。
+
+    返回 True 表示确实撤了（此前是启用状态）。
+    """
+    if not _state.enabled:
+        return False
+    logger.info("stealthfw disabled at runtime: %s", reason or "unspecified")
+    try:
+        from stealthfw import adapters
+        adapters.uninstall()
+    except Exception:
+        logger.debug("stealthfw disable: adapters uninstall failed", exc_info=True)
+    try:
+        from stealthfw import identity
+        for action in list(getattr(identity, "_restore_actions", []) or []):
+            try:
+                action()
+            except Exception:
+                logger.debug("stealthfw disable: restore action failed", exc_info=True)
+        if hasattr(identity, "_restore_actions"):
+            identity._restore_actions.clear()
+    except Exception:
+        logger.debug("stealthfw disable: identity restore failed", exc_info=True)
+    _state.enabled = False
+    _state.results.append(("disabled-at-runtime", True, reason or "unspecified"))
+    return True
 
 
 def report() -> str:

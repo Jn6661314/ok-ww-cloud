@@ -693,6 +693,26 @@ def _has_any_layer(cfg: dict) -> bool:
     return bool(cfg['shadow_runtime'] or cfg['process_hook'] or cfg['artifacts'])
 
 
+def _stealthfw_owns() -> bool:
+    """移植进来的 stealthfw 是否已经接管了运行时对象。
+
+    stealthfw（OKWW-GB 防封层）在 stealth_main.py 里先装，改的是同一批对象
+    （ok.util.window / 输入后端 / capture / logger / 快捷方式）。它打的标记是
+    ``_sfw``，本模块用的是 ``_stealth_lite``。两者同时生效会互相覆盖——
+    后装的会盖掉先装的，所以要判断让路。
+    """
+    try:
+        import stealthfw
+    except ImportError:
+        return False
+    try:
+        if not stealthfw.installed():
+            return False
+    except Exception:
+        return False
+    return True
+
+
 def install(config=None, *, enabled: bool, layers: dict | None = None) -> bool:
     """按层开关安装。enabled=false 时完全不动，返回 False。
 
@@ -708,6 +728,11 @@ def install(config=None, *, enabled: bool, layers: dict | None = None) -> bool:
         if layers:
             cfg.update({k: bool(v) for k, v in layers.items() if k in cfg})
         if not _has_any_layer(cfg):
+            return False
+        # stealthfw 已经接管时, 本层让路: 它是用户显式开启的防封层, 优先级更高,
+        # 而且它的实现更完整(拟人化 P1~P4)。重复安装只会互相覆盖。
+        if _stealthfw_owns():
+            logger.info('stealth lite 让位给 stealthfw(已接管运行时对象)')
             return False
 
         legacy = bool(cfg.get('_legacy')) and not layers

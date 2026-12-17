@@ -15,6 +15,7 @@
 - 防封层移植：从 OKWW-GB v3.8.31.03 引入整套 `stealthfw/`（17 文件）+ `stealth_main.py`/`stealth.json` + `stealth/` 工具包（apply.ps1/run.ps1/Run-OkWW.cmd/files/restore），含最新拟人化 P1~P4。运行时属性替换，零修改 ok 框架源码；restore 备份目录里的三个定制文件已替换成我们的版本，-Restore 只卸防封不毁定制。
 - 新增包根「启动-防封版.cmd」（自动提权+传 -Target 指向包根）与「防封版启动说明.txt」；原 ok-ww.exe 保留为不带防封的备用启动。
 - 验证：影子运行时构建成功（%LOCALAPPDATA%\Packages\<hex>\AppService.exe + junction）；影子宿主自检 13 项全 OK、0 暴露面；端到端启动确认 StealthPostMessage 输入后端/伪装标题/runtime 中性路径/采集顺序注入生效，无崩溃；全量 1195 项测试通过（6 跳过）。未打包、未发布。
+- stealthfw 与宿主「减特征设置」双向约束（实测发现并修复的冲突）：两套改同一批运行时对象（ok.util.window / 输入后端 / capture / logger / 快捷方式），原先会互相覆盖；且 stealthfw 无设备模式判断，云游戏/投屏/远控下也做伪装。新增 `stealthfw/gate.py` 与 `stealthfw.disable()`：① stealthfw 安装前读宿主 `stealth_lite.json` 总开关，关闭则整体不装（防封必须用户显式开启）；② Globals 里设备模式确定后再判一次，非本地 PC 客户端则运行期撤防并还原 patch；③ stealth_lite 检测到 stealthfw 已接管则整体让路，不再重复安装；④ 设置页显示 stealthfw 状态与让位说明。五场景实测全 PASS（默认关/本地PC/云游戏/手机投屏/only_pc_exe 关），新增 11 项回归测试，全量 1206 项通过（6 跳过）。
 
 ## 2026-12-17 v1.10.3：修复投屏模板导致全局任务崩溃的 bug
 

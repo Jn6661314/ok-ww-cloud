@@ -44,6 +44,29 @@ class Globals:
         except Exception as e:
             logger.warning(f'stealth lite init failed: {e}')
 
+        # 移植进来的 stealthfw(OKWW-GB 防封层) 与上面的 stealth_lite 会改同一批运行时
+        # 对象, 必须协商, 否则互相覆盖:
+        #   1) stealthfw 装在 Globals 之前(stealth_main.py), 此时设备模式还没定,
+        #      所以这里补一次设备模式判定 —— 宿主默认 only_pc_exe=True,
+        #      云游戏/手机投屏/远控串流不做伪装(没有本地 ACE, 且伪装会干扰投屏定位)。
+        #   2) 判定不通过时撤掉 stealthfw, 并让 stealth_lite 也让路(它装在后面,
+        #      会覆盖 stealthfw 的同名 patch)。
+        try:
+            device_manager = getattr(og, 'device_manager', None)
+            import stealthfw
+            if stealthfw.installed():
+                from stealthfw import gate
+                allowed, reason = gate.device_allowed(device_manager)
+                if not allowed:
+                    stealthfw.disable(reason)
+                    logger.info(f'stealthfw 已撤防: {reason}')
+                else:
+                    logger.info(f'stealthfw 保持启用: {reason}')
+        except ImportError:
+            pass  # 未部署 stealthfw(原版启动路径), 无需处理
+        except Exception as e:
+            logger.warning(f'stealthfw device gate failed: {e}')
+
     def reapply_device_config(self):
         """配置热更新: 运行中重新应用「手机投屏/远程串流」这一页的设备设置。
 
