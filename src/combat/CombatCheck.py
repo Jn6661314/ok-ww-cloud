@@ -699,8 +699,16 @@ class CombatCheck(BaseWWTask):
         if frame is None or frame.size == 0:
             return False
         if _PHONE_TARGET_LOCK_TEMPLATE is None:
-            path = os.path.join(os.getcwd(), 'assets', 'templates', 'phone_target_lock.png')
-            _PHONE_TARGET_LOCK_TEMPLATE = cv2.imread(path, cv2.IMREAD_COLOR)
+            # 该模板是投屏专用 cv2 素材, 不是 ok-ww feature, 绝不能放进 assets/templates:
+            # FeatureSet 会强制校验该目录下每个 png 的文件名格式, 非法名字会让整个 feature
+            # 加载失败, 所有任务崩溃。新位置 assets/phone_ui; 旧位置仅作兼容回退读取。
+            for rel in (('assets', 'phone_ui', 'phone_target_lock.png'),
+                        ('assets', 'templates', 'phone_target_lock.png')):
+                path = os.path.join(os.getcwd(), *rel)
+                loaded = cv2.imread(path, cv2.IMREAD_COLOR)
+                if loaded is not None and loaded.size:
+                    _PHONE_TARGET_LOCK_TEMPLATE = loaded
+                    break
         template = _PHONE_TARGET_LOCK_TEMPLATE
         if template is None or template.size == 0:
             return False

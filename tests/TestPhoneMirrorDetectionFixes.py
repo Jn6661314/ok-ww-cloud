@@ -228,7 +228,7 @@ class PhoneMirrorTargetLockTest(unittest.TestCase):
         from src.combat.CombatCheck import CombatCheck
         task = CombatCheck.__new__(CombatCheck)
         task.touch = SimpleNamespace(is_phone_mirror=True)
-        template = cv2.imread(os.path.join(WORK, 'assets', 'templates', 'phone_target_lock.png'))
+        template = cv2.imread(os.path.join(WORK, 'assets', 'phone_ui', 'phone_target_lock.png'))
         self.assertIsNotNone(template)
         frame = np.full((900, 1600, 3), 128, dtype=np.uint8)
         frame[400:400 + template.shape[0], 700:700 + template.shape[1]] = template

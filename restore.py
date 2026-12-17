@@ -247,7 +247,9 @@ RELATIVE_FILES = [
     # 手机投屏自动吸收：投屏无 PC 的 F 图标，改走「吸收」OCR 触屏点击
     'src/task/AutoPickTask.py',
     # 手机投屏锁定标记模板（已锁定不再反复按索敌，且算作战斗中）
-    'assets/templates/phone_target_lock.png',
+    # 放在 phone_ui 而非 templates: templates 是 feature 目录, 会被强制校验文件名格式,
+    # 这个文件是 cv2 单独读取的素材, 放进 templates 会让整个 feature 加载失败。
+    'assets/phone_ui/phone_target_lock.png',
     'src/task/MouseResetTask.py',
     # 刷 4C 声骸：官方 FarmEchoTask 的手机投屏兼容层（传送/进本/选等级的
     # PC 硬编码坐标改走模板/触屏路径；战斗/捡声骸沿用 BaseWWTask 的通用兼容）

@@ -9,6 +9,12 @@
 
 ---
 
+## 2026-12-17 未发布：修复投屏模板导致全局任务崩溃的 bug
+
+- 根因：`assets/templates/phone_target_lock.png` 是投屏锁定标记识别用的 cv2 素材（CombatCheck 单独 imread），却放在 `assets/templates` 这个 feature 目录。ok-ww 的 FeatureSet 会强制校验该目录下所有 png 的文件名格式 `<name>_<w>x<h>_<x>_<y>.png`，这个文件不合规，抛 `TemplateFormatError`，导致整个 feature 系统加载失败——登录/对话/战斗/拾取/多账号日常全部崩溃，且日志报「连续 3 次相同错误，无法自动恢复」。
+- 修复：模板移到 `assets/phone_ui/phone_target_lock.png`（非 feature 目录）；CombatCheck（宿主 + coco 插件镜像）改为优先读新位置、旧位置仅作兼容回退；测试与 `restore.py` 清单同步改路径；部署时删除各目录里的旧文件。
+- 验证：FeatureSet 正常加载 313 个模板、不再抛错；模板相关 15 项测试通过；v1.10.2 包重启后本次启动 TemplateFormatError = 0；全量 1195 项测试通过。未重新打 7z 包，未改版本号，未发布。
+
 ## 2026-12-16 未发布：COCO 战斗插件化移植
 
 - 借鉴 okwwgb 插件结构，新增 `ok_import/ok_coco_battle`：manifest 注册深塔/矩阵/海墟三个任务和一个“自动打本配队”页签；宿主 `config.py` 不再直接注册这些任务/页签。
