@@ -16,6 +16,11 @@
 - 新增包根「启动-防封版.cmd」（自动提权+传 -Target 指向包根）与「防封版启动说明.txt」；原 ok-ww.exe 保留为不带防封的备用启动。
 - 验证：影子运行时构建成功（%LOCALAPPDATA%\Packages\<hex>\AppService.exe + junction）；影子宿主自检 13 项全 OK、0 暴露面；端到端启动确认 StealthPostMessage 输入后端/伪装标题/runtime 中性路径/采集顺序注入生效，无崩溃；全量 1195 项测试通过（6 跳过）。未打包、未发布。
 - stealthfw 与宿主「减特征设置」双向约束（实测发现并修复的冲突）：两套改同一批运行时对象（ok.util.window / 输入后端 / capture / logger / 快捷方式），原先会互相覆盖；且 stealthfw 无设备模式判断，云游戏/投屏/远控下也做伪装。新增 `stealthfw/gate.py` 与 `stealthfw.disable()`：① stealthfw 安装前读宿主 `stealth_lite.json` 总开关，关闭则整体不装（防封必须用户显式开启）；② Globals 里设备模式确定后再判一次，非本地 PC 客户端则运行期撤防并还原 patch；③ stealth_lite 检测到 stealthfw 已接管则整体让路，不再重复安装；④ 设置页显示 stealthfw 状态与让位说明。五场景实测全 PASS（默认关/本地PC/云游戏/手机投屏/only_pc_exe 关），新增 11 项回归测试，全量 1206 项通过（6 跳过）。
+- 防封设置支持热切换与一键重启：原先所有开关都要手动重启。改为分层处理——`process_hook`（输入 syscall/抖动/BlockInput/窗口探测/采集节拍）与 `artifacts`（日志脱敏/遥测/更新检查/快捷方式）是运行时属性替换，有原函数可还原 → 新增 `stealth_lite.apply_now()` 热切换（卸载后按新配置重装）；`shadow_runtime` 改的是 PEB 命令行/环境块/模块链表/线程名，进程级装上后无法干净还原 → 只能重启生效。
+- 新增 `src/restart_helper.py`：用 `sys.orig_argv` 重建启动命令，影子宿主启动的实例重启后仍走影子链路（不会退回普通 python.exe），并保留管理员权限（ShellExecuteW runas，影子输入注入必需）。
+- 设置页「减特征设置」改造：保存后弹三选一（立即热切换 / 重启并生效 / 稍后手动），另加「重启生效」按钮；状态区显示 stealthfw 状态与让位说明。
+- 修掉两个自己引入的问题：`restart_after_exit` 的测试真的拉起新进程形成无限重启链（加 `dry_run` 参数，测试必须用它）；`_save()` 弹模态框导致既有 UI 测试挂死（拆成 `_save()` 纯写盘 + `_save_and_ask()` 按钮路径）。
+- 验证：热切换装上/卸掉/再装上实测正常，shadow_runtime 正确进 deferred；影子下 orig_argv 重建确认保持影子入口；新增 tests/TestStealthHotSwitch.py 8 项，全量 1214 项通过（6 跳过）。
 
 ## 2026-12-17 v1.10.3：修复投屏模板导致全局任务崩溃的 bug
 

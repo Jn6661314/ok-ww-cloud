@@ -324,6 +324,8 @@ RELATIVE_FILES = [
     # stealth.json 不入清单: 它含首次 prepare 生成的 seed, 由 working 持久化, 避免每次 restore 换身份。
     'stealthfw/',
     'stealth_main.py',
+    # 一键重启（保留原启动入口与提权），供「减特征设置」页的「重启生效」用。
+    'src/restart_helper.py',
 ]
 
 

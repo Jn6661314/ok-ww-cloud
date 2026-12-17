@@ -20,6 +20,19 @@
 ``scrub_shell_history``  artifacts 层内的高危子开关：删指向本安装的 Recent/UserAssist
                     条目。**默认 false**（会改用户目录/注册表，需显式开启）。
 
+生效方式
+--------
+``process_hook`` / ``artifacts`` 是运行时属性替换，可热切换：设置页保存后选
+「立即热切换」即可，不用重启（见 :func:`apply_now`）。
+``shadow_runtime`` 改的是 PEB 命令行/环境块/模块链表/线程名，进程级装上后没法
+干净还原，只能重启 ok-ww 生效（设置页的「重启生效」按钮会代劳）。
+
+与 stealthfw 的关系
+------------------
+移植进来的 stealthfw（OKWW-GB 防封层）改的是同一批运行时对象。本模块在检测到
+stealthfw 已接管时整体让路，避免互相覆盖；stealthfw 本身也读本模块的总开关与
+``only_pc_exe``（见 ``stealthfw/gate.py``）。
+
 向后兼容
 --------
 旧配置只有 ``enable``/``only_pc_exe`` 两个键（v1.9.x 写法）。若文件里**没有任何**
@@ -770,6 +783,41 @@ def install_input_jitter() -> None:
         _state['layers']['process_hook'] = ['jitter:' + ','.join(_install_jitter_classes())]
 
 
+def apply_now(config=None, *, device_manager=None) -> dict:
+    """按当前配置热切换各层：先卸载再重装，不重启 ok-ww。
+
+    只有**进程内可逆**的层能这样切换：``process_hook``（输入 syscall / 抖动 /
+    BlockInput / 窗口探测 / 采集节拍）与 ``artifacts``（日志脱敏 / 遥测 / 更新检查 /
+    快捷方式）。它们都是运行时属性替换, 有原函数可还原。
+
+    ``shadow_runtime`` 改的是 PEB 命令行/环境块/模块链表/线程名——**进程级**,
+    装上后没法干净还原, 所以它只在下次启动生效。
+
+    stealthfw 在场时整体让路(它优先级更高且实现更完整), 这里不动它。
+
+    返回 {'applied': [...], 'deferred': [...], 'stealthfw': bool}。
+    """
+    cfg = load_config()
+    layers = {k: bool(cfg.get(k)) for k in ('shadow_runtime', 'process_hook', 'artifacts')}
+    with _state['lock']:
+        if _stealthfw_owns():
+            return {'applied': [], 'deferred': [], 'stealthfw': True}
+        # 卸载当前状态, 再按新配置重装(热切换的关键)。
+        uninstall()
+        if not cfg.get('enable'):
+            return {'applied': [], 'deferred': [], 'stealthfw': False}
+        # shadow_runtime 进程级不可逆 -> 留给下次启动, 这里不装。
+        hot = {'shadow_runtime': False, 'process_hook': layers['process_hook'],
+               'artifacts': layers['artifacts']}
+        if not (hot['process_hook'] or hot['artifacts']):
+            return {'applied': [], 'deferred': ['shadow_runtime'] if layers['shadow_runtime'] else [],
+                    'stealthfw': False}
+        install(config=config, enabled=True, layers=hot)
+        applied = sorted(_state['layers'].keys())
+        deferred = ['shadow_runtime'] if layers['shadow_runtime'] else []
+        return {'applied': applied, 'deferred': deferred, 'stealthfw': False}
+
+
 def uninstall() -> None:
     """逆序还原全部 patch（主要用于测试/关闭）。"""
     with _state['lock']:
@@ -799,7 +847,6 @@ def uninstall() -> None:
                     delattr(ctypes.windll.user32, '_stealth_lite_block')
             except Exception:
                 pass
-
 
 def is_enabled() -> bool:
     return _state['enabled']
