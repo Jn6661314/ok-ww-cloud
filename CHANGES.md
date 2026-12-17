@@ -9,6 +9,13 @@
 
 ---
 
+## 2026-12-17 未发布：对齐官方 v3.8.31 + 移植 OKWW-GB 防封层(stealthfw v2)
+
+- 官方 v3.8.31 合入：核对 v3.8.24→v3.8.31 的真实增量，核心 bug 修复（CD 暗态 OCR、云游戏分辨率/兼容模式、浏览器优先级、登录秘境退出、多账号配置）此前已合入；本次补齐漏合的两个依赖 `src/task/MultiAccountConfigTask.py`、`src/task/account/RuntimeTaskConfig.py`（MultiAccountConfigTab 之前 import 会失败），框架版本号 config.py 同步到 v3.8.31。深度定制的 cloud_compat/RahaiBlocks/click_on_book_target 保留我们的更强版本，不被官方覆盖。
+- 防封层移植：从 OKWW-GB v3.8.31.03 引入整套 `stealthfw/`（17 文件）+ `stealth_main.py`/`stealth.json` + `stealth/` 工具包（apply.ps1/run.ps1/Run-OkWW.cmd/files/restore），含最新拟人化 P1~P4。运行时属性替换，零修改 ok 框架源码；restore 备份目录里的三个定制文件已替换成我们的版本，-Restore 只卸防封不毁定制。
+- 新增包根「启动-防封版.cmd」（自动提权+传 -Target 指向包根）与「防封版启动说明.txt」；原 ok-ww.exe 保留为不带防封的备用启动。
+- 验证：影子运行时构建成功（%LOCALAPPDATA%\Packages\<hex>\AppService.exe + junction）；影子宿主自检 13 项全 OK、0 暴露面；端到端启动确认 StealthPostMessage 输入后端/伪装标题/runtime 中性路径/采集顺序注入生效，无崩溃；全量 1195 项测试通过（6 跳过）。未打包、未发布。
+
 ## 2026-12-17 v1.10.3：修复投屏模板导致全局任务崩溃的 bug
 
 - 根因：`assets/templates/phone_target_lock.png` 是投屏锁定标记识别用的 cv2 素材（CombatCheck 单独 imread），却放在 `assets/templates` 这个 feature 目录。ok-ww 的 FeatureSet 会强制校验该目录下所有 png 的文件名格式 `<name>_<w>x<h>_<x>_<y>.png`，这个文件不合规，抛 `TemplateFormatError`，导致整个 feature 系统加载失败——登录/对话/战斗/拾取/多账号日常全部崩溃，且日志报「连续 3 次相同错误，无法自动恢复」。

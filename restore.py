@@ -320,6 +320,10 @@ RELATIVE_FILES = [
     'src/incremental_update.py',
     'src/update_sources.py',
     'src/apply_update_helper.py',
+    # 防封 stealthfw（移植自 OKWW-GB v3.8.31.03）：运行时属性替换，不改 ok 框架。
+    # stealth.json 不入清单: 它含首次 prepare 生成的 seed, 由 working 持久化, 避免每次 restore 换身份。
+    'stealthfw/',
+    'stealth_main.py',
 ]
 
 
