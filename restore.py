@@ -221,7 +221,10 @@ RELATIVE_FILES = [
     'bin/nectarlink-sidecar.exe',
     # 多账号：云游戏分支 + 「保存登录状态/切换账号」按钮（仅云设备显示）
     'src/task/MultiAccountDailyTask.py',
+    # 官方 v3.8.29+ 新增: MultiAccountConfigTab 依赖的任务实现与运行时配置(之前漏合, 页签 import 会失败)
+    'src/task/MultiAccountConfigTask.py',
     'src/task/account/MultiAccountConfigStore.py',
+    'src/task/account/RuntimeTaskConfig.py',
     'src/gui/MultiAccountConfigTab.py',
     'src/gui/MultiAccountConfigDialog.py',
     # 云鸣潮/MuMu 适配：活跃度读不到时不按 0 处理；先约电台在浏览器下不吞 Alt；

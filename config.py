@@ -12,7 +12,7 @@ from src.task.process_feature import process_feature
 from src.task.redeem_codes import codes_active
 from src.task.task_icons import task_icon
 
-version = "v3.8.24"
+version = "v3.8.31"
 
 logger = Logger.get_logger(__name__)
 
