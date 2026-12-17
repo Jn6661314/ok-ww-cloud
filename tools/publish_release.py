@@ -28,6 +28,7 @@ RELEASES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 
 # git tag -> (release 标题, 目标 commit)
 PLAN = [
+    ('v1.10.3', 'v1.10.3 · 修复投屏锁定模板导致所有任务崩溃的 bug（模板移出 feature 目录） / Fix all-tasks crash caused by phone-mirror template in the feature folder', 'HEAD'),
     ('v1.10.2', 'v1.10.2 · 新增 COCO 战斗开关（插件式启停，关闭后回退原版战斗逻辑） / Add COCO Battle switch (plugin-style on/off; off restores original combat)', 'HEAD'),
     ('v1.10.1', 'v1.10.1 · 手机投屏增量修复补丁版：角色专属战斗、校准与大招/索敌/吸收修复；同版本号不提示更新的修正 / Phone-mirror incremental fixes: role-specific combat, calibration, liberation/target/pickup fixes; fixes same-version update not prompting', 'HEAD'),
     ('v1.10.0', 'v1.10.0 · 手机投屏刷4C全链路（书页OCR/等级+单人挑战/编队自学习/大招盲点/吸收循环）与画面区定位假成功修复（部分实机验证） / Phone-mirror 4C farming end to end (book OCR, level+solo, team self-learning, burst taps, echo absorb, looping) and failed-locator retry fix (partially in-game verified)', 'HEAD'),
@@ -117,6 +118,10 @@ PLAN = [
 # tag -> [(本地文件, 附件显示名)]; 只在发布时上传, 同名附件已存在会先删后传(幂等)。
 # 路径相对仓库根目录, 允许 ../ 指到仓库外(成品包不放进 git)。
 ASSETS = {
+    'v1.10.3': [
+        ('../_pkg/ok-ww-custom-v1.10.3-full.7z', 'ok-ww-custom-v1.10.3-full.7z'),
+        ('dist/update-manifest.json', 'update-manifest.json'),
+    ],
     'v1.10.2': [
         ('../_pkg/ok-ww-custom-v1.10.2-full.7z', 'ok-ww-custom-v1.10.2-full.7z'),
         ('dist/update-manifest.json', 'update-manifest.json'),
