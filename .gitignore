@@ -6,6 +6,9 @@ __pycache__/
 # 运行时数据 / 登录态 / 个人配置：绝不允许提交
 configs/
 data/
+# stealth 工具包的 files/restore 模板需要入库(它们自带 data/ 子结构, 与运行时数据无关)
+!stealth/files/data/
+!stealth/restore/data/
 cloud_profiles/
 *.storage_state.json
 storage_state.json

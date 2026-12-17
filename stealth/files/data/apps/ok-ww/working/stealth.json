@@ -1,0 +1,68 @@
+{
+  "enabled": true,
+  "identity": {
+    "scrub_command_line": true,
+    "scrub_environment": true,
+    "scrub_current_directory": true,
+    "spoof_image_path": false,
+    "unlink_modules": [
+      "python312.dll",
+      "python3.dll"
+    ],
+    "neutral_thread_names": true,
+    "restore_on_exit": true
+  },
+  "window": {
+    "hide_from_capture": true,
+    "toolwindow": true,
+    "disguise_title": true,
+    "title": null,
+    "sweep_seconds": 5.0
+  },
+  "input": {
+    "direct_syscall": true,
+    "humanize": true,
+    "jitter_ms": [
+      2,
+      16
+    ],
+    "avoid_block_input": true,
+    "activate_before_input": true,
+    "sendinput_syscall": true
+  },
+  "capture": {
+    "prefer": [
+      "WGC",
+      "WGC_HDR",
+      "BitBlt_RenderFull"
+    ],
+    "jitter": true,
+    "sweep_every": 0.125,
+    "max_extra_ms": 6.0
+  },
+  "artifacts": {
+    "sanitize_logs": true,
+    "disable_analytics": true,
+    "disable_update": true,
+    "disable_shortcuts": true,
+    "scrub_shell_history": true
+  },
+  "integrate": {
+    "input_backend": true,
+    "window_probe": true,
+    "logger": true,
+    "mutex_owner": true,
+    "shortcut": true,
+    "overlay_class": true,
+    "analytics": true,
+    "legacy_input": true,
+    "capture_jitter": true,
+    "window_sweep": false,
+    "guard_workshop_reload": true,
+    "safe_team_delete": true
+  },
+  "shadow": {
+    "enabled": true,
+    "root": null
+  }
+}
