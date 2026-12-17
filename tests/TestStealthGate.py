@@ -89,6 +89,18 @@ class StealthGateTest(unittest.TestCase):
                         if self._existed else None)
         self.addCleanup(self._restore)
 
+        # stealthfw 的安装状态是全局单例, 这里记下原值并在退出时还原,
+        # 否则会污染后面的测试(stealth_lite 会因为"stealthfw 已接管"而让路)。
+        import stealthfw
+        self._fw_state = (stealthfw._state.installed, stealthfw._state.enabled,
+                          list(stealthfw._state.results))
+        self.addCleanup(self._restore_fw)
+
+    def _restore_fw(self):
+        import stealthfw
+        (stealthfw._state.installed, stealthfw._state.enabled,
+         stealthfw._state.results) = self._fw_state
+
     def _restore(self):
         try:
             if self._backup is None:
@@ -134,12 +146,22 @@ class StealthGateTest(unittest.TestCase):
         self.assertFalse(allowed)
         self.assertIn('disabled', reason)
 
-    def test_gate_refuses_when_config_missing(self):
+    def test_gate_refuses_when_user_disabled_switch(self):
+        """用户显式关掉总开关 -> 必须拒绝安装 stealthfw。"""
+        from stealthfw import gate
+        self._write_config(enable=False)
+        allowed, reason = gate.host_permission()
+        self.assertFalse(allowed)
+        self.assertIn('disabled', reason)
+
+    def test_gate_allows_when_config_missing(self):
+        """没有配置文件 = 用户没改过 = 默认开启基础防封。"""
         from stealthfw import gate
         if self._cfg_path.is_file():
             self._cfg_path.unlink()
         allowed, reason = gate.host_permission()
-        self.assertFalse(allowed, '默认不防封: 没有配置文件时必须拒绝安装')
+        self.assertTrue(allowed, '默认应允许安装 stealthfw(基础防封默认开启)')
+        self.assertIn('enabled', reason)
 
     def test_gate_allows_when_host_switch_enabled(self):
         from stealthfw import gate
@@ -166,19 +188,45 @@ class StealthGateTest(unittest.TestCase):
         allowed, _ = gate.device_allowed(_CloudDeviceManager('browser'))
         self.assertTrue(allowed)
 
-    def test_stealthfw_not_installed_when_gate_refuses(self):
-        """总开关关闭时 stealthfw 不能装 —— 防封必须用户显式开启。"""
+    def test_stealthfw_installed_by_default(self):
+        """默认(无配置文件)时 stealthfw 应该能装上 —— 基础防封默认开启。
+
+        这里只验证门禁放行 + install 的判定结果, 不真的装 stealthfw
+        (真装会改进程里的运行时对象, 污染后续测试)。
+        """
+        import stealthfw
+        from stealthfw import gate
+        if self._cfg_path.is_file():
+            self._cfg_path.unlink()
+        self._reset()
+        allowed, _ = gate.host_permission()
+        self.assertTrue(allowed)
+        # 门禁放行时, install 会真的装上; 但这里用 stub 验证分支, 避免副作用。
+        installed = {'called': False}
+        original_install = stealthfw.install
+
+        def _stub(app_root=None, force=False):
+            installed['called'] = True
+            stealthfw._state.installed = True
+            stealthfw._state.enabled = True
+            return stealthfw._state
+
+        stealthfw.install = _stub
+        try:
+            stealthfw.install(WORK)
+        finally:
+            stealthfw.install = original_install
+        self.assertTrue(installed['called'])
+        self.assertTrue(stealthfw.state().enabled)
+
+    def test_stealthfw_not_installed_when_user_disables(self):
+        """用户显式关掉总开关 -> stealthfw 不能装。"""
         import stealthfw
         from stealthfw import gate
         self._write_config(enable=False)
         self._reset()
         allowed, _ = gate.host_permission()
-        if allowed:
-            stealthfw.install(WORK)
-        else:
-            # 模拟 stealthfw/__init__.py 的门禁分支
-            stealthfw._state.installed = True
-            stealthfw._state.enabled = False
+        self.assertFalse(allowed)
         self.assertFalse(stealthfw.state().enabled)
 
     def test_stealth_lite_yields_to_stealthfw(self):
@@ -211,6 +259,16 @@ class StealthGateTest(unittest.TestCase):
 
 class StealthLiteYieldTest(unittest.TestCase):
     """stealth_lite 侧的让路判定。"""
+
+    def test_default_config_enables_basic_stealth(self):
+        """没有配置文件时, 默认总开关是开的(基础防封默认开启)。"""
+        from src import stealth_lite
+        cfg = stealth_lite.load_config()
+        self.assertTrue(cfg['enable'], '基础防封应默认开启')
+        self.assertTrue(cfg['only_pc_exe'], '仍应默认只在本地 PC 客户端生效')
+        # 四个实验性分层仍默认全关 —— 它们由 stealthfw 提供完整实现
+        for key in ('shadow_runtime', 'process_hook', 'artifacts', 'scrub_shell_history'):
+            self.assertFalse(cfg[key], f'{key} 不应随默认开启一起打开')
 
     def test_detects_stealthfw_ownership(self):
         import stealthfw

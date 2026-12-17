@@ -600,7 +600,7 @@ def save_config(cfg: dict) -> str:
     原子写（临时文件 + os.replace），不会留下半截 JSON。返回写入路径。
     """
     data = {
-        'enable': bool(cfg.get('enable', False)),
+        'enable': bool(cfg.get('enable', True)),
         'only_pc_exe': bool(cfg.get('only_pc_exe', True)),
         'shadow_runtime': bool(cfg.get('shadow_runtime', False)),
         'process_hook': bool(cfg.get('process_hook', False)),
@@ -619,14 +619,21 @@ def save_config(cfg: dict) -> str:
 
 
 def load_config() -> dict:
-    """读配置。默认四层全关、only_pc_exe=true；读失败按默认，绝不抛异常。
+    """读配置。默认总开关开（基础防封）、only_pc_exe=true；读失败按默认，绝不抛异常。
+
+    默认值说明：
+    * ``enable`` 默认 **True** —— 基础防封默认开启。移植进来的 stealthfw 装在
+      stealth_main.py（防封版启动器），它读这份配置的 ``enable`` 决定是否安装；
+      默认开启后用户不需要先去设置页勾选，直接用「启动-防封版.cmd」即可。
+    * 四个分层仍默认全关 —— 那是本模块自己实验性的低侵入层，不随默认开启一起装。
+      stealthfw 自己提供完整实现（拟人化 P1~P4 + 影子运行时），优先级更高。
 
     旧格式（只有 enable/only_pc_exe，无任何层开关键）且 enable=true 时，
     自动启用 artifacts + process_hook 的"输入抖动"以还原 v1.9.x 行为；
     shadow_runtime 永远不因旧格式自动开启。
     """
     result = {
-        'enable': False,
+        'enable': True,
         'only_pc_exe': True,
         'shadow_runtime': False,
         'process_hook': False,
@@ -642,7 +649,7 @@ def load_config() -> dict:
             data = json.load(handle)
         if not isinstance(data, dict):
             return result
-        result['enable'] = bool(data.get('enable', False))
+        result['enable'] = bool(data.get('enable', True))
         result['only_pc_exe'] = bool(data.get('only_pc_exe', True))
         result['scrub_shell_history'] = bool(data.get('scrub_shell_history', False))
         layer_keys = ('shadow_runtime', 'process_hook', 'artifacts')

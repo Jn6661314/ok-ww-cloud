@@ -9,7 +9,17 @@
 
 ---
 
-## 2026-12-17 未发布：对齐官方 v3.8.31 + 移植 OKWW-GB 防封层(stealthfw v2)
+## 2026-12-17 v1.10.4：基础防封默认开启 + 官方 v3.8.31 对齐 + stealthfw 移植
+
+- 基础防封默认开启：`stealth_lite.load_config()` 的 `enable` 默认改为 true，`gate.host_permission()` 在配置文件不存在时改为允许（用户没改过 = 默认开）。用「启动-防封版.cmd」启动即自动装上 stealthfw + 影子运行时，不再需要先去设置页勾总开关；用户显式取消勾选则整体不装。四个实验性分层仍默认全关（stealthfw 提供完整实现，优先级更高）。
+- 打包内容新增：`stealth/` 工具包（apply.ps1 / run.ps1 / Run-OkWW.cmd / files / restore）、包根「启动-防封版.cmd」与「防封版启动说明.txt」；`stealthfw/` + `stealth_main.py` + `src/restart_helper.py` 纳入 restore 清单。
+- 官方 v3.8.31 对齐：补齐此前漏合的多账号配置依赖（`MultiAccountConfigTask.py` / `RuntimeTaskConfig.py`，MultiAccountConfigTab 之前 import 会失败），`config.py` 框架版本号 v3.8.24 → v3.8.31；深度定制的 cloud_compat / RahaiBlocks / click_on_book_target 保留我们的更强版本。
+- 防封层移植：整套 stealthfw（17 模块）+ 影子运行时 + P1~P4 拟人化，零修改 ok 框架源码；`stealth/restore` 里的定制文件已替换为我们的版本（-Restore 只卸防封不毁定制）。
+- stealthfw 与宿主减特征开关双向约束：安装前读宿主总开关（关闭则不装）、Globals 里设备模式确定后非本地 PC 则运行期撤防、stealth_lite 检测到 stealthfw 已接管则整体让路，避免两套互相覆盖。
+- 设置支持热切换与一键重启：进程内 hook / 痕迹清理可热切换，影子运行时与总开关等进程级改动走「重启生效」（用 sys.orig_argv 重建命令，影子版重启后仍走影子链路并保留提权）。
+- 验证：影子宿主自检 13 项全 OK / 0 暴露面；五场景门禁实测全 PASS；热切换装上/卸掉/再装上实测正常；全量 1214 项测试通过（6 跳过）。
+
+## 2026-12-17 已并入 v1.10.4：对齐官方 v3.8.31 + 移植 OKWW-GB 防封层(stealthfw v2)
 
 - 官方 v3.8.31 合入：核对 v3.8.24→v3.8.31 的真实增量，核心 bug 修复（CD 暗态 OCR、云游戏分辨率/兼容模式、浏览器优先级、登录秘境退出、多账号配置）此前已合入；本次补齐漏合的两个依赖 `src/task/MultiAccountConfigTask.py`、`src/task/account/RuntimeTaskConfig.py`（MultiAccountConfigTab 之前 import 会失败），框架版本号 config.py 同步到 v3.8.31。深度定制的 cloud_compat/RahaiBlocks/click_on_book_target 保留我们的更强版本，不被官方覆盖。
 - 防封层移植：从 OKWW-GB v3.8.31.03 引入整套 `stealthfw/`（17 文件）+ `stealth_main.py`/`stealth.json` + `stealth/` 工具包（apply.ps1/run.ps1/Run-OkWW.cmd/files/restore），含最新拟人化 P1~P4。运行时属性替换，零修改 ok 框架源码；restore 备份目录里的三个定制文件已替换成我们的版本，-Restore 只卸防封不毁定制。

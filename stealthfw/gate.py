@@ -11,8 +11,9 @@
 * :func:`device_allowed` —— 设备模式确定后再判一次（云游戏/投屏/远控等场景禁用）；
 * :func:`host_layers` —— 宿主已经接管了哪些层，stealthfw 据此让路。
 
-约定：宿主开关 ``enable`` 为 false（默认）时，stealthfw 整体不安装——
-防封层必须由用户显式开启，不做「默认开启」。
+约定：宿主开关 ``enable`` 默认为 true（基础防封默认开启），用户可在设置页关掉；
+关掉后 stealthfw 整体不安装。``only_pc_exe`` 默认 true：云游戏 / 手机投屏 /
+远控串流这些场景不做伪装（没有本地 ACE，且伪装会干扰投屏定位与云端分辨率）。
 """
 
 from __future__ import annotations
@@ -47,16 +48,19 @@ def host_permission() -> tuple[bool, str]:
 
     返回 ``(allowed, reason)``：
 
-    * 配置文件不存在 → 拒绝（默认不防封，需用户显式打开减特征设置的总开关）；
-    * ``enable`` 为 false → 拒绝；
+    * 配置文件不存在 → 允许（宿主默认总开关是开的，见 ``stealth_lite.load_config``
+      的默认值 enable=True），此时走默认配置；
+    * 配置文件存在且 ``enable`` 为 false → 拒绝（用户显式关掉了）；
     * 其它情况 → 允许。
     """
     path = host_config_path()
     if not os.path.isfile(path):
-        return False, 'host switch not configured (default off)'
-    cfg = host_config()
-    if not cfg.get('enable'):
-        return False, 'host switch disabled'
+        # 没有配置文件 = 用户没改过 = 用默认（默认开启基础防封）。
+        cfg = {}
+    else:
+        cfg = host_config()
+    if not cfg.get('enable', True):
+        return False, 'host switch disabled by user'
     return True, 'host switch enabled'
 
 

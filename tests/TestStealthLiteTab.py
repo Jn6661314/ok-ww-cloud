@@ -52,9 +52,10 @@ class TestStealthLiteConfigIO(unittest.TestCase):
         self.assertFalse(loaded['_legacy'])
         self.assertFalse(loaded['shadow_runtime'])
 
-    def test_defaults_all_off_except_only_pc_exe(self):
+    def test_defaults_enable_on_layers_off(self):
+        """默认: 总开关开(基础防封默认开启), 只有 only_pc_exe 开, 四个分层全关。"""
         loaded = stealth_lite.load_config()
-        self.assertFalse(loaded['enable'])
+        self.assertTrue(loaded['enable'])
         self.assertTrue(loaded['only_pc_exe'])
         for key in ('shadow_runtime', 'process_hook', 'artifacts', 'scrub_shell_history'):
             self.assertFalse(loaded[key])
@@ -85,7 +86,7 @@ class TestStealthLiteTabUI(unittest.TestCase):
 
     def test_tab_defaults_match_config(self):
         tab = StealthLiteTab()
-        self.assertFalse(tab.checkboxes['enable'].isChecked())
+        self.assertTrue(tab.checkboxes['enable'].isChecked())
         self.assertTrue(tab.checkboxes['only_pc_exe'].isChecked())
         self.assertFalse(tab.checkboxes['shadow_runtime'].isChecked())
 
@@ -111,10 +112,12 @@ class TestStealthLiteTabUI(unittest.TestCase):
         self.assertFalse(loaded['shadow_runtime'])
 
     def test_tab_reload_discards_unsaved_changes(self):
+        """重载丢弃未保存的改动: 改成 False 后重载, 应回到配置里的默认(True)。"""
         tab = StealthLiteTab()
-        tab.checkboxes['enable'].setChecked(True)
+        tab.checkboxes['enable'].setChecked(False)
         tab._reload()
-        self.assertFalse(tab.checkboxes['enable'].isChecked())
+        self.assertEqual(tab.checkboxes['enable'].isChecked(),
+                         stealth_lite.load_config()['enable'])
 
     def test_status_shows_config_path(self):
         tab = StealthLiteTab()

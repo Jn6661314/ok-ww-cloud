@@ -122,9 +122,10 @@ class LoadConfigTest(unittest.TestCase):
             return sl.load_config()
 
     def test_missing_file_is_default(self):
+        """没有配置文件时: 总开关默认开(基础防封默认开启), 四个实验性分层默认全关。"""
         with tempfile.TemporaryDirectory() as d:
             cfg = self._load(d)
-            self.assertFalse(cfg['enable'])
+            self.assertTrue(cfg['enable'])
             self.assertTrue(cfg['only_pc_exe'])
             self.assertFalse(cfg['shadow_runtime'])
             self.assertFalse(cfg['process_hook'])
@@ -174,9 +175,10 @@ class LoadConfigTest(unittest.TestCase):
             self.assertTrue(self._load(d)['scrub_shell_history'])
 
     def test_bad_json_is_default(self):
+        """配置损坏时按默认处理: 总开关开, 分层全关。"""
         with tempfile.TemporaryDirectory() as d:
             write_cfg(d, 'not json {')
-            self.assertFalse(self._load(d)['enable'])
+            self.assertTrue(self._load(d)['enable'])
 
     def test_enable_false(self):
         with tempfile.TemporaryDirectory() as d:
