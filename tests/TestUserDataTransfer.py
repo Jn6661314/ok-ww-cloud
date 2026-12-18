@@ -127,6 +127,26 @@ class UserDataTransferTest(unittest.TestCase):
         self.assertTrue(path.name.startswith('okww-config-'))
         self.assertTrue(path.name.endswith('.zip'))
 
+    def test_ui_resolves_working_dir(self):
+        """回归：UI 的 _working_dir 必须指到 working 根，不能是 src/gui。
+
+        曾经返回 src/gui，导致导出 zip 里只有空 manifest（files=0）。
+        """
+        from src.gui.UserDataTab import resolve_working_dir
+        tab_file = self.working / 'src' / 'gui' / 'UserDataTab.py'
+        tab_file.parent.mkdir(parents=True)
+        tab_file.write_text('', encoding='utf-8')
+        self.assertEqual(resolve_working_dir(tab_file), self.working)
+
+    def test_export_from_wrong_dir_is_empty_regression(self):
+        """回归佐证：旧代码把 src/gui 当 working，导出必然是空包。"""
+        self._seed()
+        wrong_root = self.working / 'src' / 'gui'
+        wrong_root.mkdir(parents=True, exist_ok=True)
+        result = udt.export_config(wrong_root, self.root / 'wrong.zip')
+        self.assertEqual(result['files'], 0, '从 src/gui 导出应该拿到 0 个文件')
+        self.assertEqual(result['dirs'], [])
+
 
 if __name__ == '__main__':
     unittest.main()

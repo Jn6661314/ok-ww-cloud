@@ -9,6 +9,15 @@
 
 ---
 
+## 2026-12-18 v1.10.6：修复配置导出空包
+
+- 修复 `src/gui/UserDataTab.py` 的 `_working_dir()`：原来返回 `working/src/gui`，导致导出时在该目录找不到 configs/、cache/playwright/，zip 里只有空 manifest（files=0）。改为从 `<working>/src/gui/UserDataTab.py` 正确上溯到 working，并抽成 `resolve_working_dir()` 纯函数 + 2 项回归测试。
+- 实测：修复后导出 2966 文件 / 341 MB（之前 0）；状态栏正确显示各目录文件数。
+- 顺带修复 `tests/TestCocoBattleSwitch.py` 依赖真实 configs 的脆弱断言（改为纯内存 Config）。
+- 全量 1231 项通过（6 跳过）。
+
+---
+
 ## 2026-12-18 v1.10.5：配置一键导出/导入 + 云游戏防封半装修复
 
 - 新增 `src/user_data_transfer.py` + 设置页「配置备份 / 迁移」（`src/gui/UserDataTab.py`）：一键导出账号配置成 zip（configs/**、cache/playwright/** 浏览器登录态、cloud_profiles/**），导入前自动备份当前数据、拒绝 `../` 路径穿越；纯本地文件复制，不读写账号内容到网络。解决「换包要手动搬登录态」的痛点（此前 `tools/migrate_user_data.py` 只覆盖 storage_state.json，漏了 cache/playwright 整个目录）。

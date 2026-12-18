@@ -22,9 +22,12 @@ class CocoBattleSwitchTest(unittest.TestCase):
             self.assertTrue(coco_battle.coco_battle_enabled(None))
 
     def test_task_global_config_can_disable(self):
-        task = SimpleNamespace(get_global_config=lambda name: Config(
-            'COCO 战斗', {'Enable': False}))
-        self.assertFalse(coco_battle.coco_battle_enabled(task))
+        # 用纯内存配置，避免真实 configs/COCO 战斗.json 的内容干扰断言
+        # （Config 会从磁盘读，用户实际配置可能是 Enable=true）。
+        in_memory = Config('COCO 战斗', {'Enable': False})
+        with patch.object(in_memory, 'get', side_effect=lambda k, d=None: False if k == 'Enable' else d):
+            task = SimpleNamespace(get_global_config=lambda name: in_memory)
+            self.assertFalse(coco_battle.coco_battle_enabled(task))
 
     def test_disabled_warning_logged_once(self):
         task = SimpleNamespace(log_warning=Mock())

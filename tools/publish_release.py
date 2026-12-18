@@ -28,6 +28,7 @@ RELEASES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 
 # git tag -> (release 标题, 目标 commit)
 PLAN = [
+    ('v1.10.6', 'v1.10.6 · 修复「配置备份/迁移」导出空包（working 目录定位错误） / Fix empty config export (wrong working dir)', 'HEAD'),
     ('v1.10.5', 'v1.10.5 · 设置页一键导出/导入账号配置（含浏览器登录态）+ 修复云游戏防封半装状态 / One-click config export/import (incl. browser login state) + fix cloud-play half-disabled stealth state', 'HEAD'),
     ('v1.10.4', 'v1.10.4 · 基础防封默认开启（stealthfw 防封层 + 影子运行时，支持热切换与一键重启） / Basic stealth enabled by default (stealthfw + shadow runtime, with hot-switch and one-click restart)', 'HEAD'),
     ('v1.10.3', 'v1.10.3 · 修复投屏锁定模板导致所有任务崩溃的 bug（模板移出 feature 目录） / Fix all-tasks crash caused by phone-mirror template in the feature folder', 'HEAD'),
@@ -120,6 +121,10 @@ PLAN = [
 # tag -> [(本地文件, 附件显示名)]; 只在发布时上传, 同名附件已存在会先删后传(幂等)。
 # 路径相对仓库根目录, 允许 ../ 指到仓库外(成品包不放进 git)。
 ASSETS = {
+    'v1.10.6': [
+        ('../_pkg/ok-ww-custom-v1.10.6-full.7z', 'ok-ww-custom-v1.10.6-full.7z'),
+        ('dist/update-manifest.json', 'update-manifest.json'),
+    ],
     'v1.10.5': [
         ('../_pkg/ok-ww-custom-v1.10.5-full.7z', 'ok-ww-custom-v1.10.5-full.7z'),
         ('dist/update-manifest.json', 'update-manifest.json'),

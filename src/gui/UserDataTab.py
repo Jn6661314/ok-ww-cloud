@@ -17,6 +17,23 @@ from ok.ui.qt.widget.CustomTab import CustomTab
 from src import user_data_transfer as udt
 
 
+def resolve_working_dir(tab_file: Path) -> Path:
+    """从 ``<working>/src/gui/UserDataTab.py`` 反推 working 根目录。
+
+    抽成纯函数便于测试：UI 的 ``_working_dir()`` 与回归测试共用同一份逻辑，
+    避免再次出现"少上溯两级导致导出空包"的问题。
+    """
+    path = Path(tab_file).resolve()
+    # path.parents[0]=src/gui, [1]=src, [2]=working
+    if path.name == 'UserDataTab.py' and path.parent.name == 'gui' and path.parent.parent.name == 'src':
+        return path.parents[2]
+    # 兜底：按目录特征向上找含 configs/ 或 cache/ 的 working 根
+    for parent in path.parents:
+        if (parent / 'configs').is_dir() or (parent / 'cache').is_dir():
+            return parent
+    return path.parent
+
+
 class UserDataTab(CustomTab):
     """配置备份 / 迁移页。"""
 
@@ -60,8 +77,8 @@ class UserDataTab(CustomTab):
         self._refresh_status()
 
     def _working_dir(self) -> Path:
-        """当前 working 目录 = 本文件所在目录。"""
-        return Path(__file__).resolve().parent
+        """working 根目录（见 resolve_working_dir）。"""
+        return resolve_working_dir(Path(__file__))
 
     def _refresh_status(self):
         working = self._working_dir()
