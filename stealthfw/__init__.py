@@ -319,21 +319,30 @@ def configure(config) -> dict:
         return {}
 
     applied = {}
+    # 记录被改动的原值, 供 disable() 运行期撤防时还原。
+    # 云游戏/投屏场景下设备模式要到 Globals 里才确定, 那时 configure 已经改过
+    # config 了; 不还原的话会留下半装状态(StealthPostMessage 输入后端仍在,
+    # 但 patch 已被卸掉), 干扰浏览器/云游戏的输入与登录态。
+    restore = _state.__dict__.setdefault("_config_restore", [])
     windows = config.get("windows")
     if isinstance(windows, dict):
         if enabled("integrate.input_backend", True):
             from stealthfw.backends import StealthPostMessage
+            restore.append((windows, "interaction", windows.get("interaction")))
             windows["interaction"] = [StealthPostMessage, "PostMessage", "Pynput"]
             applied["interaction"] = "StealthPostMessage"
         if windows.get("capture_method"):
+            restore.append((windows, "capture_method", windows["capture_method"]))
             windows["capture_method"] = capture_guard.reorder(windows["capture_method"])
             applied["capture_method"] = windows["capture_method"]
     if enabled("window.disguise_title", True):
         title = setting("window.title") or naming.get("gui_title")
         if title:
+            restore.append((config, "gui_title", config.get("gui_title")))
             config["gui_title"] = title
             applied["gui_title"] = title
     if enabled("artifacts.disable_analytics", True):
+        restore.append((config, "analytics", config.get("analytics")))
         config["analytics"] = None
         applied["analytics"] = "disabled"
     # 放在 configure 里而不是 install 里：这里是 ok 已经导入、Qt 还没建窗口的时点，
@@ -381,6 +390,17 @@ def disable(reason: str = "") -> bool:
     if not _state.enabled:
         return False
     logger.info("stealthfw disabled at runtime: %s", reason or "unspecified")
+
+    # 先还原 configure() 对 config 的注入: 输入后端/采集顺序/窗口标题/遥测。
+    # 云游戏/投屏场景下不还原会留下半装状态, 干扰浏览器输入与登录态。
+    restore = list(getattr(_state, "_config_restore", []) or [])
+    for holder, key, original in reversed(restore):
+        try:
+            holder[key] = original
+        except Exception:
+            logger.debug("stealthfw disable: config restore %s failed", key, exc_info=True)
+    _state._config_restore = []
+
     try:
         from stealthfw import adapters
         adapters.uninstall()
