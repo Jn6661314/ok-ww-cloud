@@ -569,6 +569,8 @@ config = {
     # 自定义轴（队伍代码/队伍工坊）：ok-ww 历史版本自带，现以自定义页签形式保留。
     'custom_tabs': [
         ["src.gui.CharacterCodeTab", "CharacterCodeTab"],
+        # 配置备份/迁移：一键导出/导入账号登录态与多账号配置（换新版本包时用）
+        ["src.gui.UserDataTab", "UserDataTab"],
         # 自动打本页与深塔/矩阵/海墟任务改由 ok_import/ok_coco_battle 插件注册；
         # 宿主不再直接注册，插件停用时任务与页签都不加载。
         # 减特征设置：界面勾选框写 stealth_lite.json，重启生效（默认全关）

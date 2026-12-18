@@ -1,0 +1,132 @@
+"""用户配置一键导出/导入的回归测试。"""
+import hashlib
+import tempfile
+import unittest
+from pathlib import Path
+
+from src import user_data_transfer as udt
+
+
+def fingerprint(root: Path, rel: str) -> dict:
+    """对某个相对目录下所有文件做 sha256 映射。"""
+    base = root / rel
+    if not base.is_dir():
+        return {}
+    result = {}
+    for path in sorted(base.rglob('*')):
+        if path.is_file():
+            result[path.relative_to(base).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return result
+
+
+class UserDataTransferTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.working = self.root / 'working'
+        self.working.mkdir()
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _seed(self):
+        """造一些典型用户数据。"""
+        (self.working / 'configs').mkdir()
+        (self.working / 'configs' / 'MultiAccountConfig.json').write_text(
+            '{"accounts": [{"account_key": "135"}]}', encoding='utf-8')
+        (self.working / 'configs' / 'cloud_browser.json').write_text(
+            '{"active_account": "135"}', encoding='utf-8')
+        (self.working / 'cache' / 'playwright').mkdir(parents=True)
+        (self.working / 'cache' / 'playwright' / '.okww_account').write_text(
+            '{"account": "135"}', encoding='utf-8')
+        (self.working / 'cache' / 'playwright' / 'storage_state.json').write_text(
+            '{"cookies": [{"name": "test"}]}', encoding='utf-8')
+        (self.working / 'data' / 'cloud_profiles').mkdir(parents=True)
+        (self.working / 'data' / 'cloud_profiles' / '135' / 'storage_state.json').parent.mkdir(parents=True, exist_ok=True)
+        (self.working / 'data' / 'cloud_profiles' / '135' / 'storage_state.json').write_text(
+            '{"cookies": []}', encoding='utf-8')
+        # 一个不该被导出的文件
+        (self.working / 'logs').mkdir()
+        (self.working / 'logs' / 'ok-script.log').write_text('log', encoding='utf-8')
+
+    def test_export_import_round_trip(self):
+        self._seed()
+        before = {rel: fingerprint(self.working, rel) for rel in udt.COPY_DIRS}
+        archive = self.root / 'export.zip'
+
+        result = udt.export_config(self.working, archive)
+        self.assertGreater(result['files'], 0)
+        self.assertTrue(archive.is_file())
+        self.assertIn('configs', result['dirs'])
+        self.assertIn('cache/playwright', result['dirs'])
+
+        info = udt.inspect_archive(archive)
+        self.assertEqual(info['version'], 1)
+        self.assertGreater(info['files'], 0)
+
+        # 清空用户数据，模拟换到新包
+        for rel in udt.COPY_DIRS:
+            target = self.working / rel
+            if target.is_dir():
+                import shutil
+                shutil.rmtree(target)
+
+        imported = udt.import_config(self.working, archive)
+        self.assertGreater(imported['files'], 0)
+        after = {rel: fingerprint(self.working, rel) for rel in udt.COPY_DIRS}
+        self.assertEqual(before, after, '导出再导入后所有用户数据应完全一致')
+
+    def test_import_backs_up_existing_data(self):
+        self._seed()
+        archive = self.root / 'export.zip'
+        udt.export_config(self.working, archive)
+
+        # 改掉当前配置，导入后应能从备份找回
+        (self.working / 'configs' / 'cloud_browser.json').write_text(
+            '{"active_account": "CHANGED"}', encoding='utf-8')
+        result = udt.import_config(self.working, archive)
+        backup = Path(result['backup'])
+        self.assertTrue(backup.is_dir(), '导入前应生成备份')
+        self.assertIn('configs', [p.relative_to(backup).as_posix() for p in backup.rglob('*') if p.is_file()][0])
+        self.assertEqual(
+            (self.working / 'configs' / 'cloud_browser.json').read_text(encoding='utf-8'),
+            '{"active_account": "135"}',
+        )
+
+    def test_logs_not_exported(self):
+        self._seed()
+        archive = self.root / 'export.zip'
+        udt.export_config(self.working, archive)
+        import zipfile
+        with zipfile.ZipFile(archive) as zf:
+            names = zf.namelist()
+        self.assertFalse(any('logs' in n for n in names), '日志不该被导出')
+
+    def test_inspect_rejects_non_export_zip(self):
+        archive = self.root / 'random.zip'
+        import zipfile
+        with zipfile.ZipFile(archive, 'w') as zf:
+            zf.writestr('foo.txt', 'bar')
+        with self.assertRaises(ValueError):
+            udt.inspect_archive(archive)
+
+    def test_import_ignores_path_traversal(self):
+        """恶意 zip 里的 .. 路径不得写到 working 外面。"""
+        archive = self.root / 'evil.zip'
+        import zipfile
+        with zipfile.ZipFile(archive, 'w') as zf:
+            import json
+            zf.writestr(udt.MANIFEST_NAME, json.dumps({'version': 1, 'dirs': ['configs']}))
+            zf.writestr('../escaped.txt', 'should not escape')
+        udt.import_config(self.working, archive)
+        self.assertFalse((self.root / 'escaped.txt').exists(), '不得写到 working 外面')
+
+    def test_default_export_path_on_desktop(self):
+        path = udt.default_export_path(self.working)
+        self.assertEqual(path.parent, Path.home() / 'Desktop')
+        self.assertTrue(path.name.startswith('okww-config-'))
+        self.assertTrue(path.name.endswith('.zip'))
+
+
+if __name__ == '__main__':
+    unittest.main()

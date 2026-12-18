@@ -292,6 +292,9 @@ RELATIVE_FILES = [
     'src/gui/EndgamePlanTab.py',
     # 减特征设置页：界面勾选框（四层开关默认全关，改完重启生效）
     'src/gui/StealthLiteTab.py',
+    # 配置备份/迁移页：一键导出/导入账号登录态与多账号配置
+    'src/gui/UserDataTab.py',
+    'src/user_data_transfer.py',
     'src/char/CustomCharLoader.py',
     'src/char/CharFactory.py',
     # 自动打本执行层（深塔垂直切片）：coco-ww v2.0.0 AGPL-3.0, 同步自 MaaWuwa-WSL2 v0.2.0。
