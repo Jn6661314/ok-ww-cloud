@@ -9,6 +9,14 @@
 
 ---
 
+## 2026-12-18 v1.10.5：配置一键导出/导入 + 云游戏防封半装修复
+
+- 新增 `src/user_data_transfer.py` + 设置页「配置备份 / 迁移」（`src/gui/UserDataTab.py`）：一键导出账号配置成 zip（configs/**、cache/playwright/** 浏览器登录态、cloud_profiles/**），导入前自动备份当前数据、拒绝 `../` 路径穿越；纯本地文件复制，不读写账号内容到网络。解决「换包要手动搬登录态」的痛点（此前 `tools/migrate_user_data.py` 只覆盖 storage_state.json，漏了 cache/playwright 整个目录）。
+- 修复云游戏/手机投屏场景防封「半装」：`stealthfw.configure()` 注入的 config（interaction/capture_method/gui_title/analytics）现在记录原值，`disable()` 逆序还原，避免 StealthPostMessage 残留干扰浏览器输入与云鸣潮多账号登录。新增 `tests/TestStealthConfigRestore.py`。
+- 全量 1229 项测试通过（6 跳过）。提交 aa8ff84 / 8f5c3d8。
+
+---
+
 ## 2026-12-17 v1.10.4：基础防封默认开启 + 官方 v3.8.31 对齐 + stealthfw 移植
 
 - 基础防封默认开启：`stealth_lite.load_config()` 的 `enable` 默认改为 true，`gate.host_permission()` 在配置文件不存在时改为允许（用户没改过 = 默认开）。用「启动-防封版.cmd」启动即自动装上 stealthfw + 影子运行时，不再需要先去设置页勾总开关；用户显式取消勾选则整体不装。四个实验性分层仍默认全关（stealthfw 提供完整实现，优先级更高）。
