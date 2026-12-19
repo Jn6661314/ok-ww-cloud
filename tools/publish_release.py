@@ -28,6 +28,7 @@ RELEASES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 
 # git tag -> (release 标题, 目标 commit)
 PLAN = [
+    ('v1.10.8', 'v1.10.8 · 修复设置页空白 + 去重备份页签 + 深度融合官方 v3.8.32-35 加固 / Fix blank Settings page, dedupe backup tab, deep-merge official v3.8.32-35 hardening', 'HEAD'),
     ('v1.10.7', 'v1.10.7 · 云鸣潮光标/转向设置 + 聚落耐心 + 配置备份进设置 + 官方 v3.8.35 增量 / Cloud cursor & camera settings, nest patience, config backup in settings, official v3.8.35 merge', 'HEAD'),
     ('v1.10.6', 'v1.10.6 · 修复「配置备份/迁移」导出空包（working 目录定位错误） / Fix empty config export (wrong working dir)', 'HEAD'),
     ('v1.10.5', 'v1.10.5 · 设置页一键导出/导入账号配置（含浏览器登录态）+ 修复云游戏防封半装状态 / One-click config export/import (incl. browser login state) + fix cloud-play half-disabled stealth state', 'HEAD'),
