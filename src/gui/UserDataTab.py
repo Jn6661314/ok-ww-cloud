@@ -1,20 +1,27 @@
-"""设置页里的「配置备份 / 迁移」——一键导出、导入用户配置。
+"""配置备份 / 迁移 —— 一键导出、导入用户配置。
 
 只搬用户数据（账号登录态、多账号配置、键位校准），不碰任何代码。
-导出为桌面上的 zip；导入时先把当前数据备份到 _userdata_backup_<时间戳>，
-再覆盖式还原，完成后提示重启。核心逻辑在 src/user_data_transfer.py。
+导出为 zip；导入时先把当前数据备份到 _userdata_backup_<时间戳>，再覆盖还原。
+
+本文件提供两个入口：
+- ``UserDataActions``：纯 QWidget（按钮 + 状态），可被设置页内嵌、可被搜索。
+- ``UserDataTab``：包成独立 CustomTab（保留旧入口，兼容已有用户习惯）。
+
+核心逻辑在 src/user_data_transfer.py。
 """
 from pathlib import Path
 
-from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel
+from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from ok import Icon
+from ok import Icon, Logger
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.dialogs import Dialog
 from ok.ui.qt.kit.feedback import show_toast
 from ok.ui.qt.widget.CustomTab import CustomTab
 
 from src import user_data_transfer as udt
+
+logger = Logger.get_logger(__name__)
 
 
 def resolve_working_dir(tab_file: Path) -> Path:
@@ -34,33 +41,11 @@ def resolve_working_dir(tab_file: Path) -> Path:
     return path.parent
 
 
-class UserDataTab(CustomTab):
-    """配置备份 / 迁移页。"""
+class UserDataActions(QWidget):
+    """导出/导入按钮与状态（纯 QWidget，可嵌进设置页）。"""
 
-    @property
-    def name(self):
-        return '配置备份 / 迁移'
-
-    @property
-    def icon(self):
-        return Icon.APPLICATION
-
-    def __init__(self):
-        super().__init__()
-        header = QHBoxLayout()
-        title = QLabel('配置备份 / 迁移')
-        title.setProperty('role', 'subtitle')
-        header.addWidget(title)
-        header.addStretch(1)
-        self.addLayout(header)
-
-        self.add_widget(QLabel(
-            '把账号登录态、多账号配置和键位校准导出成一个 zip，换新版本包时再导入。\n'
-            '不包含任何代码；不读取、不上传你的账号内容。'))
-        self.add_widget(QLabel(
-            '包含：configs/（多账号与任务配置）、cache/playwright/（浏览器登录态）、'
-            'cloud_profiles/。\n不含：源码、日志、截图、Playwright 运行时缓存。'))
-
+    def __init__(self, parent=None):
+        super().__init__(parent)
         row = QHBoxLayout()
         self.export_button = Button('导出配置', icon='download', variant='primary')
         self.import_button = Button('导入配置', icon='share')
@@ -69,12 +54,24 @@ class UserDataTab(CustomTab):
         row.addWidget(self.export_button)
         row.addWidget(self.import_button)
         row.addStretch(1)
-        self.addLayout(row)
 
         self.status_label = QLabel()
         self.status_label.setWordWrap(True)
-        self.add_widget(self.status_label)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addLayout(row)
+        layout.addWidget(self.status_label)
         self._refresh_status()
+
+    def _tr(self, text):
+        try:
+            from ok import og
+            if og.app:
+                return og.app.tr(text)
+        except Exception:
+            pass
+        return text
 
     def _working_dir(self) -> Path:
         """working 根目录（见 resolve_working_dir）。"""
@@ -99,41 +96,41 @@ class UserDataTab(CustomTab):
         working = self._working_dir()
         default = str(udt.default_export_path(working))
         path, _ = QFileDialog.getSaveFileName(
-            self.window(), self.tr('导出配置到'), default, self.tr('Zip 文件 (*.zip)'))
+            self.window(), self._tr('导出配置到'), default, self._tr('Zip 文件 (*.zip)'))
         if not path:
             return
         try:
             result = udt.export_config(working, Path(path))
             size_mb = result['bytes'] / 1048576
             self._toast(
-                self.tr('已导出 {files} 个文件（{size:.1f} MB）到：\n{path}').format(
+                self._tr('已导出 {files} 个文件（{size:.1f} MB）到：\n{path}').format(
                     files=result['files'], size=size_mb, path=path),
-                title=self.tr('导出成功'))
+                title=self._tr('导出成功'))
         except Exception as exc:
-            self.logger.warning(f'user data export failed: {exc}')
-            self._toast(str(exc), title=self.tr('导出失败'), error=True)
+            logger.warning(f'user data export failed: {exc}')
+            self._toast(str(exc), title=self._tr('导出失败'), error=True)
         self._refresh_status()
 
     def _import(self):
         path, _ = QFileDialog.getOpenFileName(
-            self.window(), self.tr('选择配置导出包'), '', self.tr('Zip 文件 (*.zip)'))
+            self.window(), self._tr('选择配置导出包'), '', self._tr('Zip 文件 (*.zip)'))
         if not path:
             return
         try:
             info = udt.inspect_archive(Path(path))
         except Exception as exc:
-            self._toast(str(exc), title=self.tr('文件无效'), error=True)
+            self._toast(str(exc), title=self._tr('文件无效'), error=True)
             return
         dialog = Dialog(
             self.window(),
-            self.tr('确认导入配置'),
-            self.tr('将导入 {files} 个文件（约 {size:.1f} MB）。\n\n'
-                    '当前配置会先自动备份，再被覆盖。\n'
-                    '导入完成后请重启 ok-ww。\n\n'
-                    '确定继续吗？').format(
+            self._tr('确认导入配置'),
+            self._tr('将导入 {files} 个文件（约 {size:.1f} MB）。\n\n'
+                     '当前配置会先自动备份，再被覆盖。\n'
+                     '导入完成后请重启 ok-ww。\n\n'
+                     '确定继续吗？').format(
                 files=info.get('files', 0), size=info.get('bytes', 0) / 1048576),
-            ok_text=self.tr('确认导入'),
-            cancel_text=self.tr('取消'),
+            ok_text=self._tr('确认导入'),
+            cancel_text=self._tr('取消'),
         )
         if not dialog.exec():
             return
@@ -141,10 +138,65 @@ class UserDataTab(CustomTab):
         try:
             result = udt.import_config(self._working_dir(), Path(path))
             self._toast(
-                self.tr('已导入 {files} 个文件。\n当前数据备份在：\n{backup}\n\n请重启 ok-ww。').format(
+                self._tr('已导入 {files} 个文件。\n当前数据备份在：\n{backup}\n\n请重启 ok-ww。').format(
                     files=result['files'], backup=result['backup']),
-                title=self.tr('导入成功'))
+                title=self._tr('导入成功'))
         except Exception as exc:
-            self.logger.warning(f'user data import failed: {exc}')
-            self._toast(str(exc), title=self.tr('导入失败'), error=True)
+            logger.warning(f'user data import failed: {exc}')
+            self._toast(str(exc), title=self._tr('导入失败'), error=True)
         self._refresh_status()
+
+
+class UserDataTab(CustomTab):
+    """独立页签入口（兼容旧习惯）。设置页里另有内嵌入口，可被搜索。"""
+
+    @property
+    def name(self):
+        return '配置备份 / 迁移'
+
+    @property
+    def icon(self):
+        return Icon.APPLICATION
+
+    def __init__(self):
+        super().__init__()
+        from PySide6.QtWidgets import QHBoxLayout as _H
+        header = _H()
+        title = QLabel('配置备份 / 迁移')
+        title.setProperty('role', 'subtitle')
+        header.addWidget(title)
+        header.addStretch(1)
+        self.addLayout(header)
+        self.add_widget(QLabel(
+            '把账号登录态、多账号配置和键位校准导出成一个 zip，换新版本包时再导入。\n'
+            '不包含任何代码；不读取、不上传你的账号内容。'))
+        self.actions = UserDataActions()
+        self.add_widget(self.actions)
+
+    # 兼容旧测试/调用：转发到 actions
+    @property
+    def export_button(self):
+        return self.actions.export_button
+
+    @property
+    def import_button(self):
+        return self.actions.import_button
+
+    @property
+    def status_label(self):
+        return self.actions.status_label
+
+    def _working_dir(self):
+        return self.actions._working_dir()
+
+    def _refresh_status(self):
+        return self.actions._refresh_status()
+
+    def _toast(self, *a, **kw):
+        return self.actions._toast(*a, **kw)
+
+    def _export(self):
+        return self.actions._export()
+
+    def _import(self):
+        return self.actions._import()

@@ -118,6 +118,7 @@ class SettingsPage(QWidget):
 
         self._add_appearance()
         self._add_global_configs()
+        self._add_userdata_section()
         self.column.addStretch(1)
         if self.anchors:
             self.anchors[0].setChecked(True)
@@ -203,6 +204,35 @@ class SettingsPage(QWidget):
                     continue
                 self.sections.append(section)
                 self._add_section(_app_tr(group), section)
+
+    def _add_userdata_section(self) -> None:
+        """配置备份 / 迁移：导出/导入账号登录态，内嵌到设置页并可被搜索。
+
+        用 title_label / description_label 暴露搜索文本, 让搜索 "备份/导出/导入/
+        迁移/账号配置" 都能定位到本分区（_section_search_text 已支持这两个属性）。
+        """
+        section = QWidget()
+        section.setObjectName('UserDataSection')
+        layout = QVBoxLayout(section)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(12)
+        section.title_label = Label(_t('配置备份 / 迁移'), 'subtitle', section)
+        section.description_label = Label(
+            _t('导出/导入账号登录态与多账号配置，换版本包时一键迁移；导出 zip 不含代码。'),
+            'secondary', section, word_wrap=True)
+        layout.addWidget(section.title_label)
+        layout.addWidget(section.description_label)
+        try:
+            from src.gui.UserDataTab import UserDataActions
+            layout.addWidget(UserDataActions(section))
+        except Exception as exc:
+            from ok import Logger
+            Logger.get_logger(__name__).warning(f'user data section load failed: {exc}')
+            layout.addWidget(Label(_t('配置备份组件加载失败'), 'secondary', section))
+        self.userdata_section = section
+        # 加进 sections 才会被 _apply_search / goto_config 遍历到
+        self.sections.append(section)
+        self._add_section(_t('配置备份 / 迁移'), section)
 
     # --- search ---------------------------------------------------------------
 

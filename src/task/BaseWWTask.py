@@ -1315,6 +1315,17 @@ class BaseWWTask(BaseTask):
         return False, max_echo_count > 1
 
     def center_camera(self):
+        # 云游戏: CDP 中键点击带坐标时 browser.py 会先把鼠标移到画面中心,
+        # 游戏在指针锁定下把这次移动当成转向 -> 视角乱转、灵敏度不对。
+        # 按设置走"原地中键"(不下发 move), 避免误转。
+        if self.is_browser():
+            try:
+                from src import cloud_input
+                if cloud_input.middle_click_in_place(self, down_time=0.2):
+                    self.sleep(1)
+                    return
+            except Exception:
+                pass
         self.click(0.5, 0.5, down_time=0.2, key='middle')
         self.sleep(1)
 

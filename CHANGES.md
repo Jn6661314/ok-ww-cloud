@@ -9,6 +9,19 @@
 
 ---
 
+## 2026-12-19 未发布：云鸣潮输入/视角设置 + 聚落耐心 + 配置备份进设置
+
+用户反馈三个现象：云游戏画面里一直有系统鼠标、转向灵敏度不对、残象聚落打几只就切下一个。查清是两层根因（输入层 CDP 自动化 + 判定层目标丢失），分别处理：
+
+- **隐藏系统鼠标光标**：新增 `src/cloud_input.py`，用 ShowCursor 引用计数隐藏/恢复真实光标（幂等、atexit 恢复）。云游戏设备启动时按设置应用，本地 PC 不受影响。
+- **中键居中不移动鼠标**：`BaseWWTask.center_camera()` 在云游戏下改用原地中键（不下发 move），避免游戏在指针锁定下把"移到画面中心"当成转向输入导致视角乱转。
+- **聚落更耐心**：`NightmareNestTask._apply_lock_settings()` 云游戏下优先读「设置→云游戏→聚落刷声骸」的超时/次数（默认 8 秒 / 3 次，旧任务页 5 秒 / 2 次），减少血条闪断导致的提前切换；本地 PC 仍用任务页原配置。
+- **设置项**：扩展 `云游戏` ConfigOption，新增「隐藏系统鼠标光标」「中键居中不移动鼠标」「聚落重锁超时(秒)」「聚落重锁次数」四个键，分「输入与视角」「聚落刷声骸」两组，设置页搜索可直接定位（搜"转向/光标/鼠标/聚落/重锁/灵敏度"）。
+- **配置备份进设置**：`UserDataActions` 抽成纯 QWidget，`settings_page.py` 新增「配置备份 / 迁移」section（可被搜索"备份/导出/导入/迁移/账号"），原独立页签保留兼容。
+- 全量 1241 项通过（6 跳过）。新增 `tests/TestCloudInputSettings.py` 10 项。
+
+---
+
 ## 2026-12-18 v1.10.6：修复配置导出空包
 
 - 修复 `src/gui/UserDataTab.py` 的 `_working_dir()`：原来返回 `working/src/gui`，导致导出时在该目录找不到 configs/、cache/playwright/，zip 里只有空 manifest（files=0）。改为从 `<working>/src/gui/UserDataTab.py` 正确上溯到 working，并抽成 `resolve_working_dir()` 纯函数 + 2 项回归测试。

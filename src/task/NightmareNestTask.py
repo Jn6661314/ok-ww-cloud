@@ -51,7 +51,12 @@ class NightmareNestTask(WWOneTimeTask, BaseCombatTask):
                                              'options': ['Nightmare Purification', 'Tacet Discord Nest']}
 
     def _apply_lock_settings(self):
-        """把任务配置落到 CombatCheck 的可配置锁敌参数上。"""
+        """把任务配置落到 CombatCheck 的可配置锁敌参数上。
+
+        云游戏下血条因串流压缩会闪断几秒, 用任务页旧的 5s/2 次太容易把活目标
+        判成"丢失", 表现就是打几只就跳过聚落。若用户在「设置→云游戏→聚落刷声骸」
+        配了更耐心的参数, 云游戏时优先用它; 本地 PC 仍用任务页原配置。
+        """
         def as_int(value, default, low, high):
             try:
                 return max(low, min(high, int(value)))
@@ -59,9 +64,22 @@ class NightmareNestTask(WWOneTimeTask, BaseCombatTask):
                 return default
 
         timeout = as_int(self.config.get('Lock Retry Timeout (s)'), 5, 1, 60)
+        retries = as_int(self.config.get('Lock Retries'), 2, 0, 5)
+        try:
+            if self.is_browser():
+                from ok import og
+                executor = getattr(og, 'executor', None)
+                cloud = (executor.global_config.get_config('云游戏')
+                         if executor is not None and executor.global_config is not None else None) or {}
+                if isinstance(cloud, dict):
+                    timeout = as_int(cloud.get('聚落重锁超时(秒)'), timeout, 1, 60)
+                    retries = as_int(cloud.get('聚落重锁次数'), retries, 0, 8)
+                    logger.info(f'nightmare nest cloud lock settings: timeout={timeout}s retries={retries}')
+        except Exception as exc:
+            logger.debug(f'nightmare nest cloud lock config read failed: {exc}')
         self.target_enemy_time_out = timeout
         self.target_enemy_retry_timeout = timeout
-        self.target_enemy_retry_count = as_int(self.config.get('Lock Retries'), 2, 0, 5)
+        self.target_enemy_retry_count = retries
         self.target_lost_give_up = False
         self._target_retried_this_episode = False
 

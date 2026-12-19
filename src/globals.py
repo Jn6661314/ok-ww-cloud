@@ -246,6 +246,20 @@ class Globals:
             cloud_compat.relax_resolution()
         except Exception as e:
             logger.warning(f'apply cloud compat failed: {e}')
+        # 云游戏输入辅助: 仅当当前设备确实是浏览器云游戏时隐藏系统鼠标光标,
+        # 避免画面里叠一个真实箭头。退出时 atexit 恢复光标(ShowCursor 引用计数)。
+        try:
+            from ok import og
+            device_manager = getattr(og, 'device_manager', None)
+            preferred = device_manager.get_preferred_device() if device_manager is not None else None
+            if isinstance(preferred, dict) and preferred.get('device') == 'browser':
+                from src import cloud_input
+                state = cloud_input.apply_cloud_input()
+                import atexit
+                atexit.register(cloud_input.restore_system_cursor)
+                logger.info(f'cloud input applied: {state}')
+        except Exception as e:
+            logger.warning(f'apply cloud input failed: {e}')
 
     @property
     def yolo_model(self):
