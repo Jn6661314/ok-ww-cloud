@@ -123,6 +123,10 @@ PLAN = [
 # tag -> [(本地文件, 附件显示名)]; 只在发布时上传, 同名附件已存在会先删后传(幂等)。
 # 路径相对仓库根目录, 允许 ../ 指到仓库外(成品包不放进 git)。
 ASSETS = {
+    'v1.10.8': [
+        ('../_pkg/ok-ww-custom-v1.10.8-full.7z', 'ok-ww-custom-v1.10.8-full.7z'),
+        ('dist/update-manifest.json', 'update-manifest.json'),
+    ],
     'v1.10.7': [
         ('../_pkg/ok-ww-custom-v1.10.7-full.7z', 'ok-ww-custom-v1.10.7-full.7z'),
         ('dist/update-manifest.json', 'update-manifest.json'),
