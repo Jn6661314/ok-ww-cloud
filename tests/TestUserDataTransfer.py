@@ -147,6 +147,54 @@ class UserDataTransferTest(unittest.TestCase):
         self.assertEqual(result['files'], 0, '从 src/gui 导出应该拿到 0 个文件')
         self.assertEqual(result['dirs'], [])
 
+    def test_import_survives_locked_browser_files(self):
+        """回归：浏览器锁定的 Cookies/Sessions 不能让整个导入中断。
+
+        旧代码备份阶段用 copytree，遇到被占用文件（WinError 32）整体抛错，
+        configs 等一个文件都没导进去。新代码逐文件处理、跳过并记录。
+        """
+        from unittest.mock import patch
+        self._seed()
+        archive = self.root / 'export.zip'
+        udt.export_config(self.working, archive)
+
+        # 改掉配置，导入后应恢复；同时让 playwright 下的文件"被占用"
+        (self.working / 'configs' / 'cloud_browser.json').write_text(
+            '{"active_account": "CHANGED"}', encoding='utf-8')
+
+        real_copy2 = udt.shutil.copy2
+
+        def flaky_copy2(src, dst, *a, **kw):
+            if 'playwright' in str(src).replace('\\', '/'):
+                err = OSError('locked')
+                err.strerror = '另一个程序正在使用此文件'
+                raise err
+            return real_copy2(src, dst, *a, **kw)
+
+        with patch.object(udt.shutil, 'copy2', side_effect=flaky_copy2):
+            result = udt.import_config(self.working, archive)
+
+        # 关键：导入没有中断，configs 恢复了
+        self.assertEqual(
+            (self.working / 'configs' / 'cloud_browser.json').read_text(encoding='utf-8'),
+            '{"active_account": "135"}',
+        )
+        self.assertGreater(result['files'], 0)
+        self.assertTrue(result['skipped'], '被占用文件应记录到 skipped')
+        self.assertTrue(any('playwright' in s for s in result['skipped']))
+
+
+class ToastSignatureTest(unittest.TestCase):
+    """UI 报错提示不能因为 show_toast 参数名错误而二次抛错。"""
+
+    def test_toast_uses_tone_not_error(self):
+        import ast
+        root = Path(__file__).resolve().parents[1]
+        src = (root / 'src/gui/UserDataTab.py').read_text(encoding='utf-8')
+        # 静态确认：_toast 里没有 error= 传给 show_toast
+        self.assertNotIn('show_toast(self.window(), message, title=title, error=error)', src)
+        self.assertIn("tone='danger' if error else 'neutral'", src)
+
 
 if __name__ == '__main__':
     unittest.main()
