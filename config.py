@@ -536,8 +536,10 @@ cloud_config_option = ConfigOption('云游戏', {
                     'group': '云鸣潮兼容'},
     '隐藏系统鼠标光标': {'group': '输入与视角'},
     '中键居中不移动鼠标': {'group': '输入与视角'},
-    '聚落重锁超时(秒)': {'group': '聚落刷声骸', 'type': 'int'},
-    '聚落重锁次数': {'group': '聚落刷声骸', 'type': 'int'},
+    # 整数项靠默认值(8/3)自动推断为 NumberEditor；不能写 'type': 'int'，
+    # 否则 config_editor 把它当显式类型却无对应分支，抛 ValueError 让整个设置页空白。
+    '聚落重锁超时(秒)': {'group': '聚落刷声骸'},
+    '聚落重锁次数': {'group': '聚落刷声骸'},
 }, config_description={
     '兼容模式Enable':
         '开启后: 任务判不到大世界时不再自动反复按 ESC(改由云游戏错误恢复链重启浏览器), '
@@ -596,8 +598,8 @@ config = {
     # 自定义轴（队伍代码/队伍工坊）：ok-ww 历史版本自带，现以自定义页签形式保留。
     'custom_tabs': [
         ["src.gui.CharacterCodeTab", "CharacterCodeTab"],
-        # 配置备份/迁移：一键导出/导入账号登录态与多账号配置（换新版本包时用）
-        ["src.gui.UserDataTab", "UserDataTab"],
+        # 配置备份/迁移已内嵌到「设置」页（可搜索），不再单独注册「游戏」分组页签，
+        # 避免同一个功能在两处重复出现。UserDataTab.UserDataActions 仍供设置页复用。
         # 自动打本页与深塔/矩阵/海墟任务改由 ok_import/ok_coco_battle 插件注册；
         # 宿主不再直接注册，插件停用时任务与页签都不加载。
         # 减特征设置：界面勾选框写 stealth_lite.json，重启生效（默认全关）
