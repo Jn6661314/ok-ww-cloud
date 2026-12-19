@@ -2,6 +2,12 @@ import os
 import re
 from pathlib import Path
 
+# 锁定定制版: 禁止官方 pyappify 启动器自动升级把定制文件刷回官方版。
+# 本定制版的在线更新走 src/gui/CustomUpdateCard (GitHub Releases), 与 pyappify
+# 相互独立, 禁用 pyappify 不影响程序内检查更新。
+# 必须在 pyappify 初始化前设置; config.py 是最早加载的用户文件。
+os.environ.setdefault('OK_DISABLE_PYAPPIFY', '1')
+
 from ok import Box, ConfigOption, Icon, Logger
 from ok.util.GlobalConfig import create_basic_options
 from src.game_launcher import get_game_launch_arguments
@@ -12,7 +18,7 @@ from src.task.process_feature import process_feature
 from src.task.redeem_codes import codes_active
 from src.task.task_icons import task_icon
 
-version = "v3.8.31"
+version = "v3.8.35"
 
 logger = Logger.get_logger(__name__)
 
