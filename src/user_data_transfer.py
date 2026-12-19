@@ -118,7 +118,11 @@ def import_config(working: Path, archive_path: Path, *, progress=None) -> dict:
     stamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
     backup_root = working.parent / f'_userdata_backup_{stamp}'
 
-    # 先备份目标里将被覆盖的目录
+    # 先备份目标里将被覆盖的目录。
+    # 关键：浏览器 profile 里的 Cookies/Sessions/BrowserMetrics 等文件被正在运行的
+    # 浏览器锁定，copytree 一旦遇到就整体抛错，导致导入一个文件都没做。改为逐文件
+    # 备份，被占用的跳过并记录，保证 configs 等能导进去。
+    skipped = []
     for rel in info['dirs']:
         target = working / rel
         if not target.exists():
@@ -126,13 +130,25 @@ def import_config(working: Path, archive_path: Path, *, progress=None) -> dict:
         keeper = backup_root / rel
         keeper.parent.mkdir(parents=True, exist_ok=True)
         if target.is_dir():
-            shutil.copytree(target, keeper, dirs_exist_ok=True)
+            for path in target.rglob('*'):
+                if not path.is_file():
+                    continue
+                dst = keeper / path.relative_to(target)
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    shutil.copy2(path, dst)
+                except OSError as exc:
+                    skipped.append(f'{path.relative_to(working).as_posix()} (备份: {exc.strerror or exc})')
         else:
-            shutil.copy2(target, keeper)
+            try:
+                shutil.copy2(target, keeper)
+            except OSError as exc:
+                skipped.append(f'{rel} (备份: {exc.strerror or exc})')
         if progress:
             progress(f'已备份 {rel}')
 
-    # 覆盖式解压（不删除目标里多余的旧文件，避免误删用户数据）
+    # 覆盖式解压（不删除目标里多余的旧文件，避免误删用户数据）。
+    # 同样逐文件处理：被占用的目标文件（如正在使用的 Cookies）跳过并记录，不中断。
     files = 0
     with zipfile.ZipFile(archive_path, 'r') as zf:
         for member in zf.infolist():
@@ -144,15 +160,19 @@ def import_config(working: Path, archive_path: Path, *, progress=None) -> dict:
                 continue
             target = working / rel
             target.parent.mkdir(parents=True, exist_ok=True)
-            with zf.open(member) as src, open(target, 'wb') as dst:
-                shutil.copyfileobj(src, dst)
-            files += 1
+            try:
+                with zf.open(member) as src, open(target, 'wb') as dst:
+                    shutil.copyfileobj(src, dst)
+                files += 1
+            except OSError as exc:
+                skipped.append(f'{member.filename} (覆盖: {exc.strerror or exc})')
     if progress:
         progress(f'已导入 {files} 个文件')
     return {
         'files': files,
         'backup': str(backup_root),
         'dirs': info['dirs'],
+        'skipped': skipped,
     }
 
 

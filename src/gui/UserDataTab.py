@@ -90,7 +90,9 @@ class UserDataActions(QWidget):
             + '\n\n导入会先备份当前数据，再覆盖式还原；完成后建议重启。')
 
     def _toast(self, message, title='提示', error=False):
-        show_toast(self.window(), message, title=title, error=error)
+        # ok-script 的 show_toast 用 tone 参数（danger/warning/success/neutral），
+        # 不是 error；传 error 会抛 TypeError，连报错提示都弹不出来。
+        show_toast(self.window(), message, title=title, tone='danger' if error else 'neutral')
 
     def _export(self):
         working = self._working_dir()
@@ -137,10 +139,17 @@ class UserDataActions(QWidget):
         dialog.deleteLater()
         try:
             result = udt.import_config(self._working_dir(), Path(path))
-            self._toast(
-                self._tr('已导入 {files} 个文件。\n当前数据备份在：\n{backup}\n\n请重启 ok-ww。').format(
-                    files=result['files'], backup=result['backup']),
-                title=self._tr('导入成功'))
+            skipped = result.get('skipped') or []
+            msg = self._tr('已导入 {files} 个文件。\n当前数据备份在：\n{backup}').format(
+                files=result['files'], backup=result['backup'])
+            if skipped:
+                # 被浏览器占用的 Cookies/Sessions 等跳过是预期的，明确告知用户。
+                msg += '\n\n' + self._tr(
+                    '{n} 个文件被浏览器占用，未备份/未覆盖：\n{sample}\n'
+                    '这些文件需在关闭 ok-ww 后手动处理；任务配置已导入。').format(
+                        n=len(skipped), sample='\n'.join(skipped[:3]))
+            msg += '\n\n' + self._tr('请重启 ok-ww。')
+            self._toast(msg, title=self._tr('导入成功'))
         except Exception as exc:
             logger.warning(f'user data import failed: {exc}')
             self._toast(str(exc), title=self._tr('导入失败'), error=True)
