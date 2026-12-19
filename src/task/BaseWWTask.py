@@ -2999,7 +2999,12 @@ class BaseWWTask(BaseTask):
             raise Exception(self.tr('unknown_lang {name}').format(name=name))
         self.click_relative(x, y, after_sleep=after_sleep, name=name)
 
-    def openF2Book(self, feature="gray_book_all_monsters"):
+    def openF2Book(self, feature="gray_book_all_monsters", *, select_tab=True):
+        """打开索拉指南。select_tab=False 时只打开书、不点 boss 页签（官方 v3.8.32 加固）。
+
+        复活回血场景里队伍 HUD / 复活道具弹窗也会命中 gray_book_boss 页签，
+        传 select_tab=False 让调用方先确认大世界再自行点页签，避免误点。
+        """
         if hasattr(self, 'reset_to_false'):
             self.reset_to_false('opening book')
         self.ensure_main()
@@ -3034,7 +3039,8 @@ class BaseWWTask(BaseTask):
             self.log_error(self.tr("can't find gray_book_boss, make sure f2 is the hotkey for book"), notify=True)
             raise Exception(self.tr("can't find gray_book_boss, make sure f2 is the hotkey for book"))
         self.sleep(2)
-        self.click_box(gray_book_boss, after_sleep=1.5)
+        if select_tab:
+            self.click_box(gray_book_boss, after_sleep=1.5)
         return gray_book_boss
 
     def open_touch_book(self, time_out=20):

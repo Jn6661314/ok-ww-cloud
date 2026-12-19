@@ -361,28 +361,39 @@ class BaseCombatTask(CombatCheck):
         只点一次"探测"，等待地图打开后再操作，防止二次点击误触地图上的传送图标。
         前提：调用前已回到大世界 (副本内死亡需先退本)。
         """
-        # 退本后可能仍在加载黑屏, 给足超时等待真正回到大世界 (原 go_to_tower 用 80s)
-        self.ensure_main(time_out=120)
-        # ① F2 图鉴 → 全部怪物 → 搜索对应语言的无冠者
-        gray_book = self.openF2Book("gray_book_all_monsters")
-        self.click_box(gray_book, after_sleep=1)
-        self.click(0.13, 0.14, after_sleep=0.5)  # 搜索图标
-        self.input_text(self.get_revive_search_boss_name())
-        self.sleep(0.3)
-        self.click(0.20, 0.14, after_sleep=0.3)  # 点搜索框确保焦点
-        self.send_key('enter', after_sleep=0.5)  # 回车确认搜索, 刷新结果列表
-        self.click(0.13, 0.24, after_sleep=0.5)  # 选中第一条结果
-        # ② 点"探测"打开地图并定位到目标 boss (只点一次, 避免地图打开后误触传送点)
-        self.click(0.89, 0.92, after_sleep=1)
-        # ③ 等待地图打开 (检测地图传送点), 若未打开则补点一次兜底
-        if not self.wait_until(lambda: self.find_best_match_in_box(
-                self.box_of_screen(0.1, 0.1, 0.9, 0.9),
-                ['map_way_point', 'map_way_point_big'], 0.6) is not None,
-                               time_out=4, raise_if_not_found=False):
-            logger.warning('revive_at_tower_and_heal: map not opened, retry探测')
+        # 官方 v3.8.33 加固: 副本内复活时队伍 HUD 可能仍可见, 会被误判成"已在大世界",
+        # 进而 openF2Book 在错误页面上继续找培养目标。每次开书前先确认真的回到大世界,
+        # 且没有复活确认弹窗; 未打开地图时从大世界重开一次, 仍不行才报失败。
+        for _ in range(2):
+            self.ensure_main(time_out=120)  # 退本后可能仍在加载黑屏, 给足超时
+            if not self.wait_until(lambda: self.in_world() and not self.find_one(
+                    'revive_confirm_hcenter_vcenter', threshold=0.8), time_out=20,
+                    raise_if_not_found=False):
+                logger.warning('revive_at_tower_and_heal: open world not detected after revival')
+                continue
+            # ① F2 图鉴 → 全部怪物 → 搜索对应语言的无冠者 (先不点页签, 确认大世界后再点)
+            gray_book = self.openF2Book("gray_book_all_monsters", select_tab=False)
+            if self.in_team_and_world() or self.find_one('revive_confirm_hcenter_vcenter', threshold=0.8):
+                logger.warning('revive_at_tower_and_heal: party HUD or revive prompt still visible')
+                continue
+            self.click_box(gray_book, after_sleep=1.5)
+            self.click(0.13, 0.14, after_sleep=0.5)  # 搜索图标
+            self.input_text(self.get_revive_search_boss_name())
+            self.sleep(0.3)
+            self.click(0.20, 0.14, after_sleep=0.3)  # 点搜索框确保焦点
+            self.send_key('enter', after_sleep=0.5)  # 回车确认搜索, 刷新结果列表
+            self.click(0.13, 0.24, after_sleep=0.5)  # 选中第一条结果
+            # ② 点"探测"打开地图并定位到目标 boss (只点一次, 避免地图打开后误触传送点)
             self.click(0.89, 0.92, after_sleep=1)
-        # ④ 在已打开的地图上找最近传送点回血
-        self._travel_to_nearest_waypoint()
+            # ③ 等待地图打开 (检测地图传送点), 打开后在已开地图上找最近传送点回血
+            if self.wait_until(lambda: self.find_best_match_in_box(
+                    self.box_of_screen(0.1, 0.1, 0.9, 0.9),
+                    ['map_way_point', 'map_way_point_big'], 0.6) is not None,
+                               time_out=4, raise_if_not_found=False):
+                self._travel_to_nearest_waypoint()
+                return
+            logger.warning('revive_at_tower_and_heal: map not opened, retry探测')
+        raise RuntimeError(self.tr('Can not find a teleport to heal'))
 
     def teleport_to_heal(self):
         """按 M 开图, 就近找传送点回血 (供 FarmEchoTask 在 boss 点使用)。"""
@@ -398,11 +409,18 @@ class BaseCombatTask(CombatCheck):
         self.sleep(2)
         area = self.box_of_screen(0.1, 0.1, 0.9, 0.9)
         teleports = []
-        for name in ('map_way_point', 'map_way_point_big'):
-            for box in self.find_feature(name, box=area, threshold=0.6):
-                if all(abs(box.x - other.x) > 30 or abs(box.y - other.y) > 30
-                       for other in teleports):
-                    teleports.append(box)
+        # 官方 v3.8.33 加固: 传送点图标可能要等地图动画稳定后才画全, 单帧扫不到
+        # 就误报"找不到传送点"。改成最多 3 轮扫描(每轮间隔 1 秒), 扫到即停。
+        for scan in range(3):
+            if scan:
+                self.sleep(1)
+            for name in ('map_way_point', 'map_way_point_big'):
+                for box in self.find_feature(name, box=area, threshold=0.6):
+                    if all(abs(box.x - other.x) > 30 or abs(box.y - other.y) > 30
+                           for other in teleports):
+                        teleports.append(box)
+            if teleports:
+                break
         if not teleports:
             raise RuntimeError(self.tr('Can not find a teleport to heal'))
         center_x, center_y = self.width / 2, self.height / 2
