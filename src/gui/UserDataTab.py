@@ -104,10 +104,15 @@ class UserDataActions(QWidget):
         try:
             result = udt.export_config(working, Path(path))
             size_mb = result['bytes'] / 1048576
-            self._toast(
-                self._tr('已导出 {files} 个文件（{size:.1f} MB）到：\n{path}').format(
-                    files=result['files'], size=size_mb, path=path),
-                title=self._tr('导出成功'))
+            skipped = result.get('skipped') or []
+            msg = self._tr('已导出 {files} 个文件（{size:.1f} MB）到：\n{path}').format(
+                files=result['files'], size=size_mb, path=path)
+            if skipped:
+                msg += '\n\n' + self._tr(
+                    '{n} 个文件被浏览器占用，未导出：\n{sample}\n'
+                    '这些是正在使用的浏览器缓存，不影响账号登录态与任务配置。').format(
+                        n=len(skipped), sample='\n'.join(skipped[:3]))
+            self._toast(msg, title=self._tr('导出成功'))
         except Exception as exc:
             logger.warning(f'user data export failed: {exc}')
             self._toast(str(exc), title=self._tr('导出失败'), error=True)

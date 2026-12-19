@@ -1,8 +1,11 @@
 """用户配置一键导出/导入的回归测试。"""
 import hashlib
+import json
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 from src import user_data_transfer as udt
 
@@ -182,6 +185,96 @@ class UserDataTransferTest(unittest.TestCase):
         self.assertGreater(result['files'], 0)
         self.assertTrue(result['skipped'], '被占用文件应记录到 skipped')
         self.assertTrue(any('playwright' in s for s in result['skipped']))
+
+
+class MultiLocationAndLegacyTest(unittest.TestCase):
+    """多位置识别 + 老备份兼容（2026-12-19）。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.working = self.root / 'app' / 'working'
+        self.working.mkdir(parents=True)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_export_includes_app_root_legacy_layout(self):
+        """导出要同时扫 app 根：cache_playwright(下划线) + 根目录 JSON。"""
+        app = self.working.parent
+        # working 内正常数据
+        (self.working / 'configs').mkdir()
+        (self.working / 'configs' / 'Basic Options.json').write_text('{"a": 1}', encoding='utf-8')
+        # app 根老布局
+        (app / 'cache_playwright').mkdir()
+        (app / 'cache_playwright' / '.okww_account').write_text('{"account": "135"}', encoding='utf-8')
+        (app / 'MultiAccountConfig.json').write_text('{"accounts": ["135"]}', encoding='utf-8')
+
+        archive = self.root / 'out.zip'
+        result = udt.export_config(self.working, archive)
+
+        with zipfile.ZipFile(archive) as zf:
+            names = set(zf.namelist())
+        # cache_playwright -> cache/playwright；根目录 JSON -> configs/
+        self.assertIn('cache/playwright/.okww_account', names)
+        self.assertIn('configs/MultiAccountConfig.json', names)
+        self.assertIn('configs/Basic Options.json', names)
+        self.assertGreater(result['files'], 0)
+
+    def test_export_skips_locked_files_without_abort(self):
+        """导出遇到被浏览器锁定的文件要跳过，不中断（WinError 13/32）。"""
+        (self.working / 'configs').mkdir()
+        (self.working / 'configs' / 'ok.json').write_text('{}', encoding='utf-8')
+        (self.working / 'cache' / 'playwright').mkdir(parents=True)
+        (self.working / 'cache' / 'playwright' / 'BrowserMetrics.pma').write_bytes(b'locked')
+
+        real_open = Path.open
+
+        def flaky_open(self_path, *a, **kw):
+            if 'BrowserMetrics' in str(self_path):
+                err = PermissionError(13, 'Permission denied')
+                raise err
+            return real_open(self_path, *a, **kw)
+
+        archive = self.root / 'out.zip'
+        with patch.object(Path, 'open', flaky_open):
+            result = udt.export_config(self.working, archive)
+
+        self.assertTrue(archive.is_file(), '被占用文件不应让整个导出失败')
+        self.assertGreater(result['files'], 0)
+        self.assertTrue(result['skipped'])
+        self.assertTrue(any('BrowserMetrics' in s for s in result['skipped']))
+
+    def test_import_legacy_cache_playwright_and_root_json(self):
+        """导入老备份：cache_playwright/ 和根目录 JSON 要映射到规范位置。"""
+        archive = self.root / 'legacy.zip'
+        with zipfile.ZipFile(archive, 'w') as zf:
+            zf.writestr('userdata-manifest.json', json.dumps({
+                'version': 1, 'dirs': ['configs', 'cache/playwright'],
+                'files': 2, 'bytes': 20,
+            }))
+            zf.writestr('cache_playwright/.okww_account', '{"account": "135"}')
+            zf.writestr('MultiAccountConfig.json', '{"accounts": ["135"]}')
+
+        result = udt.import_config(self.working, archive)
+        self.assertTrue((self.working / 'cache/playwright/.okww_account').is_file(),
+                        'cache_playwright 应映射到 cache/playwright')
+        self.assertTrue((self.working / 'configs/MultiAccountConfig.json').is_file(),
+                        '根目录 JSON 应映射到 configs/')
+        self.assertGreater(result['files'], 0)
+
+    def test_import_no_manifest_legacy_zip(self):
+        """极老备份没有 manifest 时，按成员推断目录，仍能导入。"""
+        archive = self.root / 'nomanifest.zip'
+        with zipfile.ZipFile(archive, 'w') as zf:
+            zf.writestr('configs/MultiAccountConfig.json', '{"accounts": []}')
+            zf.writestr('cloud_profiles/135/.okww_account', '{}')
+
+        info = udt.inspect_archive(archive)
+        self.assertTrue(info.get('legacy'))
+        result = udt.import_config(self.working, archive)
+        self.assertTrue((self.working / 'configs/MultiAccountConfig.json').is_file())
+        self.assertTrue((self.working / 'cloud_profiles/135/.okww_account').is_file())
 
 
 class ToastSignatureTest(unittest.TestCase):
