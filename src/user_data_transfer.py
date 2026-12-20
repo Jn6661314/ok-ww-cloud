@@ -231,11 +231,52 @@ def _canon_member(name: str) -> str:
     return name  # 其余原样（安全校验在 import 里做）
 
 
-def import_config(working: Path, archive_path: Path, *, progress=None) -> dict:
-    """从 zip 覆盖式还原用户数据，覆盖前先备份目标现有数据。
+def _is_login_path(canon: str) -> bool:
+    """规范路径是否属于登录态（浏览器 profile / 账号 profile）。"""
+    return canon.startswith(('cache/playwright/', 'data/cloud_profiles/', 'cloud_profiles/')) \
+        or canon in ('cache/playwright', 'data/cloud_profiles', 'cloud_profiles')
+
+
+def count_login_files(archive_path: Path) -> int:
+    """统计包里登录态文件数量，供 UI 独立询问用户是否导入登录态。
+
+    不依据包内 manifest 标记——直接数实际成员，防止伪造标记。
+    """
+    n = 0
+    with zipfile.ZipFile(Path(archive_path), 'r') as zf:
+        for member in zf.infolist():
+            if member.is_dir() or member.filename == MANIFEST_NAME:
+                continue
+            raw = Path(member.filename)
+            if raw.is_absolute() or '..' in raw.parts:
+                continue
+            if _is_login_path(_canon_member(member.filename)):
+                n += 1
+    return n
+
+
+def _in_allowed_dir(canon: str) -> bool:
+    """规范路径必须落在已知的用户数据目录内（防伪造成员写源码）。"""
+    return any(canon == d or canon.startswith(d + '/') for d in COPY_DIRS)
+
+
+def import_config(working: Path, archive_path: Path, *, include_login: bool = False,
+                  progress=None) -> dict:
+    """从 zip 覆盖式还原用户数据——严格三阶段，保证安全与可回退。
 
     兼容老备份（manifest v0/v1/v2、cache_playwright、根目录 JSON）。
-    返回 {'files', 'backup', 'dirs', 'skipped'}。
+
+    阶段 1（校验）：遍历所有成员做路径穿越 + 白名单校验，任何非法成员直接抛错，
+      **一个文件都不写**（避免“后面校验失败、前面已改写”）。
+    阶段 2（备份）：对每个待写目标先备份到 _userdata_backup_<时间戳>；备份失败的
+      目标从写入计划剔除（**保持原文件不变**，绝不无备份覆盖）。
+    阶段 3（写入）：只写已校验且已备份成功的目标。
+
+    登录态（cache/playwright、data/cloud_profiles、cloud_profiles）默认不导入，
+    必须由调用方显式 include_login=True（UI 应先独立询问用户并确认），
+    **不能只依据包内 manifest 的标记**。
+
+    返回 {'files', 'backup', 'dirs', 'skipped', 'login_files'}。
     """
     working = Path(working)
     archive_path = Path(archive_path)
@@ -243,56 +284,60 @@ def import_config(working: Path, archive_path: Path, *, progress=None) -> dict:
         raise ValueError(f'working 目录不存在: {working}')
     info = inspect_archive(archive_path)
 
-    stamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
-    backup_root = working.parent / f'_userdata_backup_{stamp}'
-
-    # 先备份目标里将被覆盖的目录（逐文件，被占用的跳过不中断）
-    skipped = []
-    for rel in info['dirs']:
-        target = working / rel
-        if not target.exists():
-            continue
-        keeper = backup_root / rel
-        keeper.parent.mkdir(parents=True, exist_ok=True)
-        if target.is_dir():
-            for path in target.rglob('*'):
-                if not path.is_file():
-                    continue
-                dst = keeper / path.relative_to(target)
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                try:
-                    shutil.copy2(path, dst)
-                except OSError as exc:
-                    skipped.append(f'{path.relative_to(working).as_posix()} (备份: {exc.strerror or exc})')
-        else:
-            try:
-                shutil.copy2(target, keeper)
-            except OSError as exc:
-                skipped.append(f'{rel} (备份: {exc.strerror or exc})')
-        if progress:
-            progress(f'已备份 {rel}')
-
-    # 覆盖式解压（不删除目标里多余的旧文件，避免误删用户数据）。
-    files = 0
+    # ---------- 阶段 1：完整校验（只读，不写任何目标） ----------
+    plan: list[tuple[zipfile.ZipInfo, str]] = []
+    login_files = 0
     with zipfile.ZipFile(archive_path, 'r') as zf:
         for member in zf.infolist():
             if member.is_dir() or member.filename == MANIFEST_NAME:
                 continue
-            # 先做路径穿越校验（用原始名），再映射到规范路径
             raw = Path(member.filename)
             if raw.is_absolute() or '..' in raw.parts:
+                raise ValueError(f'导出包含非法路径，已中止导入: {member.filename!r}')
+            canon = _canon_member(member.filename)
+            canon_path = Path(canon)
+            if canon_path.is_absolute() or '..' in canon_path.parts or not _in_allowed_dir(canon):
+                raise ValueError(f'导出包成员不在允许目录内，已中止导入: {member.filename!r}')
+            if _is_login_path(canon):
+                login_files += 1
+                if not include_login:
+                    continue  # 调用方未确认登录态 → 跳过（不看包内标记）
+            plan.append((member, canon))
+    if progress:
+        progress(f'校验通过，共 {len(plan)} 个文件待导入')
+
+    # ---------- 阶段 2：先备份每个目标（失败则剔除，保持原文件不变） ----------
+    stamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
+    backup_root = working.parent / f'_userdata_backup_{stamp}'
+    skipped: list[str] = []
+    safe_plan: list[tuple[zipfile.ZipInfo, str]] = []
+    for member, canon in plan:
+        target = working / canon
+        keeper = backup_root / canon
+        if target.exists():
+            try:
+                keeper.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(target, keeper)
+            except OSError as exc:
+                # 备份失败 → 绝不覆盖原文件（否则原数据既没备份又被改写）
+                skipped.append(f'{canon} (备份失败，原文件保持不变: {exc.strerror or exc})')
                 continue
-            rel = Path(_canon_member(member.filename))
-            if rel.is_absolute() or '..' in rel.parts:
-                continue
-            target = working / rel
+        safe_plan.append((member, canon))
+    if progress:
+        progress(f'已备份 {len(safe_plan)} 个目标，跳过 {len(skipped)} 个')
+
+    # ---------- 阶段 3：写入（全部已校验 + 已备份） ----------
+    files = 0
+    with zipfile.ZipFile(archive_path, 'r') as zf:
+        for member, canon in safe_plan:
+            target = working / canon
             target.parent.mkdir(parents=True, exist_ok=True)
             try:
                 with zf.open(member) as src, open(target, 'wb') as dst:
                     shutil.copyfileobj(src, dst)
                 files += 1
             except OSError as exc:
-                skipped.append(f'{member.filename} (覆盖: {exc.strerror or exc})')
+                skipped.append(f'{canon} (写入失败: {exc.strerror or exc})')
     if progress:
         progress(f'已导入 {files} 个文件')
     return {
@@ -300,6 +345,7 @@ def import_config(working: Path, archive_path: Path, *, progress=None) -> dict:
         'backup': str(backup_root),
         'dirs': info['dirs'],
         'skipped': skipped,
+        'login_files': login_files,
     }
 
 

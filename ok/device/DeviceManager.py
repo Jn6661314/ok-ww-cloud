@@ -792,7 +792,12 @@ class DeviceManager:
             pc_device['resolution'] = f'{window.width}x{window.height}'
 
     def update_browser_device(self):
-        if self.browser_config and windows_graphics_available():
+        # 云游戏用 WebRTC 抓屏（browser.capture='webrtc'），帧来自浏览器内部
+        # 解码的 <video>，不依赖 Windows Graphics Capture。旧版把 WGC 可用性
+        # 当作显示门槛，导致 Win10（WGC 不可用）设备列表里根本没有云游戏。
+        # 只要配置了 browser 就报告设备；真用 WGC 回退时 BrowserCaptureMethod
+        # 自己会检查 windows_graphics_available() 并回退到截图。
+        if self.browser_config:
             width, height = self.browser_config.get('resolution', (1280, 720))
             nick = self.browser_config.get('nick', 'Browser')
             connected = False
