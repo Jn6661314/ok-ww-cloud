@@ -9,6 +9,14 @@
 
 ---
 
+## 2026-12-20 v1.10.9：导入导出加固 + Win10 云游戏设备
+
+- **导入导出**：导出/导入遇到浏览器占用文件（Cookie/Sessions/BrowserMetrics）不再整体失败，逐文件跳过并记录；导出同时识别 working 与 app 根老布局（cache_playwright、根目录账号 JSON），兼容旧备份包；导入改三阶段（全量校验→逐目标备份→只写备份成功者），备份失败保持原文件不变、校验失败零写入；登录态默认不导入，UI 独立弹窗确认，不依据包内标记。新增 ImportSafetyTest 等回归。
+- **Win10 云游戏**：DeviceManager.update_browser_device 去掉 windows_graphics_available 门槛（云游戏走 WebRTC 不依赖 WGC），Win10 设备列表能显示云游戏；设备名去掉「需要Win11」。已同步给 ok-script 提 PR #154。
+- 全量 1274 项通过。
+
+---
+
 ## 2026-12-19 v1.10.8：修复设置页空白 + 去重备份页签 + 深度融合官方加固
 
 - **修复设置页空白**：云游戏配置里 `聚落重锁超时(秒)`/`聚落重锁次数` 误写了框架不认识的 `'type': 'int'`，构造设置页时抛 `ValueError: Unknown config type 'int'` → 整页空白。删除该标记，整数靠默认值自动推断（4 项 AST 回归 + offscreen 实机构造 61 项配置无异常 + SettingsPage 构造成功）。
