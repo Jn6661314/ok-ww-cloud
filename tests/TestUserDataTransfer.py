@@ -74,7 +74,8 @@ class UserDataTransferTest(unittest.TestCase):
                 import shutil
                 shutil.rmtree(target)
 
-        imported = udt.import_config(self.working, archive)
+        # 登录态默认不导入，这里显式确认才能完整往返
+        imported = udt.import_config(self.working, archive, include_login=True)
         self.assertGreater(imported['files'], 0)
         after = {rel: fingerprint(self.working, rel) for rel in udt.COPY_DIRS}
         self.assertEqual(before, after, '导出再导入后所有用户数据应完全一致')
@@ -121,7 +122,9 @@ class UserDataTransferTest(unittest.TestCase):
             import json
             zf.writestr(udt.MANIFEST_NAME, json.dumps({'version': 1, 'dirs': ['configs']}))
             zf.writestr('../escaped.txt', 'should not escape')
-        udt.import_config(self.working, archive)
+        # 新设计：校验阶段发现非法路径直接抛错，且不写任何文件
+        with self.assertRaises(ValueError):
+            udt.import_config(self.working, archive)
         self.assertFalse((self.root / 'escaped.txt').exists(), '不得写到 working 外面')
 
     def test_default_export_path_on_desktop(self):
@@ -175,7 +178,7 @@ class UserDataTransferTest(unittest.TestCase):
             return real_copy2(src, dst, *a, **kw)
 
         with patch.object(udt.shutil, 'copy2', side_effect=flaky_copy2):
-            result = udt.import_config(self.working, archive)
+            result = udt.import_config(self.working, archive, include_login=True)
 
         # 关键：导入没有中断，configs 恢复了
         self.assertEqual(
@@ -256,7 +259,7 @@ class MultiLocationAndLegacyTest(unittest.TestCase):
             zf.writestr('cache_playwright/.okww_account', '{"account": "135"}')
             zf.writestr('MultiAccountConfig.json', '{"accounts": ["135"]}')
 
-        result = udt.import_config(self.working, archive)
+        result = udt.import_config(self.working, archive, include_login=True)
         self.assertTrue((self.working / 'cache/playwright/.okww_account').is_file(),
                         'cache_playwright 应映射到 cache/playwright')
         self.assertTrue((self.working / 'configs/MultiAccountConfig.json').is_file(),
@@ -272,9 +275,95 @@ class MultiLocationAndLegacyTest(unittest.TestCase):
 
         info = udt.inspect_archive(archive)
         self.assertTrue(info.get('legacy'))
-        result = udt.import_config(self.working, archive)
+        result = udt.import_config(self.working, archive, include_login=True)
         self.assertTrue((self.working / 'configs/MultiAccountConfig.json').is_file())
         self.assertTrue((self.working / 'cloud_profiles/135/.okww_account').is_file())
+
+
+class ImportSafetyTest(unittest.TestCase):
+    """导入安全性：原子校验 + 备份失败保持原文件 + 登录态调用方确认。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.working = self.root / 'working'
+        self.working.mkdir()
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _make_archive(self, name, entries, manifest=True):
+        archive = self.root / name
+        with zipfile.ZipFile(archive, 'w') as zf:
+            if manifest:
+                zf.writestr(udt.MANIFEST_NAME, json.dumps({
+                    'version': 1, 'dirs': ['configs'], 'files': len(entries), 'bytes': 0}))
+            for path, content in entries:
+                zf.writestr(path, content)
+        return archive
+
+    def test_invalid_member_aborts_all_writes(self):
+        """后面的成员校验失败时，前面的配置也不能被改写（先全量校验）。"""
+        # 现有配置
+        cfg = self.working / 'configs'
+        cfg.mkdir()
+        original = cfg / 'MultiAccountConfig.json'
+        original.write_text('{"accounts": ["ORIGINAL"]}', encoding='utf-8')
+        # 包里第一个合法、第二个非法（.. 穿越）
+        archive = self._make_archive('bad.zip', [
+            ('configs/MultiAccountConfig.json', '{"accounts": ["NEW"]}'),
+            ('configs/../../escaped.txt', 'evil'),
+        ])
+        with self.assertRaises(ValueError):
+            udt.import_config(self.working, archive)
+        self.assertEqual(original.read_text(encoding='utf-8'), '{"accounts": ["ORIGINAL"]}',
+                         '校验失败时前面的配置不应被改写')
+        self.assertFalse((self.root / 'escaped.txt').exists())
+
+    def test_backup_failure_keeps_original_file(self):
+        """备份失败但原文件仍可写时，原文件保持不变（不无备份覆盖）。"""
+        cfg = self.working / 'configs'
+        cfg.mkdir()
+        original = cfg / 'MultiAccountConfig.json'
+        original.write_text('{"accounts": ["ORIGINAL"]}', encoding='utf-8')
+        archive = self._make_archive('ok.zip', [
+            ('configs/MultiAccountConfig.json', '{"accounts": ["NEW"]}'),
+        ])
+
+        real_copy2 = udt.shutil.copy2
+
+        def flaky_copy2(src, dst, *a, **kw):
+            if 'MultiAccountConfig' in str(src) and '_userdata_backup' in str(dst):
+                raise OSError(13, 'Permission denied')
+            return real_copy2(src, dst, *a, **kw)
+
+        with patch.object(udt.shutil, 'copy2', side_effect=flaky_copy2):
+            result = udt.import_config(self.working, archive)
+
+        self.assertEqual(original.read_text(encoding='utf-8'), '{"accounts": ["ORIGINAL"]}',
+                         '备份失败时原文件必须保持不变')
+        self.assertTrue(result['skipped'])
+        self.assertEqual(result['files'], 0)
+
+    def test_login_not_imported_without_caller_confirm(self):
+        """登录态默认不导入，即使包里标记 includes_login=True 也不看。"""
+        archive = self._make_archive('login.zip', [
+            ('configs/MultiAccountConfig.json', '{"accounts": []}'),
+            ('cache/playwright/.okww_account', '{"account": "135"}'),
+            ('data/cloud_profiles/135/storage_state.json', '{}'),
+        ])
+        # 包内 manifest 谎称不含登录态；count_login_files 直接数成员不受影响
+        self.assertEqual(udt.count_login_files(archive), 2)
+
+        result = udt.import_config(self.working, archive)  # 默认 include_login=False
+        self.assertTrue((self.working / 'configs/MultiAccountConfig.json').is_file())
+        self.assertFalse((self.working / 'cache/playwright/.okww_account').exists(),
+                         '调用方未确认时登录态不应导入')
+        self.assertEqual(result['login_files'], 2)
+
+        # 调用方显式确认后才导入
+        result2 = udt.import_config(self.working, archive, include_login=True)
+        self.assertTrue((self.working / 'cache/playwright/.okww_account').is_file())
 
 
 class ToastSignatureTest(unittest.TestCase):

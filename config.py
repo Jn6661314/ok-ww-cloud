@@ -681,7 +681,8 @@ config = {
         # Keep SDR video in the compositor; direct video overlays clip WGC colors on HDR displays.
         'args': ['--webrtc-ip-handling-policy=default', '--force-color-profile=srgb',
                  '--disable-direct-composition'],
-        'nick': '云游戏(需要Win11并安装Chrome或Edge)',
+        # Win10 也能用：抓屏走 WebRTC，不依赖 WGC/Win11；分辨率已降到 1600x900 防闪退。
+        'nick': '云游戏(需安装Chrome或Edge)',
     },
     'window_size': {
         'width': 1200,

@@ -132,7 +132,7 @@ class UserDataActions(QWidget):
             self.window(),
             self._tr('确认导入配置'),
             self._tr('将导入 {files} 个文件（约 {size:.1f} MB）。\n\n'
-                     '当前配置会先自动备份，再被覆盖。\n'
+                     '当前配置会先自动备份，再被覆盖；备份失败的文件会保持原样。\n'
                      '导入完成后请重启 ok-ww。\n\n'
                      '确定继续吗？').format(
                 files=info.get('files', 0), size=info.get('bytes', 0) / 1048576),
@@ -142,16 +142,38 @@ class UserDataActions(QWidget):
         if not dialog.exec():
             return
         dialog.deleteLater()
+
+        # 登录态必须由用户独立确认，不能只看包内 manifest 标记。
+        # 直接数实际成员，防止伪造标记混进登录态。
+        login_count = udt.count_login_files(Path(path))
+        include_login = False
+        if login_count:
+            login_dialog = Dialog(
+                self.window(),
+                self._tr('是否导入登录态'),
+                self._tr('这个包里有 {n} 个浏览器登录态文件（Cookie / 账号 profile）。\n\n'
+                         '导入登录态可恢复云鸣潮的登录状态，但这属于敏感数据。\n'
+                         '确认要一起导入吗？').format(n=login_count),
+                ok_text=self._tr('导入登录态'),
+                cancel_text=self._tr('不导入，仅配置'),
+            )
+            include_login = bool(login_dialog.exec())
+            login_dialog.deleteLater()
+
         try:
-            result = udt.import_config(self._working_dir(), Path(path))
+            result = udt.import_config(self._working_dir(), Path(path),
+                                       include_login=include_login)
             skipped = result.get('skipped') or []
             msg = self._tr('已导入 {files} 个文件。\n当前数据备份在：\n{backup}').format(
                 files=result['files'], backup=result['backup'])
-            if skipped:
-                # 被浏览器占用的 Cookies/Sessions 等跳过是预期的，明确告知用户。
+            if result.get('login_files'):
                 msg += '\n\n' + self._tr(
-                    '{n} 个文件被浏览器占用，未备份/未覆盖：\n{sample}\n'
-                    '这些文件需在关闭 ok-ww 后手动处理；任务配置已导入。').format(
+                    '登录态：{state}').format(
+                        state=self._tr('已导入') if include_login else self._tr('已跳过（仅导入任务配置）'))
+            if skipped:
+                # 备份失败 → 原文件保持不变；写入失败 → 未覆盖。明确告知用户。
+                msg += '\n\n' + self._tr(
+                    '{n} 个文件未导入（备份失败或原文件被占用，已保持原样）：\n{sample}').format(
                         n=len(skipped), sample='\n'.join(skipped[:3]))
             msg += '\n\n' + self._tr('请重启 ok-ww。')
             self._toast(msg, title=self._tr('导入成功'))
