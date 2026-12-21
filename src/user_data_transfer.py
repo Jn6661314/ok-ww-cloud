@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
 import shutil
 import zipfile
 from pathlib import Path
@@ -327,16 +328,25 @@ def import_config(working: Path, archive_path: Path, *, include_login: bool = Fa
         progress(f'已备份 {len(safe_plan)} 个目标，跳过 {len(skipped)} 个')
 
     # ---------- 阶段 3：写入（全部已校验 + 已备份） ----------
+    # 每个文件先写同目录临时文件，写完再 os.replace 替换；中途 I/O 错误清理
+    # 临时文件、原文件字节保持不变，不会出现“写到一半把原配置截断”。
     files = 0
     with zipfile.ZipFile(archive_path, 'r') as zf:
         for member, canon in safe_plan:
             target = working / canon
             target.parent.mkdir(parents=True, exist_ok=True)
+            tmp = target.with_name(f'{target.name}.okww-tmp')
             try:
-                with zf.open(member) as src, open(target, 'wb') as dst:
+                with zf.open(member) as src, open(tmp, 'wb') as dst:
                     shutil.copyfileobj(src, dst)
+                os.replace(tmp, target)
                 files += 1
             except OSError as exc:
+                if tmp.exists():
+                    try:
+                        tmp.unlink()
+                    except OSError:
+                        pass
                 skipped.append(f'{canon} (写入失败: {exc.strerror or exc})')
     if progress:
         progress(f'已导入 {files} 个文件')
