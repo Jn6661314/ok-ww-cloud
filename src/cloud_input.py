@@ -12,16 +12,20 @@
 表现就是“转向灵敏度不对 / 视角乱转”。
 
 本模块提供：
-- ``hide_system_cursor()`` / ``restore_system_cursor()``：用 ShowCursor 引用计数
-  隐藏/恢复真实光标，配对调用，退出时一定恢复。
-- ``middle_click_in_place()``：给云游戏用的中键点击，不移动鼠标位置。
-- ``apply_cloud_input(config)``：在云游戏设备启动时按设置应用。
+- ``hide_system_cursor()`` / ``restore_system_cursor()``：用 ShowCursor 精确配对
+  隐藏/恢复真实光标，记录实际调用次数，退出时一定恢复。
+- ``middle_click_in_place()``：给云游戏用的中键点击，不移动鼠标位置；中途被
+  停止会先释放中键再把停止信号上抛，调用方不会回退成第二次原点击。
+- ``sync_for_device(preferred)``：按当前设备对齐输入状态——浏览器设备隐藏
+  光标，其他设备恢复之前由本模块隐藏的光标。
+- ``apply_cloud_input()``：在云游戏设备启动时按设置应用。
 
 所有开关读 ``云游戏`` 全局配置，默认：隐藏光标开、中键不移动开。
 失败只记日志，不影响任务。
 """
 from __future__ import annotations
 
+import atexit
 import ctypes
 
 from ok import Logger
@@ -58,22 +62,41 @@ def _setting_enabled(key: str, default: bool) -> bool:
     return bool(cfg.get(key))
 
 
+def _cursor_visible():
+    """当前 OS 光标是否可见（GetCursorInfo，不靠引用计数猜测）。"""
+    class CURSORINFO(ctypes.Structure):
+        _fields_ = [('cbSize', ctypes.c_ulong), ('flags', ctypes.c_ulong),
+                    ('hCursor', ctypes.c_void_p), ('ptScreenPos', ctypes.c_long * 2)]
+
+    info = CURSORINFO()
+    info.cbSize = ctypes.sizeof(CURSORINFO)
+    if not ctypes.windll.user32.GetCursorInfo(ctypes.byref(info)):
+        return None
+    return bool(info.flags & 0x0001)  # CURSOR_SHOWING
+
+
 def hide_system_cursor() -> bool:
-    """隐藏真实光标（ShowCursor 引用计数，幂等）。返回是否真的隐藏了。"""
+    """隐藏真实光标（ShowCursor 精确计数，幂等）。返回是否真的隐藏了。"""
     if not _setting_enabled(KEY_HIDE_CURSOR, True):
         return False
-    if _state['cursor_hidden']:
+    if _state['cursor_hidden'] or getattr(ctypes, 'windll', None) is None:
+        return _state['cursor_hidden']
+    visible = _cursor_visible()
+    if visible is False:
+        # 已被别人隐藏：不碰引用计数，直接认领状态。
+        _state['cursor_hidden'] = True
         return True
-    if getattr(ctypes, 'windll', None) is None:
-        return False
     try:
         user32 = ctypes.windll.user32
-        # ShowCursor 是引用计数：连续递减直到隐藏。最多 20 次足够抵消系统计数。
-        for _ in range(20):
-            if user32.ShowCursor(False) < 0:
-                break
+        calls = 0
+        # ShowCursor 是引用计数：连续递减直到 OS 报告隐藏。最多 20 次足够。
+        while calls < 20 and _cursor_visible() is not False:
+            user32.ShowCursor(False)
+            calls += 1
+        _state['hide_calls'] = calls
         _state['cursor_hidden'] = True
-        logger.info('cloud input: system cursor hidden')
+        atexit.register(restore_system_cursor)
+        logger.info(f'cloud input: system cursor hidden ({calls} ShowCursor calls)')
         return True
     except Exception as exc:
         logger.warning(f'cloud input: hide cursor failed: {exc}')
@@ -81,22 +104,30 @@ def hide_system_cursor() -> bool:
 
 
 def restore_system_cursor() -> bool:
-    """恢复真实光标（配对 ShowCursor(True)）。幂等。"""
-    if not _state['cursor_hidden']:
+    """恢复真实光标（精确撤销 hide 时记录的 ShowCursor 次数）。幂等。"""
+    if not _state['cursor_hidden'] or getattr(ctypes, 'windll', None) is None:
         return False
-    if getattr(ctypes, 'windll', None) is None:
+    calls = _state.get('hide_calls', 0)
+    _state['hide_calls'] = 0
+    _state['cursor_hidden'] = False
+    if not calls:
         return False
     try:
-        user32 = ctypes.windll.user32
-        for _ in range(20):
-            if user32.ShowCursor(True) >= 0:
-                break
-        _state['cursor_hidden'] = False
-        logger.info('cloud input: system cursor restored')
+        for _ in range(calls):
+            ctypes.windll.user32.ShowCursor(True)
+        logger.info(f'cloud input: system cursor restored ({calls} calls)')
         return True
     except Exception as exc:
         logger.warning(f'cloud input: restore cursor failed: {exc}')
         return False
+
+
+def _release_middle(task):
+    """尽力释放中键；绝不掩盖原始的停止信号。"""
+    try:
+        task.mouse_up(key='middle')
+    except Exception as exc:
+        logger.debug(f'cloud input: middle release failed: {exc}')
 
 
 def middle_click_in_place(task=None, down_time: float = 0.02) -> bool:
@@ -104,20 +135,34 @@ def middle_click_in_place(task=None, down_time: float = 0.02) -> bool:
 
     返回 True 表示确实走了“原地中键”路径；返回 False 表示设置关闭或
     当前不是云游戏，调用方应回退到原来的 ``click(0.5, 0.5, key='middle')``。
+
+    按住中途被停止时：先释放中键，再把停止信号（含 SystemExit）继续上抛，
+    调用方不会回退成第二次原点击。
     """
-    if not _setting_enabled(KEY_MIDDLE_NO_MOVE, True):
+    if not _setting_enabled(KEY_MIDDLE_NO_MOVE, True) or task is None:
         return False
-    if task is None:
-        return False
+    task.mouse_down(key='middle', name='center_camera_in_place')
     try:
-        # browser.py 的 mouse_up/down  accepts key='middle' 且不带坐标时不下发 move。
-        task.mouse_down(key='middle', name='center_camera_in_place')
         task.sleep(down_time)
-        task.mouse_up(key='middle')
-        return True
-    except Exception as exc:
-        logger.debug(f'cloud input: in-place middle click failed: {exc}')
-        return False
+    except BaseException:
+        _release_middle(task)
+        raise
+    _release_middle(task)
+    return True
+
+
+def sync_for_device(preferred=None) -> dict:
+    """按所选设备对齐云输入状态。
+
+    浏览器云设备隐藏真实光标；其他设备恢复之前由 :func:`hide_system_cursor`
+    隐藏的光标——从云游戏切回本机后，系统光标应当可见。
+    """
+    if isinstance(preferred, dict) and preferred.get('device') == 'browser':
+        return {'cursor_hidden': hide_system_cursor(),
+                'middle_no_move': _setting_enabled(KEY_MIDDLE_NO_MOVE, True)}
+    restore_system_cursor()
+    return {'cursor_hidden': False,
+            'middle_no_move': _setting_enabled(KEY_MIDDLE_NO_MOVE, True)}
 
 
 def apply_cloud_input() -> dict:
