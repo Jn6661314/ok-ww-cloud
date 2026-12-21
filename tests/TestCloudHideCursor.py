@@ -52,6 +52,16 @@ class HideCursorJsTest(unittest.TestCase):
         self.assertIn('video', js)
         self.assertIn('canvas', js)
 
+    def test_js_waits_for_document_root(self):
+        js = bc_mod.HIDE_CURSOR_JS
+        # document-start 时 documentElement 可能为 null：必须等 DOM 就绪后重试安装。
+        self.assertIn('DOMContentLoaded', js)
+        self.assertIn('readystatechange', js)
+        # 回归：旧实现先置 __okHideCursor=true 再 install()，install 抛错后
+        # 页面 evaluate 看到标记直接跳过，cursor:none 从未生效。
+        self.assertNotIn('if (window.__okHideCursor === undefined)', js)
+        self.assertIn('if (install())', js)
+
     def test_launch_path_wires_js_on_both_entrypoints(self):
         src = inspect.getsource(bc_mod.BrowserCaptureMethod._launch_browser_async)
         # 新页面走 init script（源码引用常量名 HIDE_CURSOR_JS）
