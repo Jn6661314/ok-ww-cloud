@@ -280,11 +280,21 @@ class EndgamePlanTab(CustomTab):
 
     # ---------- 规划验证 ----------
     def calculate(self):
+        try:
+            lines = self._plan_lines()
+        except Exception as error:  # 计算失败也要在界面上说话, 不能点了没反应
+            logger.error(f'endgame plan failed: {error}', exception=error)
+            lines = [f'配队计算失败：{error}']
+        self.result.setPlainText('\n'.join(lines))
+
+    def _plan_lines(self):
         roster = self.book.roster()
         entries = axis_catalog.build_catalog(include_local=False, include_native=True)
         native = sum(1 for entry in entries if entry.source == axis_catalog.SOURCE_NATIVE)
         workshop = sum(1 for entry in entries if entry.source == axis_catalog.SOURCE_WORKSHOP)
         lines = [f'内置标准队 {native} 支；工坊轴 {workshop} 支；角色库 {len(roster.owned_classes())} 人。', '']
+        if len(roster.owned_classes()) <= 1:
+            lines += ['角色库里还没勾选角色：先在上面的表格勾上你练好的角色（和命座），再点「计算配队」。', '']
         for mode, label in ((planner.MODE_TOWER, '逆境深塔'),
                             (planner.MODE_MATRIX, '终焉矩阵'),
                             (planner.MODE_WASTES, '冥歌海墟')):
@@ -292,11 +302,20 @@ class EndgamePlanTab(CustomTab):
                 options = plan_options(self.settings, mode)
                 plan = planner.plan_mode(mode, entries, roster, options)
             except Exception as error:  # 规划失败不能拖垮界面
-                logger.error(f'endgame plan {mode} failed: {error}', exc_info=True)
+                logger.error(f'endgame plan {mode} failed: {error}', exception=error)
                 lines += [f'【{label}】规划失败：{error}', '']
                 continue
             lines.append(f'【{label}】排上 {len(plan.picks)} 格，排不上 {len(plan.unfilled)} 格。')
             for row in plan.rows:
+                if isinstance(row, planner.CopiedRow):
+                    # 复写的层不用打, 但上期那队的人这期照样扣疲劳。原来漏了这一类,
+                    # 走到 row.candidate 就抛 AttributeError, 整页结果一个字都不出。
+                    text = team_zh(row.members) if row.members else '（没填复写的队）'
+                    detail = f'复写，每人扣 {row.cost} 疲劳'
+                    if row.note:
+                        detail += '；' + row.note
+                    lines.append(f'  - {row.slot}：{text}（{detail}）')
+                    continue
                 if isinstance(row, planner.EmptySlot):
                     lines.append(f'  - {row.slot}：排不上（{row.reason}）')
                     continue
@@ -311,7 +330,7 @@ class EndgamePlanTab(CustomTab):
                     detail += '；' + '；'.join(row.issues)
                 lines.append(f'  - {row.slot}：{text}（{detail}）')
             lines.append('')
-        self.result.setPlainText('\n'.join(lines))
+        return lines
 
     # ---------- 打本执行层（深塔 / 矩阵 / 海墟） ----------
     def _guard_pc_only(self, label):
@@ -359,7 +378,7 @@ class EndgamePlanTab(CustomTab):
             else:
                 start_task(task, self)
         except Exception as error:  # noqa: BLE001 界面层显示确切错误，不吞
-            logger.error(f'自动{label}启动失败: {error}', exc_info=True)
+            logger.error(f'自动{label}启动失败: {error}', exception=error)
             show_toast(self.window(), str(error), title=f'{label}启动失败', tone='danger')
 
     def start_tower(self):

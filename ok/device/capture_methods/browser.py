@@ -96,30 +96,45 @@ BACKGROUND_INPUT_JS = '''() => {
 # Chromium 不再为该视口计算/绘制光标, 这是跨进程场景下真正能去掉箭头的办法。
 # 点击/转向走 CDP 内部通道, 不受 cursor 样式影响。开关关闭时不注入这段脚本。
 HIDE_CURSOR_JS = '''() => {
-  if (window.__okHideCursor === undefined) {
-    window.__okHideCursor = true;
-    const install = () => {
-      let style = document.getElementById('__okHideCursorStyle');
-      if (!style) {
-        style = document.createElement('style');
-        style.id = '__okHideCursorStyle';
-        style.textContent = 'html, body, video, canvas, iframe, * { cursor: none !important; }';
-        (document.head || document.documentElement).appendChild(style);
-      }
-      if (document.body) {
-        document.body.style.cursor = 'none';
-      }
-    };
-    install();
-    document.addEventListener('DOMContentLoaded', install);
-    document.addEventListener('pointerlockchange', install);
+  const install = () => {
+    const root = document.documentElement;
+    if (!root) {
+      // add_init_script 在 document-start 执行时根节点可能还没创建, 等就绪再装。
+      return false;
+    }
+    if (!document.getElementById('__okHideCursorStyle')) {
+      const style = document.createElement('style');
+      style.id = '__okHideCursorStyle';
+      style.textContent = 'html, body, video, canvas, iframe, * { cursor: none !important; }';
+      (document.head || root).appendChild(style);
+    }
+    if (document.body && document.body.style.cursor !== 'none') {
+      document.body.style.cursor = 'none';
+    }
+    return true;
+  };
+  const watch = () => {
+    if (window.__okHideCursorObserved || !document.documentElement) {
+      return;
+    }
+    window.__okHideCursorObserved = true;
     // 游戏 UI / 框架有时会重置 cursor 或重建节点, 这里做一次轻量兜底重挂。
+    // 只观察节点增删, 不观察属性, 避免自己改 body.style.cursor 触发死循环。
     new MutationObserver(install).observe(document.documentElement, {
-      childList: true, subtree: true, attributes: true,
-      attributeFilter: ['style', 'class'],
+      childList: true, subtree: true,
     });
+  };
+  if (install()) {
+    window.__okHideCursor = true;
   }
-  return true;
+  if (!window.__okHideCursorListening) {
+    window.__okHideCursorListening = true;
+    document.addEventListener('DOMContentLoaded', () => { install(); watch(); });
+    document.addEventListener('readystatechange', () => { install(); watch(); });
+    document.addEventListener('pointerlockchange', () => { install(); watch(); });
+  }
+  watch();
+  return install();
 }'''
 
 # 云游戏配置页名与光标开关键(与 config.py 里的 ConfigOption 保持一致)。

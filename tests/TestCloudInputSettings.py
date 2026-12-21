@@ -94,13 +94,17 @@ class CloudSwitchSyncTest(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
 
-    def test_sync_hides_for_browser_and_restores_for_local(self):
+    def test_sync_never_hides_os_cursor_for_browser(self):
+        # ShowCursor 只管本进程窗口，藏不到 Chrome，反而会把 ok 主窗口箭头藏没。
         with patch.object(ci, '_cursor_visible', side_effect=[True, True, True, False]):
             state = ci.sync_for_device({'device': 'browser'})
-        self.assertTrue(state['cursor_hidden'])
-        self.assertEqual(2, self.fake_user32.ShowCursor.call_count)
+        self.assertFalse(state['cursor_hidden'])
+        self.assertFalse(ci._state['cursor_hidden'])
+        self.assertEqual(0, self.fake_user32.ShowCursor.call_count)
 
-        self.fake_user32.reset_mock()
+    def test_sync_restores_stale_hidden_cursor(self):
+        ci._state['cursor_hidden'] = True
+        ci._state['hide_calls'] = 2
         state = ci.sync_for_device({'device': 'windows'})
         self.assertFalse(state['cursor_hidden'])
         self.assertFalse(ci._state['cursor_hidden'])

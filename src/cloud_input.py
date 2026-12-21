@@ -12,22 +12,21 @@
 表现就是“转向灵敏度不对 / 视角乱转”。
 
 本模块提供：
-- ``hide_system_cursor()`` / ``restore_system_cursor()``：用 ShowCursor 精确配对
-  隐藏/恢复真实光标，记录实际调用次数，退出时一定恢复。
 - ``middle_click_in_place()``：给云游戏用的中键点击，不移动鼠标位置；中途被
   停止会先释放中键再把停止信号上抛，调用方不会回退成第二次原点击。
-- ``sync_for_device(preferred)``：按当前设备对齐输入状态——浏览器设备隐藏
-  光标，其他设备恢复之前由本模块隐藏的光标。
-- ``apply_cloud_input()``：在云游戏设备启动时按设置应用。
+- ``sync_for_device(preferred)`` / ``apply_cloud_input()``：按当前设备对齐输入
+  状态，只恢复旧版本残留的本进程光标隐藏，不再用 ShowCursor 去藏光标。
+- ``hide_system_cursor()`` / ``restore_system_cursor()``：保留的 ShowCursor
+  精确配对工具及退出恢复契约。
 
 所有开关读 ``云游戏`` 全局配置，默认：隐藏光标开、中键不移动开。
 失败只记日志，不影响任务。
 
 注意：``ShowCursor`` 维护的是**线程级**可见性计数，从自动化进程线程调用只能
-隐藏本线程窗口的光标，压不到 Chrome/Edge 浏览器窗口所属线程——所以浏览器画面
-上的系统箭头主要靠 ``ok/device/capture_methods/browser.py`` 里页面层注入的
-``cursor:none`` 去掉；本模块的 Win32 隐藏只作为本进程面板的尽力隐藏与退出/切回
-恢复契约。
+隐藏本线程窗口的光标（也就是 ok 自己的 Qt 主窗口），压不到 Chrome/Edge 浏览器
+窗口所属线程——所以浏览器云游戏的系统箭头只能靠
+``ok/device/capture_methods/browser.py`` 里页面层注入的 ``cursor:none`` 去掉；
+本模块不再在浏览器设备上调用 ``hide_system_cursor()``，以免把 ok 主窗口光标藏没。
 """
 from __future__ import annotations
 
@@ -160,22 +159,21 @@ def middle_click_in_place(task=None, down_time: float = 0.02) -> bool:
 def sync_for_device(preferred=None) -> dict:
     """按所选设备对齐云输入状态。
 
-    浏览器云设备隐藏真实光标；其他设备恢复之前由 :func:`hide_system_cursor`
-    隐藏的光标——从云游戏切回本机后，系统光标应当可见。
+    不再对任何设备调用 Win32 ``ShowCursor`` 隐藏光标：它只作用于本进程线程，
+    唯一效果是把 ok 自己的主窗口光标藏掉，压不到 Chrome/Edge 窗口；浏览器画面
+    的系统箭头由 ``ok/device/capture_methods/browser.py`` 的页面层 ``cursor:none``
+    负责。这里只负责：若之前隐藏过本进程光标（旧版本/外部残留），立即恢复。
     """
-    if isinstance(preferred, dict) and preferred.get('device') == 'browser':
-        return {'cursor_hidden': hide_system_cursor(),
-                'middle_no_move': _setting_enabled(KEY_MIDDLE_NO_MOVE, True)}
     restore_system_cursor()
     return {'cursor_hidden': False,
             'middle_no_move': _setting_enabled(KEY_MIDDLE_NO_MOVE, True)}
 
 
 def apply_cloud_input() -> dict:
-    """云游戏设备启动时调用：按设置应用输入辅助。返回状态字典。"""
-    hidden = hide_system_cursor()
+    """云游戏设备启动时调用：页面层负责隐藏浏览器内光标，这里不碰本进程光标。"""
+    restore_system_cursor()
     return {
-        'cursor_hidden': hidden,
+        'cursor_hidden': False,
         'middle_no_move': _setting_enabled(KEY_MIDDLE_NO_MOVE, True),
     }
 
