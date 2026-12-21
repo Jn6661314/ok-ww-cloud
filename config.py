@@ -564,13 +564,13 @@ cloud_config_option = ConfigOption('云游戏', {
 }, icon='monitor')  # 合并进「设置」菜单(可被搜索栏定位), 不再单独占一个 tab; 键名不变, 配置自动沿用
 
 coco_battle_config_option = ConfigOption('COCO 战斗', {
-    'Enable': True,
-}, description='COCO 战斗/打本总开关（开关式插件风格）', config_type={
+    'Enable': False,
+}, description='COCO 战斗/打本总开关（默认关闭，插件仍有 bug 待修）', config_type={
     'Enable': {'group': 'COCO 战斗'},
 }, config_description={
-    'Enable': '开启时保持现状：自动深塔/终焉矩阵/冥歌海墟与 COCO 打本队伍代码可用。'
-              '关闭后立即生效：不再应用 COCO 打本队伍代码覆盖，三个自动打本任务会拒绝启动并回到原版战斗逻辑。'
-              '队伍工坊本身不受影响；改完不用重启。',
+    'Enable': '默认关闭：不应用 COCO 打本队伍代码覆盖，三个自动打本任务不会启动，'
+              '回到 ok-ww 原版战斗逻辑（COCO 战斗插件仍有 bug，未修完前建议保持关闭）。'
+              '需要用时手动开启，开启后立即生效，改完不用重启。',
 }, icon='combat')
 
 config = {
