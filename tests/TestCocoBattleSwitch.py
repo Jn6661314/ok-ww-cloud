@@ -83,6 +83,57 @@ class CocoBattleSwitchTest(unittest.TestCase):
             toast.assert_called_once()
             base_run.assert_not_called()
 
+    def test_browser_cloud_is_allowed_only_for_tower(self):
+        tab = EndgamePlanTab.__new__(EndgamePlanTab)
+        device_manager = SimpleNamespace(
+            get_preferred_device=lambda: {'device': 'browser', 'imei': 'browser'}
+        )
+        with patch('ok.og', SimpleNamespace(device_manager=device_manager)):
+            tab._guard_pc_only('深塔', allow_cloud=True)
+            with self.assertRaisesRegex(RuntimeError, '不支持云游戏'):
+                tab._guard_pc_only('终焉矩阵')
+
+    def test_phone_mirror_still_blocked_for_tower(self):
+        tab = EndgamePlanTab.__new__(EndgamePlanTab)
+        device_manager = SimpleNamespace(
+            phone_mirror_mode=True,
+            get_preferred_device=lambda: {'device': 'browser', 'imei': 'browser'},
+        )
+        with patch('ok.og', SimpleNamespace(device_manager=device_manager)):
+            with self.assertRaisesRegex(RuntimeError, '手机投屏'):
+                tab._guard_pc_only('深塔', allow_cloud=True)
+
+    def test_start_tower_passes_cloud_allowance(self):
+        tab = EndgamePlanTab.__new__(EndgamePlanTab)
+        tab.tower_rehearsal = Mock()
+        with patch.object(tab, '_start_run_task') as start:
+            tab.start_tower()
+            start.assert_called_once_with(
+                'src.task.TowerTask', 'TowerTask', '深塔', tab.tower_rehearsal,
+                allow_cloud=True,
+            )
+
+    def test_cloud_tower_task_starts_after_guard(self):
+        tab = EndgamePlanTab.__new__(EndgamePlanTab)
+        tab.window = Mock(return_value=None)
+        tab.save_all = Mock()
+        rehearsal = Mock(isChecked=Mock(return_value=False))
+        task = SimpleNamespace(config={}, CONFIG_REHEARSAL=TowerTask.CONFIG_REHEARSAL)
+        executor = SimpleNamespace(get_task_by_class=lambda cls: task)
+        device_manager = SimpleNamespace(
+            get_preferred_device=lambda: {'device': 'browser', 'imei': 'browser'}
+        )
+        with patch('src.coco_battle.coco_battle_enabled', return_value=True), \
+                patch('ok.og', SimpleNamespace(device_manager=device_manager, executor=executor)), \
+                patch('importlib.import_module', return_value=SimpleNamespace(TowerTask=TowerTask)), \
+                patch('ok.ui.qt.tasks.tasks_page.task_active', return_value=False), \
+                patch('ok.ui.qt.tasks.tasks_page.start_task') as start_task:
+            tab._start_run_task(
+                'src.task.TowerTask', 'TowerTask', '深塔', rehearsal, allow_cloud=True
+            )
+            start_task.assert_called_once_with(task, tab)
+            self.assertFalse(task.config[TowerTask.CONFIG_REHEARSAL])
+
 
 if __name__ == '__main__':
     unittest.main()

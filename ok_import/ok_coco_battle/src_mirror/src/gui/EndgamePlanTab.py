@@ -126,7 +126,8 @@ class EndgamePlanTab(CustomTab):
         self.add_card('打本 · 逆境深塔', run_layout)
         self.add_widget(QLabel(
             '深塔会真的进游戏逐层编队、开打、结算，打一层扣一次疲劳。首次建议勾「只编队不开打」。'
-            '执行层只支持本地 PC 客户端（需 16:9、≥1280×720），云游戏/手机投屏请勿启动。'
+            '支持本地 PC 客户端和云游戏（需 16:9、≥1280×720）；手机投屏/远程串流仍不支持。'
+            '云游戏网络延迟或画面掉帧可能影响识别，建议使用稳定网络。'
         ))
 
         # 终焉矩阵执行层入口（来源 coco-ww v2.0.0 AGPL-3.0）
@@ -333,23 +334,29 @@ class EndgamePlanTab(CustomTab):
         return lines
 
     # ---------- 打本执行层（深塔 / 矩阵 / 海墟） ----------
-    def _guard_pc_only(self, label):
-        """云游戏/手机投屏下拒绝启动，避免在错误设备上按 PC 相对坐标点出事故。"""
+    def _guard_pc_only(self, label, allow_cloud=False):
+        """手机投屏/远程串流拒绝启动；深塔显式放行云浏览器，矩阵和海墟仍拦截。"""
         from ok import og
         device_manager = getattr(og, 'device_manager', None)
         if device_manager is None:
             return
-        for flag in ('stream_window_mode', 'phone_mirror_mode', 'phone_mirror_engine_mode'):
-            if getattr(device_manager, flag, False):
-                raise RuntimeError(f'{label}执行层只支持本地 PC 客户端，请先切回 PC 设备')
+        if getattr(device_manager, 'stream_window_mode', False):
+            raise RuntimeError(f'{label}远程串流模式暂不支持，请切回本地 PC 或云游戏设备')
+        if getattr(device_manager, 'phone_mirror_mode', False) or getattr(
+            device_manager, 'phone_mirror_engine_mode', False
+        ):
+            raise RuntimeError(f'{label}手机投屏模式暂不支持，请切回本地 PC 或云游戏设备')
         try:
             preferred = device_manager.get_preferred_device() or {}
             if str(preferred.get('device', '')).lower() == 'browser':
-                raise RuntimeError(f'{label}执行层不支持云游戏，请切到本地 PC 客户端')
+                if allow_cloud:
+                    logger.info(f'{label}允许在云游戏浏览器设备上启动')
+                    return
+                raise RuntimeError(f'{label}执行层暂不支持云游戏，请切到本地 PC 客户端')
         except AttributeError:
             pass
 
-    def _start_run_task(self, module_name, class_name, label, rehearsal_checkbox):
+    def _start_run_task(self, module_name, class_name, label, rehearsal_checkbox, allow_cloud=False):
         """从 executor 取打本 Task 实例启动。配队数据由任务自己读磁盘。"""
         from ok import og
         from ok.ui.qt.kit.feedback import show_toast
@@ -368,7 +375,7 @@ class EndgamePlanTab(CustomTab):
             task = executor.get_task_by_class(task_class)
             if task is None:
                 raise RuntimeError(f'自动{label}任务未注册，请重启 ok-ww 再试')
-            self._guard_pc_only(label)
+            self._guard_pc_only(label, allow_cloud=allow_cloud)
             task.config[task_class.CONFIG_REHEARSAL] = rehearsal_checkbox.isChecked()
             # 先保存，确保任务读到的是刚算出来的配队。
             self.save_all()
@@ -382,7 +389,10 @@ class EndgamePlanTab(CustomTab):
             show_toast(self.window(), str(error), title=f'{label}启动失败', tone='danger')
 
     def start_tower(self):
-        self._start_run_task('coco_src.task.TowerTask', 'TowerTask', '深塔', self.tower_rehearsal)
+        self._start_run_task(
+            'coco_src.task.TowerTask', 'TowerTask', '深塔', self.tower_rehearsal,
+            allow_cloud=True,
+        )
 
     def start_matrix(self):
         self._start_run_task('coco_src.task.MatrixTask', 'MatrixTask', '终焉矩阵', self.matrix_rehearsal)

@@ -43,6 +43,31 @@ class OkCocoPluginTest(unittest.TestCase):
             self.assertIn(f"coco_src.task.{name}", text)
         self.assertNotIn("'src.task.TowerTask'", text)
 
+    def test_mirror_tower_allows_cloud_but_matrix_and_wastes_do_not(self):
+        import ast
+        tab = PLUGIN / 'src_mirror' / 'src' / 'gui' / 'EndgamePlanTab.py'
+        tree = ast.parse(tab.read_text(encoding='utf-8'))
+        cls = next(node for node in tree.body
+                   if isinstance(node, ast.ClassDef) and node.name == 'EndgamePlanTab')
+        for method_name, expected_cloud in (
+            ('start_tower', True),
+            ('start_matrix', False),
+            ('start_wastes', False),
+        ):
+            method = next(node for node in cls.body
+                          if isinstance(node, ast.FunctionDef) and node.name == method_name)
+            call = next(
+                node for node in ast.walk(method)
+                if isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == '_start_run_task'
+            )
+            kwargs = {kw.arg: kw.value for kw in call.keywords}
+            if expected_cloud:
+                self.assertEqual(kwargs['allow_cloud'].value, True)
+            else:
+                self.assertNotIn('allow_cloud', kwargs)
+
     def test_plugin_switch_defaults_enabled_and_persists(self):
         with tempfile.TemporaryDirectory() as temp:
             with patch.object(ok_plugins, '_plugin_switches_path', lambda: Path(temp) / 'plugin_switches.json'):

@@ -9,6 +9,12 @@
 
 ---
 
+## 2026-12-22 未发布：COCO 深塔放行云游戏浏览器
+
+- 逆境深塔启动守卫增加 `allow_cloud` 显式放行：云游戏浏览器设备可启动 COCO 深塔；终焉矩阵、冥歌海墟仍拦截云游戏，手机投屏和远程串流继续拒绝。
+- 宿主 `src/gui/EndgamePlanTab.py` 与 `ok_import/ok_coco_battle/src_mirror` 镜像同步修改；新增云浏览器放行、矩阵拦截、投屏拦截、`start_tower` 传参及镜像一致性回归。
+- 注意：COCO 战斗总开关仍默认关闭，需要手动开启；云游戏网络延迟、掉帧和画面缩放仍可能影响识别，建议先用「只编队不开打」验证。
+
 ## 2026-12-21 v1.10.12：真正藏住云游戏光标 + 配队计算修复 + 每日任务崩溃 + COCO 战斗默认关闭
 
 - **页面层 `cursor:none` 从未装上（v1.10.11 遗留）**：Playwright `add_init_script` 在 document-start 执行时 `document.documentElement` 还是 null，旧 `HIDE_CURSOR_JS` 直接 `appendChild` 抛 `TypeError: Cannot read properties of null`；但它已先把 `window.__okHideCursor=true`，后续复用页 `evaluate` 看到标记直接短路，`cursor:none` 一次都没生效（非 ok-ww 启动的浏览器靠 Chromium 真指针锁定隐藏光标，所以那边正常）。现在 `HIDE_CURSOR_JS` 等 `DOMContentLoaded/readystatechange/pointerlockchange` 后重试安装，`install()` 成功才置标记，`MutationObserver` 只观察 `childList` 防止自触发死循环；Playwright 实测 init script 后 `html/body/video` 计算样式 `cursor: none`、无 pageerror。
