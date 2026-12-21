@@ -22,6 +22,12 @@
 
 所有开关读 ``云游戏`` 全局配置，默认：隐藏光标开、中键不移动开。
 失败只记日志，不影响任务。
+
+注意：``ShowCursor`` 维护的是**线程级**可见性计数，从自动化进程线程调用只能
+隐藏本线程窗口的光标，压不到 Chrome/Edge 浏览器窗口所属线程——所以浏览器画面
+上的系统箭头主要靠 ``ok/device/capture_methods/browser.py`` 里页面层注入的
+``cursor:none`` 去掉；本模块的 Win32 隐藏只作为本进程面板的尽力隐藏与退出/切回
+恢复契约。
 """
 from __future__ import annotations
 
