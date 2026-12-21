@@ -28,6 +28,7 @@ RELEASES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 
 # git tag -> (release 标题, 目标 commit)
 PLAN = [
+    ('v1.10.12', 'v1.10.12 · 真正落实云游戏光标隐藏（页面层注入修复）+ ok 主窗口光标恢复 + 配队计算修复 + COCO 战斗默认关闭 / Actually hide cloud-game cursor (fixed page-level injection), restore main-window cursor, fix endgame team calculation, default-off COCO Battle', 'HEAD'),
     ('v1.10.11', 'v1.10.11 · 修复云游戏画面系统鼠标箭头隐藏不了（页面层 cursor:none 注入） / Fix cloud-game system cursor not hiding (page-level cursor:none injection)', 'HEAD'),
     ('v1.10.10', 'v1.10.10 · 云游戏中键停止/光标恢复 + 配置导入原子写 + Win10 云游戏启动 / Harden middle-click stop & cursor restore, atomic config restore, Win10 cloud startup', 'HEAD'),
     ('v1.10.9', 'v1.10.9 · 导入导出加固 + Win10 云游戏设备显示 + 深度融合官方加固 / Harden config import/export, show cloud device on Win10, deep-merge upstream fixes', 'HEAD'),
@@ -126,6 +127,10 @@ PLAN = [
 # tag -> [(本地文件, 附件显示名)]; 只在发布时上传, 同名附件已存在会先删后传(幂等)。
 # 路径相对仓库根目录, 允许 ../ 指到仓库外(成品包不放进 git)。
 ASSETS = {
+    'v1.10.12': [
+        ('../_pkg/ok-ww-custom-v1.10.12-full.7z', 'ok-ww-custom-v1.10.12-full.7z'),
+        ('dist/update-manifest.json', 'update-manifest.json'),
+    ],
     'v1.10.11': [
         ('../_pkg/ok-ww-custom-v1.10.11-full.7z', 'ok-ww-custom-v1.10.11-full.7z'),
         ('dist/update-manifest.json', 'update-manifest.json'),
