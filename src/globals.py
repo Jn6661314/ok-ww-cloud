@@ -246,20 +246,42 @@ class Globals:
             cloud_compat.relax_resolution()
         except Exception as e:
             logger.warning(f'apply cloud compat failed: {e}')
-        # 云游戏输入辅助: 仅当当前设备确实是浏览器云游戏时隐藏系统鼠标光标,
-        # 避免画面里叠一个真实箭头。退出时 atexit 恢复光标(ShowCursor 引用计数)。
+        # 云游戏输入辅助: 按当前设备对齐输入状态(浏览器隐藏光标, 其他设备恢复)。
+        # 切换设备走真实 set_preferred_device 入口, 无需重建 Globals 即可在
+        # 切回本机时恢复光标。退出时由 hide 内部 atexit 恢复光标。
         try:
             from ok import og
+            from src import cloud_input
             device_manager = getattr(og, 'device_manager', None)
+            self._bind_cloud_input_switch(device_manager, cloud_input)
             preferred = device_manager.get_preferred_device() if device_manager is not None else None
-            if isinstance(preferred, dict) and preferred.get('device') == 'browser':
-                from src import cloud_input
-                state = cloud_input.apply_cloud_input()
-                import atexit
-                atexit.register(cloud_input.restore_system_cursor)
-                logger.info(f'cloud input applied: {state}')
+            state = cloud_input.sync_for_device(preferred)
+            logger.info(f'cloud input applied: {state}')
         except Exception as e:
             logger.warning(f'apply cloud input failed: {e}')
+
+    @staticmethod
+    def _bind_cloud_input_switch(device_manager, cloud_input):
+        """沿真实设备切换路径重新同步云输入状态。
+
+        ``set_preferred_device`` 是界面选择设备时调用的入口；在这里包一层，
+        之后从浏览器切回本机也能恢复光标，而不必重建 Globals 实例。包装只
+        安装一次，不会二次替换原方法。
+        """
+        if device_manager is None or getattr(device_manager, '_cloud_input_switch_bound', False):
+            return
+        original_set_preferred = device_manager.set_preferred_device
+
+        def _switch_then_sync(*args, **kwargs):
+            result = original_set_preferred(*args, **kwargs)
+            try:
+                cloud_input.sync_for_device(device_manager.get_preferred_device())
+            except Exception as e:
+                logger.warning(f'cloud input sync on switch failed: {e}')
+            return result
+
+        device_manager.set_preferred_device = _switch_then_sync
+        device_manager._cloud_input_switch_bound = True
 
     @property
     def yolo_model(self):
