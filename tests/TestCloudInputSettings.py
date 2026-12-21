@@ -10,6 +10,7 @@
 import importlib.util
 import os
 import sys
+import types
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -79,6 +80,51 @@ class CloudInputTest(unittest.TestCase):
         task.mouse_up.assert_called_once()
         self.assertEqual(task.mouse_down.call_args.kwargs.get('key'), 'middle')
         self.assertNotIn('x', task.mouse_down.call_args.kwargs)
+
+
+class CloudSwitchSyncTest(unittest.TestCase):
+    """按设备对齐光标状态 + 中键停止释放/信号传播。"""
+
+    def setUp(self):
+        ci._state['cursor_hidden'] = False
+        ci._state['hide_calls'] = 0
+        self.fake_user32 = Mock()
+        p = patch.object(ci.ctypes, 'windll',
+                         types.SimpleNamespace(user32=self.fake_user32), create=True)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_sync_hides_for_browser_and_restores_for_local(self):
+        with patch.object(ci, '_cursor_visible', side_effect=[True, True, True, False]):
+            state = ci.sync_for_device({'device': 'browser'})
+        self.assertTrue(state['cursor_hidden'])
+        self.assertEqual(2, self.fake_user32.ShowCursor.call_count)
+
+        self.fake_user32.reset_mock()
+        state = ci.sync_for_device({'device': 'windows'})
+        self.assertFalse(state['cursor_hidden'])
+        self.assertFalse(ci._state['cursor_hidden'])
+        self.assertEqual(0, ci._state['hide_calls'])
+        self.assertEqual(2, self.fake_user32.ShowCursor.call_count)
+        self.fake_user32.ShowCursor.assert_called_with(True)
+
+    def test_middle_releases_and_propagates_systemexit(self):
+        task = Mock()
+        task.sleep.side_effect = SystemExit(0)
+        with self.assertRaises(SystemExit):
+            ci.middle_click_in_place(task, down_time=0.2)
+        task.mouse_down.assert_called_once()
+        task.mouse_up.assert_called_once()
+        task.click.assert_not_called()
+
+    def test_middle_releases_and_propagates_exception(self):
+        task = Mock()
+        task.sleep.side_effect = RuntimeError('task stopped')
+        with self.assertRaises(RuntimeError):
+            ci.middle_click_in_place(task, down_time=0.2)
+        task.mouse_down.assert_called_once()
+        task.mouse_up.assert_called_once()
+        task.click.assert_not_called()
 
 
 class NestCloudSettingsTest(unittest.TestCase):

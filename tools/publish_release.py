@@ -28,6 +28,7 @@ RELEASES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 
 # git tag -> (release 标题, 目标 commit)
 PLAN = [
+    ('v1.10.10', 'v1.10.10 · 云游戏中键停止/光标恢复 + 配置导入原子写 + Win10 云游戏启动 / Harden middle-click stop & cursor restore, atomic config restore, Win10 cloud startup', 'HEAD'),
     ('v1.10.9', 'v1.10.9 · 导入导出加固 + Win10 云游戏设备显示 + 深度融合官方加固 / Harden config import/export, show cloud device on Win10, deep-merge upstream fixes', 'HEAD'),
     ('v1.10.8', 'v1.10.8 · 修复设置页空白 + 去重备份页签 + 深度融合官方 v3.8.32-35 加固 / Fix blank Settings page, dedupe backup tab, deep-merge official v3.8.32-35 hardening', 'HEAD'),
     ('v1.10.7', 'v1.10.7 · 云鸣潮光标/转向设置 + 聚落耐心 + 配置备份进设置 + 官方 v3.8.35 增量 / Cloud cursor & camera settings, nest patience, config backup in settings, official v3.8.35 merge', 'HEAD'),
@@ -124,6 +125,10 @@ PLAN = [
 # tag -> [(本地文件, 附件显示名)]; 只在发布时上传, 同名附件已存在会先删后传(幂等)。
 # 路径相对仓库根目录, 允许 ../ 指到仓库外(成品包不放进 git)。
 ASSETS = {
+    'v1.10.10': [
+        ('../_pkg/ok-ww-custom-v1.10.10-full.7z', 'ok-ww-custom-v1.10.10-full.7z'),
+        ('dist/update-manifest.json', 'update-manifest.json'),
+    ],
     'v1.10.9': [
         ('../_pkg/ok-ww-custom-v1.10.9-full.7z', 'ok-ww-custom-v1.10.9-full.7z'),
         ('dist/update-manifest.json', 'update-manifest.json'),

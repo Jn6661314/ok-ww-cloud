@@ -1,13 +1,24 @@
 """用户配置一键导出/导入的回归测试。"""
 import hashlib
+import importlib.util
 import json
+import os
+import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
-from src import user_data_transfer as udt
+ROOT = Path(__file__).resolve().parents[1]
+WORK = os.environ.get('OKWW_WORK', r'C:/Users/Jn/AppData/Local/ok-ww/data/apps/ok-ww/working')
+os.chdir(WORK)
+sys.path.insert(0, str(WORK))
+sys.path.insert(0, str(ROOT))
+
+_spec = importlib.util.spec_from_file_location('_user_data_transfer_test', ROOT / 'src' / 'user_data_transfer.py')
+udt = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(udt)
 
 
 def fingerprint(root: Path, rel: str) -> dict:
@@ -342,6 +353,31 @@ class ImportSafetyTest(unittest.TestCase):
 
         self.assertEqual(original.read_text(encoding='utf-8'), '{"accounts": ["ORIGINAL"]}',
                          '备份失败时原文件必须保持不变')
+        self.assertTrue(result['skipped'])
+        self.assertEqual(result['files'], 0)
+
+    def test_mid_write_failure_leaves_original_bytes(self):
+        """恢复写到一半 I/O 失败：临时文件清理掉，原文件字节保持不变。"""
+        cfg = self.working / 'configs'
+        cfg.mkdir()
+        original = cfg / 'MultiAccountConfig.json'
+        original.write_bytes(b'ORIGINAL-BYTES')
+        archive = self._make_archive('half.zip', [
+            ('configs/MultiAccountConfig.json', b'NEW-BYTES'),
+        ])
+
+        def half_copy(src, dst):
+            # 写到一半抛 OSError，模拟磁盘/占用中断。
+            dst.write(b'PARTIAL')
+            raise OSError(28, 'No space left on device')
+
+        with patch.object(udt.shutil, 'copyfileobj', side_effect=half_copy):
+            result = udt.import_config(self.working, archive)
+
+        self.assertEqual(original.read_bytes(), b'ORIGINAL-BYTES',
+                         '中途写失败不得截断原文件')
+        self.assertFalse(any(p.name.endswith('.okww-tmp') for p in cfg.rglob('*')),
+                         '不得残留 .okww-tmp 临时文件')
         self.assertTrue(result['skipped'])
         self.assertEqual(result['files'], 0)
 

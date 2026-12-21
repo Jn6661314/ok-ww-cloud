@@ -10,7 +10,7 @@ import os
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = os.environ.get('OKWW_WORK', r'C:/Users/Jn/AppData/Local/ok-ww/data/apps/ok-ww/working')
@@ -26,6 +26,7 @@ def load_from_repo(relative, name):
 
 
 dm_mod = load_from_repo('ok/device/DeviceManager.py', '_win10_cloud_dm_test')
+bc_mod = load_from_repo('ok/device/capture_methods/browser.py', '_win10_cloud_bc_test')
 
 
 class Win10CloudDeviceTest(unittest.TestCase):
@@ -62,6 +63,31 @@ class Win10CloudDeviceTest(unittest.TestCase):
         """设备名不应再写“需要Win11”。"""
         text = (ROOT / 'config.py').read_text(encoding='utf-8')
         self.assertNotIn('需要Win11并安装Chrome或Edge', text)
+
+
+class StartBrowserGuardTest(unittest.TestCase):
+    """WGC 不可用时，WebRTC 设备应走到启动，纯 WGC 配置仍不可用。"""
+
+    def make_capture(self, mode):
+        cap = object.__new__(bc_mod.BrowserCaptureMethod)
+        cap.config = {}
+        cap.capture_mode = mode
+        cap.page = None
+        cap.run_in_loop = Mock(side_effect=lambda coro: coro.close())
+        return cap
+
+    def test_webrtc_starts_when_wgc_unavailable(self):
+        with patch.object(bc_mod, 'windows_graphics_available', return_value=False):
+            self.make_capture('webrtc').start_browser()
+
+    def test_wgc_only_blocked_when_wgc_unavailable(self):
+        with patch.object(bc_mod, 'windows_graphics_available', return_value=False):
+            with self.assertRaises(bc_mod.CaptureException):
+                self.make_capture('wgc').start_browser()
+
+    def test_wgc_starts_when_wgc_available(self):
+        with patch.object(bc_mod, 'windows_graphics_available', return_value=True):
+            self.make_capture('wgc').start_browser()
 
 
 if __name__ == '__main__':
