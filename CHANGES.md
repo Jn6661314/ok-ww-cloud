@@ -9,6 +9,17 @@
 
 ---
 
+## 2026-12-21 v1.10.12：真正藏住云游戏光标 + 配队计算修复 + 每日任务崩溃 + COCO 战斗默认关闭
+
+- **页面层 `cursor:none` 从未装上（v1.10.11 遗留）**：Playwright `add_init_script` 在 document-start 执行时 `document.documentElement` 还是 null，旧 `HIDE_CURSOR_JS` 直接 `appendChild` 抛 `TypeError: Cannot read properties of null`；但它已先把 `window.__okHideCursor=true`，后续复用页 `evaluate` 看到标记直接短路，`cursor:none` 一次都没生效（非 ok-ww 启动的浏览器靠 Chromium 真指针锁定隐藏光标，所以那边正常）。现在 `HIDE_CURSOR_JS` 等 `DOMContentLoaded/readystatechange/pointerlockchange` 后重试安装，`install()` 成功才置标记，`MutationObserver` 只观察 `childList` 防止自触发死循环；Playwright 实测 init script 后 `html/body/video` 计算样式 `cursor: none`、无 pageerror。
+- **ok 主窗口箭头消失**：`sync_for_device` 对浏览器设备调用 Win32 `ShowCursor(False)`，它只作用于本进程线程 → 只把 ok 自己的 Qt 主窗口光标藏掉，压不到 Chrome 窗口。现在浏览器设备不再调用 `hide_system_cursor()`，只恢复旧版本/外部残留的隐藏状态；云游戏画面光标完全交给页面层 `cursor:none`。
+- **上次的配队修复没同步进运行目录**：核实运行目录两份 `EndgamePlanTab.py` 仍是 12-16 旧版（无 `CopiedRow` 分支），这就是「反馈说还是在」。已把宿主页 + `ok_coco_battle` 镜像页修复版重新同步进运行目录与本次成品包；`tests/TestEndgamePlanTabCalculate.py` 3 项在运行目录复跑通过。
+- **每日任务崩溃**：`DailyTask.py` 缺少 `number_re` 导入（`6a49e3c2` 误删 `from src.task.BaseWWTask import number_re`），`get_total_daily_points()` 抛 `NameError: name 'number_re' is not defined`，宿主与 `coco_src` 镜像两份都已补回导入。
+- **COCO 战斗插件默认关闭**：`config.py` 的「COCO 战斗 → Enable」默认值由 True 改为 False；`src/coco_battle.py`（及 `coco_battle` 镜像）在无配置 / 缺键 / 读配置异常时一律按关闭处理（原来按开启）；`stealth/restore` 快照里的 config.py 同步改默认。COCO 战斗插件仍有 bug，默认回到 ok-ww 原版战斗逻辑：不应用 COCO 打本队伍代码覆盖、三个自动打本任务默认不启动；需要用时在 设置 → COCO 战斗 手动开启，立即生效。
+- 回归：`TestCloudHideCursor` 8 项、`TestCloudInputSettings` 14 项、`TestGlobalsCloudSwitch` 5 项、`TestEndgamePlanTabCalculate` 3 项、`TestCocoBattleSwitch` 9 项在运行目录全部通过。
+
+---
+
 ## 2026-12-21 v1.10.11：修复云游戏画面里系统鼠标箭头隐藏不了
 
 - **根因**：原先靠 Win32 `ShowCursor` 隐藏光标，但它维护的是**线程级**可见性计数，从自动化进程线程调用压不到 Chrome/Edge 浏览器窗口所属线程，所以云游戏画面上一直叠着系统箭头。此外 `_apply_cloud_compat` 是静态方法却用 `self.` 调用绑定入口，启动时抛 NameError 被宽异常吞掉，云输入绑定/同步整段没执行。
