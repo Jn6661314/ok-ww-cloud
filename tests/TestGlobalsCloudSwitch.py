@@ -57,11 +57,10 @@ class TestGlobalsCloudSwitch(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
 
-    def test_switch_back_from_browser_restores_cursor(self):
-        # 先在浏览器设备隐藏光标（等同 Globals 初始化时的 sync）。
-        with patch.object(cloud_input, '_cursor_visible',
-                          side_effect=[True, True, True, False]):
-            cloud_input.sync_for_device({'device': 'browser'})
+    def test_switch_back_from_browser_restores_stale_hidden_cursor(self):
+        # 旧版本或外部残留把本进程光标藏过：切设备时要恢复；浏览器设备本身不再隐藏。
+        cloud_input._state['cursor_hidden'] = True
+        cloud_input._state['hide_calls'] = 2
         Globals._bind_cloud_input_switch(self.manager, cloud_input)
         self.assertTrue(self.manager._cloud_input_switch_bound)
 
@@ -76,6 +75,13 @@ class TestGlobalsCloudSwitch(unittest.TestCase):
         # 恢复精确撤销之前两次 ShowCursor(False)。
         self.assertEqual(2, self.fake_user32.ShowCursor.call_count)
         self.fake_user32.ShowCursor.assert_called_with(True)
+
+    def test_switch_to_browser_never_hides_os_cursor(self):
+        self.fake_user32.reset_mock()
+        with patch.object(cloud_input, '_cursor_visible', side_effect=[True, True, True, False]):
+            self.manager.set_preferred_device(imei='browser')
+        self.assertFalse(cloud_input._state['cursor_hidden'])
+        self.assertEqual(0, self.fake_user32.ShowCursor.call_count)
 
     def test_wrapper_installed_only_once(self):
         Globals._bind_cloud_input_switch(self.manager, cloud_input)
