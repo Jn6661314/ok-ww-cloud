@@ -1,4 +1,4 @@
-"""COCO 战斗总开关：默认开、关闭时回退原版战斗逻辑。"""
+"""COCO 战斗总开关：默认关（插件未修完）、关闭时回退原版战斗逻辑，显式开启才启用。"""
 import os
 import unittest
 from types import SimpleNamespace
@@ -17,9 +17,32 @@ from src.task.WastesTask import WastesTask
 
 class CocoBattleSwitchTest(unittest.TestCase):
 
-    def test_defaults_to_enabled_without_config(self):
+    def test_defaults_to_disabled_without_config(self):
         with patch.object(coco_battle, 'og', SimpleNamespace(global_config=None)):
+            self.assertFalse(coco_battle.coco_battle_enabled(None))
+
+    def test_defaults_to_disabled_on_config_read_error(self):
+        class Boom:
+            def get_config(self, name):
+                raise RuntimeError('boom')
+        with patch.object(coco_battle, 'og', SimpleNamespace(global_config=Boom())):
+            self.assertFalse(coco_battle.coco_battle_enabled(None))
+
+    def test_missing_key_defaults_to_disabled(self):
+        with patch.object(coco_battle, 'og', SimpleNamespace(
+                global_config=SimpleNamespace(get_config=lambda name: {}))):
+            self.assertFalse(coco_battle.coco_battle_enabled(None))
+
+    def test_explicit_enable_relies_on_config_true(self):
+        with patch.object(coco_battle, 'og', SimpleNamespace(
+                global_config=SimpleNamespace(get_config=lambda name: {'Enable': True}))):
             self.assertTrue(coco_battle.coco_battle_enabled(None))
+
+    def test_config_option_default_is_false(self):
+        import config
+        opt = next(o for o in config.config['global_configs']
+                   if getattr(o, 'name', '') == 'COCO 战斗')
+        self.assertFalse(opt.default_config['Enable'])
 
     def test_task_global_config_can_disable(self):
         # 用纯内存配置，避免真实 configs/COCO 战斗.json 的内容干扰断言
