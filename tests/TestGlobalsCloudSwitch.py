@@ -88,6 +88,27 @@ class TestGlobalsCloudSwitch(unittest.TestCase):
         Globals._bind_cloud_input_switch(None, cloud_input)
         self.assertFalse(hasattr(self.manager, '_cloud_input_switch_bound'))
 
+    def test_apply_cloud_compat_binds_and_syncs(self):
+        """_apply_cloud_compat 是静态方法: 不能再用 self 调用绑定入口(否则 NameError 被吞)。
+
+        回归: 启动时云输入绑定/同步整段被 NameError 跳过, 浏览器设备光标隐藏没生效。
+        """
+        from ok import og
+        import src.cloud_compat as cc
+        # 让方法内 ``from src import cloud_input`` 取到本测试加载的仓库副本。
+        sys.modules['src.cloud_input'] = cloud_input
+        manager = FakeDeviceManager({'device': 'browser'})
+        orig_dm = getattr(og, 'device_manager', None)
+        og.device_manager = manager
+        try:
+            with patch.object(cc, 'apply_resolution'), patch.object(cc, 'relax_resolution'), \
+                    patch.object(cloud_input, 'sync_for_device', return_value={}) as sync:
+                Globals._apply_cloud_compat()
+        finally:
+            og.device_manager = orig_dm
+        self.assertTrue(manager._cloud_input_switch_bound)
+        sync.assert_called_once_with(manager.get_preferred_device())
+
 
 if __name__ == '__main__':
     unittest.main()
