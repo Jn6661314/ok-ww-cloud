@@ -253,7 +253,7 @@ class Globals:
             from ok import og
             from src import cloud_input
             device_manager = getattr(og, 'device_manager', None)
-            self._bind_cloud_input_switch(device_manager, cloud_input)
+            Globals._bind_cloud_input_switch(device_manager, cloud_input)
             preferred = device_manager.get_preferred_device() if device_manager is not None else None
             state = cloud_input.sync_for_device(preferred)
             logger.info(f'cloud input applied: {state}')
