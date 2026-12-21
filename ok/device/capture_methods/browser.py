@@ -374,7 +374,9 @@ class BrowserCaptureMethod(BaseCaptureMethod):
                 pass
 
     def start_browser(self):
-        if not windows_graphics_available():
+        # WebRTC 帧来自页面解码后的 <video>, 不依赖 Windows Graphics Capture,
+        # 所以 WGC 不可用的系统不能挡住 WebRTC 设备; 仅 WGC 回退路径要求 WGC。
+        if self.capture_mode != 'webrtc' and not windows_graphics_available():
             raise CaptureException("Windows Graphics Capture is not supported on this system.")
         if self.page is not None and not self.page.is_closed():
             return
