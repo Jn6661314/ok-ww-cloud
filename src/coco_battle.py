@@ -3,8 +3,8 @@
 借鉴 okwwgb 的插件式开关: 一个全局开关控制 coco 战斗/打本能力, 出问题时关掉
 即可回到 ok-ww 原版战斗逻辑, 不需要删插件目录或回退版本。
 
-默认开启, 与合入 coco 之前的现有行为一致。读取失败时保守返回 True, 避免配置
-读取异常导致功能静默消失。
+默认关闭（COCO 战斗插件仍有 bug，默认回到 ok-ww 原版战斗逻辑；需要用时在
+设置 → COCO 战斗 手动开启）。读不到配置或读取异常时保守返回 False。
 """
 from ok import Logger, og
 
@@ -15,7 +15,7 @@ ENABLE_KEY = 'Enable'
 
 
 def coco_battle_enabled(task=None):
-    """COCO 战斗是否启用；未知/读配置失败时按开启处理。"""
+    """COCO 战斗是否启用；未知/读配置失败时按关闭处理（默认关闭）。"""
     try:
         config = None
         if task is not None:
@@ -27,10 +27,10 @@ def coco_battle_enabled(task=None):
             if global_config is not None:
                 config = global_config.get_config(CONFIG_NAME)
         if config is None:
-            return True
-        return bool(config.get(ENABLE_KEY, True))
+            return False
+        return bool(config.get(ENABLE_KEY, False))
     except Exception:
-        return True
+        return False
 
 
 def note_coco_battle_disabled(task=None, feature='COCO 战斗'):
