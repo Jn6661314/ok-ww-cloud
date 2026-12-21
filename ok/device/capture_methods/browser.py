@@ -88,6 +88,44 @@ BACKGROUND_INPUT_JS = '''() => {
   return true;
 }'''
 
+# 隐藏浏览器页面内渲染的光标。
+#
+# 背景: 云游戏是另一个进程的 Chrome/Edge 窗口。Win32 ``ShowCursor`` 维护的是
+# 线程级可见性计数, 从自动化进程线程调用只能隐藏本线程窗口的光标, 压不到浏览器
+# 窗口所属线程——所以画面上一直叠着系统箭头。页面层把光标置成 ``none`` 后,
+# Chromium 不再为该视口计算/绘制光标, 这是跨进程场景下真正能去掉箭头的办法。
+# 点击/转向走 CDP 内部通道, 不受 cursor 样式影响。开关关闭时不注入这段脚本。
+HIDE_CURSOR_JS = '''() => {
+  if (window.__okHideCursor === undefined) {
+    window.__okHideCursor = true;
+    const install = () => {
+      let style = document.getElementById('__okHideCursorStyle');
+      if (!style) {
+        style = document.createElement('style');
+        style.id = '__okHideCursorStyle';
+        style.textContent = 'html, body, video, canvas, iframe, * { cursor: none !important; }';
+        (document.head || document.documentElement).appendChild(style);
+      }
+      if (document.body) {
+        document.body.style.cursor = 'none';
+      }
+    };
+    install();
+    document.addEventListener('DOMContentLoaded', install);
+    document.addEventListener('pointerlockchange', install);
+    // 游戏 UI / 框架有时会重置 cursor 或重建节点, 这里做一次轻量兜底重挂。
+    new MutationObserver(install).observe(document.documentElement, {
+      childList: true, subtree: true, attributes: true,
+      attributeFilter: ['style', 'class'],
+    });
+  }
+  return true;
+}'''
+
+# 云游戏配置页名与光标开关键(与 config.py 里的 ConfigOption 保持一致)。
+_CLOUD_CONFIG_NAME = '云游戏'
+_CLOUD_HIDE_CURSOR_KEY = '隐藏系统鼠标光标'
+
 
 class BrowserCaptureMethod(BaseCaptureMethod):
     """Run the target page in the installed Edge or Chrome, driven over the DevTools Protocol, and capture it.
@@ -142,6 +180,20 @@ class BrowserCaptureMethod(BaseCaptureMethod):
         self.last_height = 0
         self.last_hwnd = 0
         self.exe_full_path = None
+
+    def _hide_cursor_enabled(self) -> bool:
+        """「隐藏系统鼠标光标」开关; 读不到配置时默认开启(与 config.py 默认值一致)。"""
+        try:
+            gc = getattr(self, 'global_config', None)
+            if gc is None:
+                return True
+            option = gc.get_config(_CLOUD_CONFIG_NAME)
+            if not isinstance(option, dict):
+                return True
+            return bool(option.get(_CLOUD_HIDE_CURSOR_KEY, True))
+        except Exception as e:
+            logger.debug(f'cloud hide cursor switch read failed: {e}')
+            return True
 
     def _start_loop(self):
         asyncio.set_event_loop(self.loop)
@@ -228,6 +280,8 @@ class BrowserCaptureMethod(BaseCaptureMethod):
             await self.browser.add_init_script(script=f'({FAKE_POINTER_LOCK_JS})()')
         if self.config.get('background_input', True):
             await self.browser.add_init_script(script=f'({BACKGROUND_INPUT_JS})()')
+        if self._hide_cursor_enabled():
+            await self.browser.add_init_script(script=f'({HIDE_CURSOR_JS})()')
         if self.capture_mode == 'webrtc':
             await self.browser.add_init_script(script=f'({PEER_CONNECTION_REGISTRY_JS})()')
 
@@ -272,6 +326,9 @@ class BrowserCaptureMethod(BaseCaptureMethod):
         if self.config.get('background_input', True):
             # A reused page was loaded before the init script was registered.
             await self.page.evaluate(BACKGROUND_INPUT_JS)
+        if self._hide_cursor_enabled():
+            # A reused page was loaded before the init script was registered.
+            await self.page.evaluate(HIDE_CURSOR_JS)
 
         await self.page.bring_to_front()
         await self.page.set_viewport_size({'width': width, 'height': height})
