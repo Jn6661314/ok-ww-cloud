@@ -1319,13 +1319,11 @@ class BaseWWTask(BaseTask):
         # 游戏在指针锁定下把这次移动当成转向 -> 视角乱转、灵敏度不对。
         # 按设置走"原地中键"(不下发 move), 避免误转。
         if self.is_browser():
-            try:
-                from src import cloud_input
-                if cloud_input.middle_click_in_place(self, down_time=0.2):
-                    self.sleep(1)
-                    return
-            except Exception:
-                pass
+            from src import cloud_input
+            # 停止时辅助函数会释放中键并把信号上抛，这里不会回退成第二次原点击。
+            if cloud_input.middle_click_in_place(self, down_time=0.2):
+                self.sleep(1)
+                return
         self.click(0.5, 0.5, down_time=0.2, key='middle')
         self.sleep(1)
 
