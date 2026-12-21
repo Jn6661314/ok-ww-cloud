@@ -4,6 +4,7 @@ import time
 
 from ok import Logger, TaskDisabledException
 from src.Labels import Labels
+from src.task.BaseWWTask import number_re
 from src.task.CultivationTask import CultivationTask
 from src.task.FarmEchoTask import FarmEchoTask
 from src.task.ForgeryTask import ForgeryTask
