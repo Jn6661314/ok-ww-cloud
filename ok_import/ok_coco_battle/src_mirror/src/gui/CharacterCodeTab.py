@@ -519,8 +519,8 @@ def workshop_team_url(team):
 
 
 def workshop_cache_path(*parts):
-    from ok.util.config import Config
-    return Path(Config.config_folder) / WORKSHOP_CACHE_FOLDER / Path(*parts)
+    from src.workshop_seed import seed_cache_path
+    return seed_cache_path(*parts)
 
 
 def load_cached_workshop_json(relative, limit, original_error):

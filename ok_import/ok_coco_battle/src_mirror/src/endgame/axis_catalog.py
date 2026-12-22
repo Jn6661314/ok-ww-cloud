@@ -608,8 +608,8 @@ def bundled_coco_codes(path=None):
     """随包附带的 coco 工坊索引; 读不到就当没有, 不影响原有工坊缓存。"""
     if path is None:
         try:
-            from ok.util.config import Config
-            path = Path(Config.config_folder) / 'workshop_cache' / COCO_BUNDLED_INDEX
+            from src.workshop_seed import seed_cache_path
+            path = seed_cache_path(COCO_BUNDLED_INDEX)
         except Exception as error:  # noqa: BLE001 单测/未初始化环境下没有 Config
             logger.debug(f'endgame: coco workshop index unavailable: {error}')
             return []

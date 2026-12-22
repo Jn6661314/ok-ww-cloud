@@ -272,6 +272,7 @@ RELATIVE_FILES = [
     'src/char/Chisa.py',
     'src/char/Cartethyia.py',
     # 自定义轴（队伍代码/工坊）
+    'src/workshop_seed.py',
     'src/gui/CharacterCodeTab.py',
     # 自动打本配队（第一阶段）：coco-ww v2.0.0 的规划层 + 手动配队页，
     # 只做配队计算与存盘，不含打本任务；不改 BaseWWTask/BaseCombatTask/BaseChar。

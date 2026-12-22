@@ -61,11 +61,11 @@ def _variant_root(team):
 
 def _seed_zip_path(filename):
     """随包 coco 工坊种子里的 zip; filename 只取 basename, 不接受路径穿越。"""
-    from ok.util.config import Config
+    from src.workshop_seed import seed_cache_path
     name = Path(str(filename or '')).name
     if not name.lower().endswith('.zip'):
         return None
-    return Path(Config.config_folder) / 'workshop_cache' / 'coco_codes' / name
+    return seed_cache_path('coco_codes', name)
 
 
 def ensure_local_copy(entry):

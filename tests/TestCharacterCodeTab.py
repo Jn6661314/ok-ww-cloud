@@ -256,7 +256,9 @@ class TestCharacterCodeTab(unittest.TestCase):
 
     def test_workshop_404_is_an_empty_list(self):
         error = HTTPError("https://example.invalid", 404, "Not Found", {}, None)
-        with patch("src.gui.CharacterCodeTab.urlopen", side_effect=error):
+        # 隔离包内只读副本（repo 种子）：本用例只验证「运行目录也没有快照」时 404 返回空。
+        with (patch("src.gui.CharacterCodeTab.urlopen", side_effect=error),
+              patch("src.workshop_seed._repo_root", return_value=None)):
             self.assertEqual(fetch_workshop_codes((Aemeath, Augusta, Baizhi)), [])
 
     def test_workshop_index_uses_local_snapshot_when_offline(self):

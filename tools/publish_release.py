@@ -28,6 +28,7 @@ RELEASES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 
 # git tag -> (release 标题, 目标 commit)
 PLAN = [
+    ('v1.10.15', 'v1.10.15 · 修复整包工坊离线代码包缺失导致导入队伍报错（种子铺入运行目录 + repo 只读副本回退）/ Fix missing offline workshop archives in the full build causing team import failure (seed laid into runtime + repo read-only fallback)', 'HEAD'),
     ('v1.10.14', 'v1.10.14 · 修复防封版主窗口掉出任务栏/只能从托盘找回 + 增量索引迁移到独立更新仓 / Fix stealth main window dropping off the taskbar (keep-taskbar registration); move incremental index to the dedicated updates repo', 'HEAD'),
     ('v1.10.13', 'v1.10.13 · 云游戏光标隐藏默认关闭 + 上游三 PR 审阅回填（光标还原健壮性 / 唯一临时文件 / Win10 设备发现）+ 深塔放行云游戏 / Cloud cursor hide off by default, backport three upstream PR review fixes (revert robustness, unique temp files, Win10 device discovery), allow cloud browser in deep tower', 'HEAD'),
     ('v1.10.12', 'v1.10.12 · 真正落实云游戏光标隐藏（页面层注入修复）+ ok 主窗口光标恢复 + 配队计算修复 + COCO 战斗默认关闭 / Actually hide cloud-game cursor (fixed page-level injection), restore main-window cursor, fix endgame team calculation, default-off COCO Battle', 'HEAD'),
@@ -129,6 +130,10 @@ PLAN = [
 # tag -> [(本地文件, 附件显示名)]; 只在发布时上传, 同名附件已存在会先删后传(幂等)。
 # 路径相对仓库根目录, 允许 ../ 指到仓库外(成品包不放进 git)。
 ASSETS = {
+    'v1.10.15': [
+        ('../_pkg/ok-ww-custom-v1.10.15-full.7z', 'ok-ww-custom-v1.10.15-full.7z'),
+        ('dist/update-manifest.json', 'update-manifest.json'),
+    ],
     'v1.10.14': [
         ('../_pkg/ok-ww-custom-v1.10.14-full.7z', 'ok-ww-custom-v1.10.14-full.7z'),
         ('dist/update-manifest.json', 'update-manifest.json'),
