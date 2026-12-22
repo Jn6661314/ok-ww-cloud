@@ -19,7 +19,7 @@
 - ``hide_system_cursor()`` / ``restore_system_cursor()``：保留的 ShowCursor
   精确配对工具及退出恢复契约。
 
-所有开关读 ``云游戏`` 全局配置，默认：隐藏光标开、中键不移动开。
+所有开关读 ``云游戏`` 全局配置，默认：隐藏光标关、中键不移动开。
 失败只记日志，不影响任务。
 
 注意：``ShowCursor`` 维护的是**线程级**可见性计数，从自动化进程线程调用只能
@@ -82,7 +82,7 @@ def _cursor_visible():
 
 def hide_system_cursor() -> bool:
     """隐藏真实光标（ShowCursor 精确计数，幂等）。返回是否真的隐藏了。"""
-    if not _setting_enabled(KEY_HIDE_CURSOR, True):
+    if not _setting_enabled(KEY_HIDE_CURSOR, False):
         return False
     if _state['cursor_hidden'] or getattr(ctypes, 'windll', None) is None:
         return _state['cursor_hidden']
@@ -156,15 +156,41 @@ def middle_click_in_place(task=None, down_time: float = 0.02) -> bool:
     return True
 
 
+def _browser_capture():
+    """返回当前活跃的浏览器捕获方法, 切到其他设备时为 None。"""
+    try:
+        from ok import og
+        from ok.device.capture_methods.browser import BrowserCaptureMethod
+        manager = getattr(og, 'device_manager', None)
+        capture = getattr(manager, 'capture_method', None)
+        return capture if isinstance(capture, BrowserCaptureMethod) else None
+    except Exception:
+        return None
+
+
+def _revert_page_cursor():
+    """尽力移除浏览器页面里的 ``cursor:none``(断开观察器/监听器并还原样式)。"""
+    capture = _browser_capture()
+    if capture is not None:
+        try:
+            capture.revert_page_cursor()
+        except Exception as exc:
+            logger.debug(f'cloud input: page cursor revert failed: {exc}')
+
+
 def sync_for_device(preferred=None) -> dict:
     """按所选设备对齐云输入状态。
 
-    不再对任何设备调用 Win32 ``ShowCursor`` 隐藏光标：它只作用于本进程线程，
-    唯一效果是把 ok 自己的主窗口光标藏掉，压不到 Chrome/Edge 窗口；浏览器画面
+    不再对任何设备调用 Win32 ``ShowCursor`` 隐藏光标：它只作用于本进程线程,
+    唯一效果是把 ok 自己的主窗口光标藏掉, 压不到 Chrome/Edge 窗口；浏览器画面
     的系统箭头由 ``ok/device/capture_methods/browser.py`` 的页面层 ``cursor:none``
-    负责。这里只负责：若之前隐藏过本进程光标（旧版本/外部残留），立即恢复。
+    负责。这里只负责: 若之前隐藏过本进程光标(旧版本/外部残留), 立即恢复；切回
+    本机/其他设备时, 尽力移除浏览器页面里注入的光标样式。
     """
     restore_system_cursor()
+    is_browser = isinstance(preferred, dict) and preferred.get('device') == 'browser'
+    if not is_browser:
+        _revert_page_cursor()
     return {'cursor_hidden': False,
             'middle_no_move': _setting_enabled(KEY_MIDDLE_NO_MOVE, True)}
 

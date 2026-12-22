@@ -7,8 +7,9 @@ Bug：云游戏（浏览器云鸣潮）画面里一直叠着系统鼠标箭头�
 
 覆盖：
   1. 隐藏光标 JS 内容含 ``cursor: none`` 且带幂等守卫；
-  2. 开关读取：读不到默认开、显式关则关、读配置异常兜底开；
-  3. 启动路径确实把 JS 同时挂到 init script 与复用页面 evaluate，且受开关门控。
+  2. 开关读取：读不到默认关、显式关则关、读配置异常兜底关；
+  3. 启动路径确实把 JS 同时挂到 init script 与复用页面 evaluate，且受开关门控；
+  4. 还原脚本断开观察器/监听器并持久化禁用标记。
 """
 import importlib.util
 import inspect
@@ -66,22 +67,34 @@ class HideCursorJsTest(unittest.TestCase):
         src = inspect.getsource(bc_mod.BrowserCaptureMethod._launch_browser_async)
         # 新页面走 init script（源码引用常量名 HIDE_CURSOR_JS）
         self.assertIn('add_init_script(script=f\'({HIDE_CURSOR_JS})()\')', src)
-        # 复用页面走 evaluate
+        # 复用页面走 evaluate：先清禁用标记再注入隐藏脚本
+        self.assertIn('await self.page.evaluate(CLEAR_DISABLED_JS)', src)
         self.assertIn('await self.page.evaluate(HIDE_CURSOR_JS)', src)
         # 两处都受开关门控
         self.assertEqual(src.count('self._hide_cursor_enabled()'), 2)
 
+    def test_revert_js_disconnects_observer_and_persists_disabled_flag(self):
+        js = bc_mod.REMOVE_CURSOR_JS
+        # 先断开观察器，避免移除样式节点触发回调把样式加回来
+        self.assertIn('disconnect()', js)
+        self.assertIn('removeEventListener', js)
+        # 持久化禁用标记，跨刷新/后续导航保留
+        self.assertIn('__okHideCursorDisabled', js)
+
+    def test_revert_method_exists(self):
+        self.assertTrue(hasattr(bc_mod.BrowserCaptureMethod, 'revert_page_cursor'))
+
 
 class SwitchReadTest(unittest.TestCase):
 
-    def test_default_on_when_no_global_config(self):
+    def test_default_off_when_no_global_config(self):
         cap = make_capture(global_config=None)
-        self.assertTrue(cap._hide_cursor_enabled())
+        self.assertFalse(cap._hide_cursor_enabled())
 
-    def test_default_on_when_config_missing_key(self):
+    def test_default_off_when_config_missing_key(self):
         cap = make_capture(global_config=Mock())
         cap.global_config.get_config.return_value = {}
-        self.assertTrue(cap._hide_cursor_enabled())
+        self.assertFalse(cap._hide_cursor_enabled())
 
     def test_explicit_off(self):
         cap = make_capture(global_config=Mock())
@@ -93,10 +106,10 @@ class SwitchReadTest(unittest.TestCase):
         cap.global_config.get_config.return_value = {'隐藏系统鼠标光标': True}
         self.assertTrue(cap._hide_cursor_enabled())
 
-    def test_fallback_on_on_read_error(self):
+    def test_fallback_off_on_read_error(self):
         cap = make_capture(global_config=Mock())
         cap.global_config.get_config.side_effect = RuntimeError('boom')
-        self.assertTrue(cap._hide_cursor_enabled())
+        self.assertFalse(cap._hide_cursor_enabled())
 
 
 if __name__ == '__main__':

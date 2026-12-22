@@ -1,4 +1,5 @@
 """COCO 战斗总开关：默认关（插件未修完）、关闭时回退原版战斗逻辑，显式开启才启用。"""
+import importlib
 import os
 import unittest
 from types import SimpleNamespace
@@ -123,9 +124,18 @@ class CocoBattleSwitchTest(unittest.TestCase):
         device_manager = SimpleNamespace(
             get_preferred_device=lambda: {'device': 'browser', 'imei': 'browser'}
         )
+        # 只拦截深塔模块的加载；其余模块（如 tasks_page）走真实 import_module，
+        # 否则 patch 解析 target 时会拿到被打桩的命名空间，找不到 task_active。
+        real_import = importlib.import_module
+
+        def fake_import(name, *args, **kwargs):
+            if name == 'src.task.TowerTask':
+                return SimpleNamespace(TowerTask=TowerTask)
+            return real_import(name, *args, **kwargs)
+
         with patch('src.coco_battle.coco_battle_enabled', return_value=True), \
                 patch('ok.og', SimpleNamespace(device_manager=device_manager, executor=executor)), \
-                patch('importlib.import_module', return_value=SimpleNamespace(TowerTask=TowerTask)), \
+                patch('importlib.import_module', side_effect=fake_import), \
                 patch('ok.ui.qt.tasks.tasks_page.task_active', return_value=False), \
                 patch('ok.ui.qt.tasks.tasks_page.start_task') as start_task:
             tab._start_run_task(

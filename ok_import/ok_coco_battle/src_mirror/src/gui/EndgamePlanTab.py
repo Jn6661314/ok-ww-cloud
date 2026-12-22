@@ -369,7 +369,7 @@ class EndgamePlanTab(CustomTab):
             import importlib
             module = importlib.import_module(module_name)
             task_class = getattr(module, class_name)
-            executor = self.executor or getattr(og, 'executor', None)
+            executor = getattr(self, 'executor', None) or getattr(og, 'executor', None)
             if executor is None:
                 raise RuntimeError('任务执行器还没准备好，请重启 ok-ww 再试')
             task = executor.get_task_by_class(task_class)

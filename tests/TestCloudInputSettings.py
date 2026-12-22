@@ -2,7 +2,7 @@
 """云鸣潮输入与设置项回归测试。
 
 覆盖用户反馈的三个问题：
-  1. 云游戏画面里一直有系统鼠标  -> 隐藏系统光标开关(默认开)
+  1. 云游戏画面里一直有系统鼠标  -> 隐藏系统光标开关(默认关)
   2. 转向灵敏度不对/视角乱转      -> 中键居中不移动鼠标(默认开)
   3. 残象聚落打几只就切下一个      -> 云游戏下用更耐心的重锁参数
   4. 配置备份页要能被设置页索引搜索
@@ -40,7 +40,7 @@ class CloudConfigTest(unittest.TestCase):
         cloud = config.config['global_configs']
         opt = next((o for o in cloud if getattr(o, 'name', '') == '云游戏'), None)
         self.assertIsNotNone(opt, '云游戏配置必须在 global_configs 里(设置页可搜索)')
-        self.assertTrue(opt.default_config['隐藏系统鼠标光标'])
+        self.assertFalse(opt.default_config['隐藏系统鼠标光标'])
         self.assertTrue(opt.default_config['中键居中不移动鼠标'])
         self.assertGreaterEqual(opt.default_config['聚落重锁超时(秒)'], 5)
         self.assertGreaterEqual(opt.default_config['聚落重锁次数'], 2)

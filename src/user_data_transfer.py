@@ -40,7 +40,9 @@ import datetime
 import json
 import os
 import shutil
+import tempfile
 import zipfile
+from contextlib import contextmanager
 from pathlib import Path
 
 # 规范路径（zip 内部 / 导入目标，均相对 working）
@@ -68,6 +70,23 @@ ROOT_JSON_TO_CONFIGS = (
 )
 
 MANIFEST_NAME = 'userdata-manifest.json'
+
+
+@contextmanager
+def _staged_write(target: Path, suffix: str):
+    """同目录独占创建唯一临时文件, 刷盘关闭后再 ``os.replace`` 替换目标。
+
+    临时文件名带随机后缀、以 ``O_EXCL`` 方式创建, 目录里已有的同名残留
+    不会被截断、移走或删除; 异常时只清理本次自己创建的临时文件。
+    """
+    dst = tempfile.NamedTemporaryFile(dir=target.parent, suffix=suffix, delete=False)
+    try:
+        with dst:
+            yield dst
+        os.replace(dst.name, target)
+    except BaseException:
+        Path(dst.name).unlink(missing_ok=True)
+        raise
 
 
 def _scan_sources(working: Path) -> list[tuple[Path, str]]:
@@ -131,29 +150,28 @@ def export_config(working: Path, archive_path: Path, *, progress=None) -> dict:
     files = 0
     total = 0
     skipped = []
-    tmp_path = archive_path.with_suffix('.zip.tmp')
-    with zipfile.ZipFile(tmp_path, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-        for path, arcname in sources:
-            try:
-                with path.open('rb') as src, zf.open(arcname, 'w') as dst:
-                    shutil.copyfileobj(src, dst)
-                files += 1
-                total += path.stat().st_size
-            except OSError as exc:
-                # 浏览器锁定的文件（WinError 13/32）跳过，不中断整个导出
-                skipped.append(f'{arcname} ({exc.strerror or exc})')
-        manifest = {
-            # 保持 version=1：新增的 skipped/sources 字段是向下兼容的，老版导入忽略即可
-            'version': 1,
-            'created_at': datetime.datetime.now().isoformat(timespec='seconds'),
-            'dirs': dirs,
-            'files': files,
-            'bytes': total,
-            'skipped': skipped,
-            'sources': ['working', 'app_root'],
-        }
-        zf.writestr(MANIFEST_NAME, json.dumps(manifest, ensure_ascii=False, indent=2))
-    tmp_path.replace(archive_path)
+    with _staged_write(archive_path, '.zip.tmp') as dst:
+        with zipfile.ZipFile(dst, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+            for path, arcname in sources:
+                try:
+                    with path.open('rb') as src, zf.open(arcname, 'w') as dst2:
+                        shutil.copyfileobj(src, dst2)
+                    files += 1
+                    total += path.stat().st_size
+                except OSError as exc:
+                    # 浏览器锁定的文件（WinError 13/32）跳过，不中断整个导出
+                    skipped.append(f'{arcname} ({exc.strerror or exc})')
+            manifest = {
+                # 保持 version=1：新增的 skipped/sources 字段是向下兼容的，老版导入忽略即可
+                'version': 1,
+                'created_at': datetime.datetime.now().isoformat(timespec='seconds'),
+                'dirs': dirs,
+                'files': files,
+                'bytes': total,
+                'skipped': skipped,
+                'sources': ['working', 'app_root'],
+            }
+            zf.writestr(MANIFEST_NAME, json.dumps(manifest, ensure_ascii=False, indent=2))
 
     if progress:
         progress(f'已导出 {files} 个文件' + (f'，跳过 {len(skipped)} 个被占用文件' if skipped else ''))
@@ -328,25 +346,19 @@ def import_config(working: Path, archive_path: Path, *, include_login: bool = Fa
         progress(f'已备份 {len(safe_plan)} 个目标，跳过 {len(skipped)} 个')
 
     # ---------- 阶段 3：写入（全部已校验 + 已备份） ----------
-    # 每个文件先写同目录临时文件，写完再 os.replace 替换；中途 I/O 错误清理
-    # 临时文件、原文件字节保持不变，不会出现“写到一半把原配置截断”。
+    # 每个文件先写同目录独占创建的唯一临时文件, 写完再 os.replace 替换; 中途 I/O
+    # 错误只清理本次自己创建的临时文件、原文件字节保持不变, 也不会截断目录里
+    # 已有的同名残留。
     files = 0
     with zipfile.ZipFile(archive_path, 'r') as zf:
         for member, canon in safe_plan:
             target = working / canon
             target.parent.mkdir(parents=True, exist_ok=True)
-            tmp = target.with_name(f'{target.name}.okww-tmp')
             try:
-                with zf.open(member) as src, open(tmp, 'wb') as dst:
+                with zf.open(member) as src, _staged_write(target, '.okww-tmp') as dst:
                     shutil.copyfileobj(src, dst)
-                os.replace(tmp, target)
                 files += 1
             except OSError as exc:
-                if tmp.exists():
-                    try:
-                        tmp.unlink()
-                    except OSError:
-                        pass
                 skipped.append(f'{canon} (写入失败: {exc.strerror or exc})')
     if progress:
         progress(f'已导入 {files} 个文件')

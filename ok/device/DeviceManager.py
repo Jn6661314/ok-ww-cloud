@@ -792,27 +792,30 @@ class DeviceManager:
             pc_device['resolution'] = f'{window.width}x{window.height}'
 
     def update_browser_device(self):
-        # 云游戏用 WebRTC 抓屏（browser.capture='webrtc'），帧来自浏览器内部
-        # 解码的 <video>，不依赖 Windows Graphics Capture。旧版把 WGC 可用性
-        # 当作显示门槛，导致 Win10（WGC 不可用）设备列表里根本没有云游戏。
-        # 只要配置了 browser 就报告设备；真用 WGC 回退时 BrowserCaptureMethod
-        # 自己会检查 windows_graphics_available() 并回退到截图。
-        if self.browser_config:
-            width, height = self.browser_config.get('resolution', (1280, 720))
-            nick = self.browser_config.get('nick', 'Browser')
-            connected = False
-            if isinstance(self.capture_method, BrowserCaptureMethod):
-                connected = self.capture_method.connected()
-            self.device_dict['browser'] = {
-                "address": self.browser_config.get('url'),
-                "imei": 'browser',
-                "device": "browser",
-                "nick": nick,
-                "width": width,
-                "height": height,
-                "connected": connected,
-                "resolution": f"{width}x{height}"
-            }
+        # 与 BrowserCaptureMethod.start_browser 同一套 WGC 守卫: 只有 WebRTC 路径
+        # 读页面解码后的 <video>, 不依赖 Windows Graphics Capture, 可以在 WGC 不可用
+        # 的系统(如 Win10)列出; 默认(省略)WGC 路径和显式 wgc 选择在该环境保持隐藏,
+        # 避免设备列表出现一个启动时会被 start_browser 拒绝的设备。被门禁挡住时
+        # 把残留的 browser 条目一并移除。
+        capture_mode = self.browser_config.get('capture', 'wgc') if self.browser_config else 'wgc'
+        if not self.browser_config or (capture_mode != 'webrtc' and not windows_graphics_available()):
+            self.device_dict.pop('browser', None)
+            return
+        width, height = self.browser_config.get('resolution', (1280, 720))
+        nick = self.browser_config.get('nick', 'Browser')
+        connected = False
+        if isinstance(self.capture_method, BrowserCaptureMethod):
+            connected = self.capture_method.connected()
+        self.device_dict['browser'] = {
+            "address": self.browser_config.get('url'),
+            "imei": 'browser',
+            "device": "browser",
+            "nick": nick,
+            "width": width,
+            "height": height,
+            "connected": connected,
+            "resolution": f"{width}x{height}"
+        }
 
     def _ensure_preferred_phone_mirror(self):
         """投屏模式把 preferred 指到投屏伪设备。

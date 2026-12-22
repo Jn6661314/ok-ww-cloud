@@ -381,6 +381,70 @@ class ImportSafetyTest(unittest.TestCase):
         self.assertTrue(result['skipped'])
         self.assertEqual(result['files'], 0)
 
+    def test_existing_tmp_residue_survives_successful_import(self):
+        """目录里已有的同名 .okww-tmp 残留，成功导入后仍保持原样（不被截断/移走/删除）。"""
+        cfg = self.working / 'configs'
+        cfg.mkdir()
+        original = cfg / 'MultiAccountConfig.json'
+        original.write_text('{"accounts": ["ORIGINAL"]}', encoding='utf-8')
+        residue = cfg / 'legacy-residue.okww-tmp'
+        residue.write_text('RESIDUE-BYTES', encoding='utf-8')
+        archive = self._make_archive('ok.zip', [
+            ('configs/MultiAccountConfig.json', '{"accounts": ["NEW"]}'),
+        ])
+
+        result = udt.import_config(self.working, archive)
+
+        self.assertEqual(result['files'], 1)
+        self.assertEqual(original.read_text(encoding='utf-8'), '{"accounts": ["NEW"]}')
+        self.assertEqual(residue.read_text(encoding='utf-8'), 'RESIDUE-BYTES',
+                         '已有同名临时文件必须保持原样')
+        # 本次运行的唯一临时文件应已被 replace 掉, 目录里只剩那份残留
+        leftovers = [p.name for p in cfg.rglob('*.okww-tmp')]
+        self.assertEqual(leftovers, ['legacy-residue.okww-tmp'])
+
+    def test_existing_tmp_residue_survives_mid_write_failure(self):
+        """中途写失败：已有同名临时文件和原文件都保持原样，只清理本次创建的临时文件。"""
+        cfg = self.working / 'configs'
+        cfg.mkdir()
+        original = cfg / 'MultiAccountConfig.json'
+        original.write_bytes(b'ORIGINAL-BYTES')
+        residue = cfg / 'preexisting.okww-tmp'
+        residue.write_bytes(b'RESIDUE-BYTES')
+        archive = self._make_archive('half.zip', [
+            ('configs/MultiAccountConfig.json', b'NEW-BYTES'),
+        ])
+
+        def half_copy(src, dst):
+            dst.write(b'PARTIAL')
+            raise OSError(28, 'No space left on device')
+
+        with patch.object(udt.shutil, 'copyfileobj', side_effect=half_copy):
+            result = udt.import_config(self.working, archive)
+
+        self.assertEqual(original.read_bytes(), b'ORIGINAL-BYTES')
+        self.assertEqual(residue.read_bytes(), b'RESIDUE-BYTES',
+                         '失败时已有同名临时文件不得被清理')
+        leftovers = [p.name for p in cfg.rglob('*.okww-tmp')]
+        self.assertEqual(leftovers, ['preexisting.okww-tmp'])
+        self.assertEqual(result['files'], 0)
+        self.assertTrue(result['skipped'])
+
+    def test_existing_tmp_residue_survives_successful_export(self):
+        """导出阶段同目录已有的 .zip.tmp 残留，成功导出后仍保持原样。"""
+        (self.working / 'configs').mkdir()
+        (self.working / 'configs' / 'ok.json').write_text('{}', encoding='utf-8')
+        archive = self.root / 'export.zip'
+        residue = self.root / 'export.zip.tmp'
+        residue.write_bytes(b'RESIDUE-BYTES')
+
+        result = udt.export_config(self.working, archive)
+
+        self.assertGreater(result['files'], 0)
+        self.assertEqual(residue.read_bytes(), b'RESIDUE-BYTES',
+                         '已有 .zip.tmp 残留必须保持原样')
+        self.assertTrue(archive.is_file())
+
     def test_login_not_imported_without_caller_confirm(self):
         """登录态默认不导入，即使包里标记 includes_login=True 也不看。"""
         archive = self._make_archive('login.zip', [

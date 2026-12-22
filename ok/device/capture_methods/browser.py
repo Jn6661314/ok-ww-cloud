@@ -95,11 +95,26 @@ BACKGROUND_INPUT_JS = '''() => {
 # 窗口所属线程——所以画面上一直叠着系统箭头。页面层把光标置成 ``none`` 后,
 # Chromium 不再为该视口计算/绘制光标, 这是跨进程场景下真正能去掉箭头的办法。
 # 点击/转向走 CDP 内部通道, 不受 cursor 样式影响。开关关闭时不注入这段脚本。
+#
+# 健壮性: 观察器实例与就绪/锁事件处理器都挂在 ``window`` 上保留, 还原脚本可以
+# 先 disconnect/移除它们——否则移除样式节点本身就是一次 childList 变更, 观察器
+# 回调会立刻把样式加回来。禁用状态写 ``localStorage`` 跨刷新/后续导航保留;
+# 主动再次启用前先清掉这个标记。
 HIDE_CURSOR_JS = '''() => {
+  let disabled = false;
+  try {
+    disabled = localStorage.getItem('__okHideCursorDisabled') === '1';
+  } catch (e) {}
+  if (disabled) {
+    return false;
+  }
+  try {
+    localStorage.removeItem('__okHideCursorDisabled');
+  } catch (e) {}
+
   const install = () => {
     const root = document.documentElement;
     if (!root) {
-      // add_init_script 在 document-start 执行时根节点可能还没创建, 等就绪再装。
       return false;
     }
     if (!document.getElementById('__okHideCursorStyle')) {
@@ -113,28 +128,74 @@ HIDE_CURSOR_JS = '''() => {
     }
     return true;
   };
+
   const watch = () => {
     if (window.__okHideCursorObserved || !document.documentElement) {
       return;
     }
-    window.__okHideCursorObserved = true;
-    // 游戏 UI / 框架有时会重置 cursor 或重建节点, 这里做一次轻量兜底重挂。
-    // 只观察节点增删, 不观察属性, 避免自己改 body.style.cursor 触发死循环。
-    new MutationObserver(install).observe(document.documentElement, {
+    const observer = new MutationObserver(install);
+    observer.observe(document.documentElement, {
       childList: true, subtree: true,
     });
+    window.__okHideCursorObserver = observer;
+    window.__okHideCursorObserved = true;
   };
+
+  const handlers = ['DOMContentLoaded', 'readystatechange', 'pointerlockchange'];
+  if (!window.__okHideCursorListening) {
+    window.__okHideCursorListening = true;
+    const onReady = () => { install(); watch(); };
+    window.__okHideCursorHandlers = {
+      DOMContentLoaded: onReady,
+      readystatechange: onReady,
+      pointerlockchange: onReady,
+    };
+    handlers.forEach((type) => document.addEventListener(type, onReady));
+  }
+
   if (install()) {
     window.__okHideCursor = true;
   }
-  if (!window.__okHideCursorListening) {
-    window.__okHideCursorListening = true;
-    document.addEventListener('DOMContentLoaded', () => { install(); watch(); });
-    document.addEventListener('readystatechange', () => { install(); watch(); });
-    document.addEventListener('pointerlockchange', () => { install(); watch(); });
-  }
   watch();
   return install();
+}'''
+
+# 离开浏览器设备时尽力移除页面层光标: 先断开观察器、摘除保留的监听器, 再丢掉
+# 注入样式、还原 body 光标, 并把禁用标记持久化, 跨刷新/后续导航生效。
+REMOVE_CURSOR_JS = '''() => {
+  if (window.__okHideCursorObserver) {
+    try {
+      window.__okHideCursorObserver.disconnect();
+    } catch (e) {}
+    window.__okHideCursorObserver = null;
+  }
+
+  if (window.__okHideCursorHandlers) {
+    for (const type of Object.keys(window.__okHideCursorHandlers)) {
+      document.removeEventListener(type, window.__okHideCursorHandlers[type]);
+    }
+    window.__okHideCursorHandlers = null;
+  }
+
+  const style = document.getElementById('__okHideCursorStyle');
+  if (style) style.remove();
+  if (document.body) document.body.style.cursor = '';
+
+  window.__okHideCursor = undefined;
+  window.__okHideCursorObserved = undefined;
+  window.__okHideCursorListening = undefined;
+  try {
+    localStorage.setItem('__okHideCursorDisabled', '1');
+  } catch (e) {}
+  return true;
+}'''
+
+# 主动再次启用隐藏前清掉持久化的禁用标记; 上下文 init 脚本在后续导航仍会读它。
+CLEAR_DISABLED_JS = '''() => {
+  try {
+    localStorage.removeItem('__okHideCursorDisabled');
+  } catch (e) {}
+  return true;
 }'''
 
 # 云游戏配置页名与光标开关键(与 config.py 里的 ConfigOption 保持一致)。
@@ -197,18 +258,32 @@ class BrowserCaptureMethod(BaseCaptureMethod):
         self.exe_full_path = None
 
     def _hide_cursor_enabled(self) -> bool:
-        """「隐藏系统鼠标光标」开关; 读不到配置时默认开启(与 config.py 默认值一致)。"""
+        """「隐藏系统鼠标光标」开关; 读不到配置时默认关闭(与 config.py 默认值一致)。"""
         try:
             gc = getattr(self, 'global_config', None)
             if gc is None:
-                return True
+                return False
             option = gc.get_config(_CLOUD_CONFIG_NAME)
             if not isinstance(option, dict):
-                return True
-            return bool(option.get(_CLOUD_HIDE_CURSOR_KEY, True))
+                return False
+            return bool(option.get(_CLOUD_HIDE_CURSOR_KEY, False))
         except Exception as e:
             logger.debug(f'cloud hide cursor switch read failed: {e}')
-            return True
+            return False
+
+    def revert_page_cursor(self) -> None:
+        """离开浏览器设备时尽力移除页面层 ``cursor:none``(断开观察器/监听器并还原样式)。"""
+        page = getattr(self, 'page', None)
+        if page is None or page.is_closed():
+            return
+
+        async def _eval():
+            await page.evaluate(REMOVE_CURSOR_JS)
+
+        try:
+            self.run_in_loop(_eval())
+        except Exception as exc:
+            logger.debug(f'cloud cursor revert failed: {exc}')
 
     def _start_loop(self):
         asyncio.set_event_loop(self.loop)
@@ -343,6 +418,8 @@ class BrowserCaptureMethod(BaseCaptureMethod):
             await self.page.evaluate(BACKGROUND_INPUT_JS)
         if self._hide_cursor_enabled():
             # A reused page was loaded before the init script was registered.
+            # Clear the persisted disabled flag first, then apply the hide script.
+            await self.page.evaluate(CLEAR_DISABLED_JS)
             await self.page.evaluate(HIDE_CURSOR_JS)
 
         await self.page.bring_to_front()
