@@ -51,7 +51,10 @@ CTX = ssl._create_unverified_context()
 
 
 def git(*args, cwd=None, check=True):
-    return subprocess.run(['git', *args], cwd=str(cwd or ROOT), check=check,
+    # 禁用凭据助手 + 强制 HTTP/1.1，避免 GCM 交互挂起或 HTTP/2 被间歇重置。
+    return subprocess.run(['git', '-c', 'credential.helper=',
+                           '-c', 'http.version=HTTP/1.1', *args],
+                          cwd=str(cwd or ROOT), check=check,
                           capture_output=True, text=True)
 
 
