@@ -375,8 +375,10 @@ def api(method, path, token, payload=None):
 def git(*args):
     # 必须从仓库目录执行：发布脚本常被从任意工作目录调用，
     # 不指定 cwd 时 `git tag -f` 会报 “not a git repository”。
-    return subprocess.run(['git', *args], cwd=REPO_ROOT,
-                          capture_output=True, text=True, timeout=60)
+    # 禁用凭据助手 + 强制 HTTP/1.1，避免 GCM 交互挂起或 HTTP/2 被间歇重置。
+    return subprocess.run(['git', '-c', 'credential.helper=',
+                           '-c', 'http.version=HTTP/1.1', *args],
+                          cwd=REPO_ROOT, capture_output=True, text=True, timeout=60)
 
 
 def main():
