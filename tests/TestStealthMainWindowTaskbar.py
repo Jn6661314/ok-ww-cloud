@@ -8,8 +8,10 @@ Bug：``win_guard`` 巡检把本进程所有顶层窗口都套上 ``WS_EX_TOOLWI
 
 修复后：
 - 主窗口经 ``register_main_window`` 登记，不再加 TOOLWINDOW/NOACTIVATE，
-  并补回 APPWINDOW；标题伪装与截屏排除仍然保留；
-- 未登记的 overlay/辅助窗口仍走工具窗样式；
+  并补回 APPWINDOW；同时**不做截屏排除**——主窗口是用户可见、可交互的正常
+  窗口，套 WDA_EXCLUDEFROMCAPTURE 会在部分 DWM/Qt 组合下让整窗内容不参与
+  合成（屏幕上变白/透出后方窗口）；
+- 未登记的 overlay/辅助窗口仍走工具窗样式并排除捕获；
 - 取句柄失败不抛异常。
 """
 import importlib.util
@@ -105,8 +107,16 @@ class MainWindowTaskbarTest(unittest.TestCase):
             self.assertFalse(add & WS_EX_TOOLWINDOW)
             self.assertFalse(add & WS_EX_NOACTIVATE)
 
-    def test_registered_window_still_excluded_from_capture(self):
+    def test_registered_window_never_excluded_from_capture(self):
         wg.register_main_window(FakeWidget(555))
+        self.assertFalse(wg.set_display_affinity.called)
+        # 巡检再次走到已登记主窗，仍不排除捕获。
+        wg.set_display_affinity.reset_mock()
+        wg.harden_window(555)
+        self.assertFalse(wg.set_display_affinity.called)
+
+    def test_unregistered_window_still_excluded_from_capture(self):
+        wg.harden_window(999)
         self.assertTrue(wg.set_display_affinity.called)
 
 

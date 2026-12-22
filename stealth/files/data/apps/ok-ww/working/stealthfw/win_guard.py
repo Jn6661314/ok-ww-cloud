@@ -148,8 +148,12 @@ def harden_window(hwnd: int, *, title: str | None = None, toolwindow: bool | Non
         hide_from_capture = setting("window.hide_from_capture", True)
     if hwnd in _keep_taskbar:
         # 主 GUI 窗口：保留任务栏按钮与 Alt+Tab，不套工具窗/不激活样式。
+        # 同时不做截屏排除：主窗口是用户可见、可交互的正常窗口，对它套
+        # WDA_EXCLUDEFROMCAPTURE 会在部分 DWM/Qt 组合下让整窗内容不参与
+        # 合成（屏幕上变白/透出后方窗口），必须保持可合成、可采集。
         toolwindow = False
         no_activate = False
+        hide_from_capture = False
     if toolwindow:
         remove = WS_EX_APPWINDOW
         add = WS_EX_TOOLWINDOW | (WS_EX_NOACTIVATE if no_activate else 0)
@@ -193,8 +197,9 @@ def _qt_hwnd(window) -> int:
 def register_main_window(window) -> dict:
     """把主 GUI 窗口登记为“保留任务栏”。
 
-    主窗口仍做标题伪装与截屏排除，但不套 ``TOOLWINDOW``/``NOACTIVATE``——
-    否则它会从任务栏和 Alt+Tab 消失，切到别的窗口后只能靠托盘图标找回。
+    主窗口保留任务栏按钮与 Alt+Tab，且保持可合成/可采集（不套
+    ``TOOLWINDOW``/``NOACTIVATE``，也不做截屏排除）。否则它会从任务栏和
+    Alt+Tab 消失，或被排除捕获后整窗在屏幕上不合成。
     传入 QWidget/QWindow 或原生 HWND 均可；取句柄失败时静默返回空字典。
     """
     try:
@@ -204,7 +209,8 @@ def register_main_window(window) -> dict:
     if not hwnd:
         return {}
     _keep_taskbar.add(hwnd)
-    return harden_window(hwnd, toolwindow=False, no_activate=False)
+    return harden_window(hwnd, toolwindow=False, no_activate=False,
+                         hide_from_capture=False)
 
 
 def harden_overlay(window) -> dict:
