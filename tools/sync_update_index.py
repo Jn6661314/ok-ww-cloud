@@ -1,8 +1,8 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""构建并推送 update-index 分支（在线增量更新的版本清单源）。
+"""构建并推送独立更新仓 main 分支（在线增量更新的版本清单源）。
 
-update-index 分支内容：
+更新仓内容：
   releases.json              —— 版本列表 + 每个版本的 manifest 引用
   manifests/<版本>.json      —— 每个版本的 update-manifest.json
 
@@ -19,7 +19,7 @@ update-index 分支内容：
 凭据：GitHub 用 git credential manager 或 GITHUB_TOKEN / GH_TOKEN 环境变量，
 脚本不打印令牌。
 
-本脚本只推 GitHub 的 update-index 分支，不动源码主分支（主分支照常用 git push）。
+本脚本只推 GitHub 更新仓的 main 分支，不动源码主仓（主分支照常用 git push）。
 """
 import argparse
 import json
@@ -36,8 +36,11 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from src import incremental_update as iu  # noqa: E402
 
-REPO = 'Jn6661314/ok-ww-cloud'
-INDEX_BRANCH = 'update-index'
+# Release 与增量文件源码在主仓；索引/manifest 清单推到独立更新仓。
+RELEASE_REPO = 'Jn6661314/ok-ww-cloud'
+INDEX_REPO = 'Jn6661314/ok-ww-custom-updates'
+REPO = INDEX_REPO  # 兼容旧引用：索引所在仓
+INDEX_BRANCH = 'main'
 INDEX_FILE = 'releases.json'
 MANIFEST_ASSET = 'update-manifest.json'
 INDEX_FORMAT = 1
@@ -83,8 +86,8 @@ def load_local_manifest(path):
 
 
 def fetch_releases(token=''):
-    """从 GitHub API 拉 release 列表。网络失败时允许用 --releases-json 离线文件。"""
-    return api_json(f'https://api.github.com/repos/{REPO}/releases?per_page=100', token)
+    """从主仓 GitHub API 拉 release 列表。网络失败时允许用 --releases-json 离线文件。"""
+    return api_json(f'https://api.github.com/repos/{RELEASE_REPO}/releases?per_page=100', token)
 
 
 def published_with_manifest(releases):
@@ -98,7 +101,7 @@ def published_with_manifest(releases):
 
 
 def build_index(releases, manifest_versions, manifest_ref):
-    """releases.json 内容：只列 update-index 分支里确实有清单的版本。"""
+    """releases.json 内容：只列更新仓里确实有清单的版本。"""
     if not COMMIT_RE.fullmatch(manifest_ref or ''):
         raise ValueError(f'manifest_ref 不是提交号: {manifest_ref!r}')
     items = []
@@ -118,11 +121,11 @@ def build_index(releases, manifest_versions, manifest_ref):
             'manifest_url': asset.get('browser_download_url') if asset else '',
         })
     items.sort(key=lambda r: iu.version_key(r['version']))
-    return {'format': INDEX_FORMAT, 'repo': REPO, 'releases': items}
+    return {'format': INDEX_FORMAT, 'repo': RELEASE_REPO, 'releases': items}
 
 
 def write_branch_files(work_dir, manifests_by_version, index):
-    """把清单与索引写进 update-index 工作副本。"""
+    """把清单与索引写进更新仓工作副本。"""
     work = Path(work_dir)
     (work / 'manifests').mkdir(parents=True, exist_ok=True)
     for version, data in manifests_by_version.items():
@@ -156,7 +159,7 @@ def commit_all(git_dir, message):
 
 
 def push_targets(git_dir, token):
-    """推 update-index 到 GitHub；国内中转镜像代理同一仓库，无需单独推送。
+    """推更新仓 main 分支到 GitHub；国内中转镜像代理同一仓库，无需单独推送。
 
     返回 {源: 是否成功}。
     """

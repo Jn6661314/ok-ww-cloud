@@ -31,14 +31,18 @@ from pathlib import Path
 
 from src import incremental_update as iu
 
-REPO = 'Jn6661314/ok-ww-cloud'
-INDEX_BRANCH = 'update-index'
+# 索引（releases.json）与每版 manifest 放在独立更新仓；
+# 增量文件仍按清单里的 commit 从主仓源码树拉取。
+INDEX_REPO = 'Jn6661314/ok-ww-custom-updates'
+PAYLOAD_REPO = 'Jn6661314/ok-ww-cloud'
+REPO = PAYLOAD_REPO  # 兼容旧引用：增量文件所在的主仓
+INDEX_BRANCH = 'main'
 INDEX_FILE = 'releases.json'
 MANIFEST_FORMAT = 1
 INDEX_FORMAT = 1
 
 # 按 commit 取文件；同一份内容多个入口，按顺序试。
-# 全部指向同一个 GitHub 仓库：官方 raw → 两个 jsDelivr CDN → 两个国内中转镜像。
+# 全部指向主仓：官方 raw → 两个 jsDelivr CDN → 两个国内中转镜像。
 FILE_SOURCES = (
     'https://raw.githubusercontent.com/{repo}/{commit}/{path}',
     'https://cdn.jsdelivr.net/gh/{repo}@{commit}/{path}',
@@ -151,8 +155,8 @@ def fetch_first(urls, parse, urlopen=None, timeout=META_TIMEOUT):
     raise UpdateSourceError('；'.join(errors) or '没有可用的更新源')
 
 
-def fetch_index(repo=REPO, urlopen=None):
-    """取 update-index 分支的 releases.json（版本索引）。"""
+def fetch_index(repo=INDEX_REPO, urlopen=None):
+    """取更新仓 main 分支的 releases.json（版本索引）。"""
     urls = [t.format(repo=repo, ref=INDEX_BRANCH, path=INDEX_FILE) for t in INDEX_SOURCES]
     return fetch_first(urls, _parse_index, urlopen=urlopen)
 
@@ -169,8 +173,8 @@ def _parse_index(data):
     return data
 
 
-def manifest_urls(entry, repo=REPO):
-    """一个 release 条目的 manifest 入口：优先 update-index 分支按 commit 取，最后 Release 附件。"""
+def manifest_urls(entry, repo=INDEX_REPO):
+    """一个 release 条目的 manifest 入口：优先更新仓按 commit 取，最后 Release 附件。"""
     manifest = str(entry.get('manifest') or '')
     commit = str(entry.get('manifest_ref') or '')
     urls = []
@@ -218,7 +222,7 @@ def _response_size(response, fallback=None):
     return fallback or 0
 
 
-def download_file(commit, rel, sha256, dest, urlopen=None, repo=REPO,
+def download_file(commit, rel, sha256, dest, urlopen=None, repo=PAYLOAD_REPO,
                   expected_size=None, progress=None):
     """从多源流式取单个文件，按 SHA256 校验后原子落到 dest。
 

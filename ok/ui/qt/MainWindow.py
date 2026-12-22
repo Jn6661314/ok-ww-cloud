@@ -556,10 +556,19 @@ class MainWindow(KitWindow):
         logger.info(f'show startup version change on about tab {version_change.title}')
         self.switch_to(self.about_tab)
 
+    def _register_stealth_main_window(self):
+        """防封层把主窗口登记为保留任务栏；普通版没有 stealthfw，静默跳过。"""
+        try:
+            from stealthfw import win_guard
+            win_guard.register_main_window(self)
+        except Exception as error:
+            logger.debug(f"stealth main window registration skipped: {error}")
+
     def showEvent(self, event):
         first_show = event.type() == QEvent.Show and not self.shown
         if first_show:
             self.shown = True
+            self._register_stealth_main_window()
             if not is_pyappify_disabled():
                 pyappify.hide_pyappify()
                 if update_pyappify := self.config.get("update_pyappify"):

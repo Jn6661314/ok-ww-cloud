@@ -48,6 +48,9 @@ def _title_needs_disguise(title: str) -> bool:
     return bool(_VERSION_IN_TITLE.search(text))
 
 _hardened: set[int] = set()
+# 登记为“保留任务栏”的主 GUI 窗口：不加 TOOLWINDOW/NOACTIVATE，
+# 避免主窗口从任务栏和 Alt+Tab 消失，切到别的窗口后只能靠托盘找回。
+_keep_taskbar: set[int] = set()
 
 
 def install() -> str:
@@ -143,10 +146,18 @@ def harden_window(hwnd: int, *, title: str | None = None, toolwindow: bool | Non
         toolwindow = setting("window.toolwindow", True)
     if hide_from_capture is None:
         hide_from_capture = setting("window.hide_from_capture", True)
+    if hwnd in _keep_taskbar:
+        # 主 GUI 窗口：保留任务栏按钮与 Alt+Tab，不套工具窗/不激活样式。
+        toolwindow = False
+        no_activate = False
     if toolwindow:
         remove = WS_EX_APPWINDOW
         add = WS_EX_TOOLWINDOW | (WS_EX_NOACTIVATE if no_activate else 0)
         applied["toolwindow"] = add_exstyle(hwnd, add, remove)
+    elif hwnd in _keep_taskbar:
+        # 撤销早期巡检误加的工具窗样式，把任务栏按钮补回来。
+        applied["toolwindow"] = add_exstyle(hwnd, WS_EX_APPWINDOW,
+                                            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
     if hide_from_capture:
         applied["capture_excluded"] = set_display_affinity(hwnd)
     if title:
@@ -169,6 +180,31 @@ def harden_qt_window(window, *, title: str | None = None, no_activate: bool = Fa
     except Exception:
         return {}
     return harden_window(hwnd, title=title, no_activate=no_activate)
+
+
+def _qt_hwnd(window) -> int:
+    """Resolve a ``QWidget``/``QWindow`` or native HWND to an int HWND."""
+    win_id = getattr(window, "winId", None)
+    if callable(win_id):
+        return int(win_id())
+    return int(window)
+
+
+def register_main_window(window) -> dict:
+    """把主 GUI 窗口登记为“保留任务栏”。
+
+    主窗口仍做标题伪装与截屏排除，但不套 ``TOOLWINDOW``/``NOACTIVATE``——
+    否则它会从任务栏和 Alt+Tab 消失，切到别的窗口后只能靠托盘图标找回。
+    传入 QWidget/QWindow 或原生 HWND 均可；取句柄失败时静默返回空字典。
+    """
+    try:
+        hwnd = _qt_hwnd(window)
+    except Exception:
+        return {}
+    if not hwnd:
+        return {}
+    _keep_taskbar.add(hwnd)
+    return harden_window(hwnd, toolwindow=False, no_activate=False)
 
 
 def harden_overlay(window) -> dict:

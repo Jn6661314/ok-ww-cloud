@@ -51,7 +51,7 @@ def make_opener(routes):
 def index_json():
     return json.dumps({
         'format': 1,
-        'repo': us.REPO,
+        'repo': us.PAYLOAD_REPO,
         'releases': [
             {'version': 'v1.9.6', 'manifest': 'manifests/v1.9.6.json',
              'manifest_ref': 'c' * 40, 'manifest_url': ''},
@@ -62,15 +62,22 @@ def index_json():
 
 
 class SourceTemplatesTest(unittest.TestCase):
-    """所有下载源都指向同一个 GitHub 仓库；国内中转只是拉取侧代理。"""
+    """文件源指向主仓，索引源指向独立更新仓；国内中转只是拉取侧代理。"""
 
-    def test_all_sources_point_to_same_repo(self):
-        for templates in (us.FILE_SOURCES, us.INDEX_SOURCES):
-            self.assertGreaterEqual(len(templates), 4)
-            for tpl in templates:
-                url = tpl.format(repo=us.REPO, commit='a' * 40, ref='main', path='config.py')
-                self.assertIn('ok-ww-cloud', url)
-                self.assertTrue(url.startswith('https://'))
+    def test_file_sources_point_to_payload_repo(self):
+        self.assertGreaterEqual(len(us.FILE_SOURCES), 4)
+        for tpl in us.FILE_SOURCES:
+            url = tpl.format(repo=us.PAYLOAD_REPO, commit='a' * 40, path='config.py')
+            self.assertIn('ok-ww-cloud', url)
+            self.assertNotIn('custom-updates', url)
+            self.assertTrue(url.startswith('https://'))
+
+    def test_index_sources_point_to_updates_repo(self):
+        self.assertGreaterEqual(len(us.INDEX_SOURCES), 4)
+        for tpl in us.INDEX_SOURCES:
+            url = tpl.format(repo=us.INDEX_REPO, ref='main', path='releases.json')
+            self.assertIn('ok-ww-custom-updates', url)
+            self.assertTrue(url.startswith('https://'))
 
     def test_cn_mirrors_proxy_same_raw_repo(self):
         # 两个国内中转都代理 raw.githubusercontent.com 的同一仓库，不是独立源。
@@ -92,7 +99,7 @@ class FetchIndexTest(unittest.TestCase):
         us._source_latency.clear()
 
     def test_fetch_index_from_first_source(self):
-        url = us.INDEX_SOURCES[0].format(repo=us.REPO, ref=us.INDEX_BRANCH, path=us.INDEX_FILE)
+        url = us.INDEX_SOURCES[0].format(repo=us.INDEX_REPO, ref=us.INDEX_BRANCH, path=us.INDEX_FILE)
         opener = make_opener({url: json.dumps({'format': 1, 'releases': []})})
         data, used = us.fetch_index(urlopen=opener)
         self.assertEqual(data['format'], 1)
@@ -100,8 +107,8 @@ class FetchIndexTest(unittest.TestCase):
 
     def test_fetch_index_falls_back_on_network_error(self):
         bad = urllib.error.URLError('no route')
-        url0 = us.INDEX_SOURCES[0].format(repo=us.REPO, ref=us.INDEX_BRANCH, path=us.INDEX_FILE)
-        url1 = us.INDEX_SOURCES[1].format(repo=us.REPO, ref=us.INDEX_BRANCH, path=us.INDEX_FILE)
+        url0 = us.INDEX_SOURCES[0].format(repo=us.INDEX_REPO, ref=us.INDEX_BRANCH, path=us.INDEX_FILE)
+        url1 = us.INDEX_SOURCES[1].format(repo=us.INDEX_REPO, ref=us.INDEX_BRANCH, path=us.INDEX_FILE)
         routes = {url0: bad, url1: json.dumps({'format': 1, 'releases': []})}
         data, used = us.fetch_index(urlopen=make_opener(routes))
         self.assertEqual(used, url1)
@@ -131,7 +138,7 @@ class DownloadFileTest(unittest.TestCase):
     def test_download_verifies_sha256(self):
         data = b'hello content'
         sha = iu.sha256_bytes(data)
-        url = us.FILE_SOURCES[0].format(repo=us.REPO, commit='a' * 40, path='src/x.py')
+        url = us.FILE_SOURCES[0].format(repo=us.PAYLOAD_REPO, commit='a' * 40, path='src/x.py')
         opener = make_opener({url: data})
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / 'sub' / 'x.py'
@@ -143,7 +150,7 @@ class DownloadFileTest(unittest.TestCase):
     def test_download_reports_byte_progress(self):
         data = b'x' * (130 * 1024)
         sha = iu.sha256_bytes(data)
-        url = us.FILE_SOURCES[0].format(repo=us.REPO, commit='a' * 40, path='src/big.py')
+        url = us.FILE_SOURCES[0].format(repo=us.PAYLOAD_REPO, commit='a' * 40, path='src/big.py')
         seen = []
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / 'big.py'
@@ -155,7 +162,7 @@ class DownloadFileTest(unittest.TestCase):
         self.assertEqual(seen[-1][1], len(data))
 
     def test_measured_latency_reorders_sources(self):
-        urls = [t.format(repo=us.REPO, commit='a' * 40, path='src/x.py')
+        urls = [t.format(repo=us.PAYLOAD_REPO, commit='a' * 40, path='src/x.py')
                 for t in us.FILE_SOURCES]
         us._source_latency[us._host(urls[2])] = 0.01
         us._source_latency[us._host(urls[0])] = 9.0
@@ -165,8 +172,8 @@ class DownloadFileTest(unittest.TestCase):
         good = b'correct'
         good_sha = iu.sha256_bytes(good)
         # 第一个源返回错误内容，第二个源返回正确内容
-        u0 = us.FILE_SOURCES[0].format(repo=us.REPO, commit='a' * 40, path='src/x.py')
-        u1 = us.FILE_SOURCES[1].format(repo=us.REPO, commit='a' * 40, path='src/x.py')
+        u0 = us.FILE_SOURCES[0].format(repo=us.PAYLOAD_REPO, commit='a' * 40, path='src/x.py')
+        u1 = us.FILE_SOURCES[1].format(repo=us.PAYLOAD_REPO, commit='a' * 40, path='src/x.py')
         routes = {u0: b'wrong', u1: good}
         opener = make_opener(routes)
         with tempfile.TemporaryDirectory() as tmp:
@@ -197,15 +204,15 @@ class PrepareUpdateTest(unittest.TestCase):
             'src/same.py': {'sha256': iu.sha256_bytes(b'new'), 'size': 3},
             'src/new.py': {'sha256': iu.sha256_bytes(b'added'), 'size': 5},
         }}
-        index = {'format': 1, 'repo': us.REPO, 'releases': [
+        index = {'format': 1, 'repo': us.PAYLOAD_REPO, 'releases': [
             {'version': 'v1.9.6', 'manifest': 'manifests/v1.9.6.json', 'manifest_ref': commit},
         ]}
-        # 文件路径按 FILE_SOURCES[0] 模板，commit=a*40
-        file_url = 'https://raw.githubusercontent.com/{}/{}/src/same.py'.format(us.REPO, commit)
-        new_url = 'https://raw.githubusercontent.com/{}/{}/src/new.py'.format(us.REPO, commit)
+        # 文件路径按 FILE_SOURCES[0] 模板从主仓取，commit=a*40
+        file_url = 'https://raw.githubusercontent.com/{}/{}/src/same.py'.format(us.PAYLOAD_REPO, commit)
+        new_url = 'https://raw.githubusercontent.com/{}/{}/src/new.py'.format(us.PAYLOAD_REPO, commit)
         routes = {file_url: b'new', new_url: b'added'}
 
-        manifest_url = 'https://raw.githubusercontent.com/{}/{}/manifests/v1.9.6.json'.format(us.REPO, commit)
+        manifest_url = 'https://raw.githubusercontent.com/{}/{}/manifests/v1.9.6.json'.format(us.INDEX_REPO, commit)
         routes[manifest_url] = json.dumps(manifest).encode('utf-8')
 
         def opener(request, timeout=None):
