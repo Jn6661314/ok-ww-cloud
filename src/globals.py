@@ -67,6 +67,16 @@ class Globals:
         except Exception as e:
             logger.warning(f'stealthfw device gate failed: {e}')
 
+        # 云浏览器窗口自适应(官方 v4.0.1): 按实测渲染几何把云游戏窗口摆正。
+        # 只处理浏览器设备, 不改 _apply_cloud_compat 的分辨率写回, 也不碰
+        # 手机投屏/远控窗口; 失败只记日志, 不能影响启动。
+        try:
+            if og.config.get('browser'):
+                from src.cloud_window import monitor_cloud_window
+                monitor_cloud_window(exit_event)
+        except Exception as e:
+            logger.warning(f'cloud window monitor init failed: {e}')
+
     def reapply_device_config(self):
         """配置热更新: 运行中重新应用「手机投屏/远程串流」这一页的设备设置。
 

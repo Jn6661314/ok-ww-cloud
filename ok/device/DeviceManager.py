@@ -796,9 +796,10 @@ class DeviceManager:
         # 读页面解码后的 <video>, 不依赖 Windows Graphics Capture, 可以在 WGC 不可用
         # 的系统(如 Win10)列出; 默认(省略)WGC 路径和显式 wgc 选择在该环境保持隐藏,
         # 避免设备列表出现一个启动时会被 start_browser 拒绝的设备。被门禁挡住时
-        # 把残留的 browser 条目一并移除。
+        # 把残留的 browser 条目一并移除。两种模式都要定位 Win32 窗口, 非 Windows 直接隐藏。
         capture_mode = self.browser_config.get('capture', 'wgc') if self.browser_config else 'wgc'
-        if not self.browser_config or (capture_mode != 'webrtc' and not windows_graphics_available()):
+        if (not IS_WINDOWS or not self.browser_config or
+                (capture_mode != 'webrtc' and not windows_graphics_available())):
             self.device_dict.pop('browser', None)
             return
         width, height = self.browser_config.get('resolution', (1280, 720))

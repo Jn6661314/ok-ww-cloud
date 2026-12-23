@@ -1,41 +1,25 @@
-# -*- coding: utf-8 -*-
-"""刷 4C（FarmEchoTask）进本重连重挑战回归测试。
-
-与官方 v3.8.35 对齐：进本后网络重连、"重新挑战"按钮延迟出现时，
-必须显式识别重进本状态并重进；验证失败就停，而不是 esc + 关双按钮弹窗，
-把未知弹窗当领奖弹窗关掉后无限循环 (#1649)。
-
-测试从仓库源码直接加载（load_from_repo），不依赖 restore 到 working。
-"""
-import importlib.util
+# 定制环境引导：本仓库是 overlay，只有 working 里有完整的 src/ 与 ok/ 包。
 import os
 import sys
+
+_WORK = os.environ.get('OKWW_WORK',
+                       r'C:/Users/Jn/AppData/Local/ok-ww/data/apps/ok-ww/working')
+if _WORK not in sys.path:
+    sys.path.insert(0, _WORK)
+os.chdir(_WORK)
+
+
 import unittest
-from pathlib import Path
 from unittest.mock import Mock, patch
 
-ROOT = Path(__file__).resolve().parents[1]
-WORK = os.environ.get('OKWW_WORK', r'C:/Users/Jn/AppData/Local/ok-ww/data/apps/ok-ww/working')
-os.chdir(WORK)
-sys.path.insert(0, str(WORK))
-
-from ok import Box, WaitFailedException  # noqa: E402
+from ok import Box, WaitFailedException
+from src.task.FarmEchoTask import FarmEchoTask, RealmRestartError
+from src.task.WWOneTimeTask import WWOneTimeTask
 
 
-def load_from_repo(relative, name):
-    spec = importlib.util.spec_from_file_location(name, ROOT / relative)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-fet = load_from_repo('src/task/FarmEchoTask.py', '_farm_echo_restart_test')
-WWOneTimeTask = fet.WWOneTimeTask  # FarmEchoTask 模块内已导入的框架类，patch 同一对象
-
-
-class TestFarmEchoRestart(unittest.TestCase):
+class RestartFixture(unittest.TestCase):
     def setUp(self):
-        task = self.task = object.__new__(fet.FarmEchoTask)
+        task = self.task = object.__new__(FarmEchoTask)
         task.tr = str
         task.send_key = Mock()
         task.click = Mock()
@@ -59,6 +43,8 @@ class TestFarmEchoRestart(unittest.TestCase):
             if state := condition():
                 return state
 
+
+class TestFarmEchoRestart(RestartFixture):
     def test_reconnect_and_delayed_prompt(self):
         self.frames = iter(['reconnect', 'realm', 'reconnect', 'prompt'])
         self.task.restart_in_realm()
@@ -92,7 +78,7 @@ class TestFarmEchoRestart(unittest.TestCase):
     def test_post_click_timeout_never_repeats_rechallenge(self):
         self.frames = iter(['prompt'])
         self.task.wait_in_team_and_world.side_effect = WaitFailedException()
-        with self.assertRaises(fet.RealmRestartError):
+        with self.assertRaises(RealmRestartError):
             self.task.restart_in_realm()
         self.task.send_key.assert_not_called()
         self.task.click.assert_called_once()
@@ -101,12 +87,86 @@ class TestFarmEchoRestart(unittest.TestCase):
         self.task.config = {}
         self.task.info = {}
         self.task.handle_claim_button = Mock()
-        self.task.do_run = Mock(side_effect=fet.RealmRestartError())
-        with patch.object(WWOneTimeTask, 'run'), self.assertRaises(fet.RealmRestartError):
+        self.task.do_run = Mock(side_effect=RealmRestartError())
+        with patch.object(WWOneTimeTask, 'run'), self.assertRaises(RealmRestartError):
             self.task.run()
         self.task.handle_claim_button.assert_not_called()
         self.task.do_run.assert_called_once()
 
 
-if __name__ == '__main__':
-    unittest.main()
+class TestExplorerRestart(RestartFixture):
+    def setUp(self):
+        super().setUp()
+        task = self.task
+        task._has_treasure = True
+        task._in_realm = True
+        task.in_combat = lambda: self.screen == 'combat'
+        task.is_boss = lambda: False
+        task.find_treasure_icon = lambda: self.screen == 'reward'
+        task.find_f_with_text = lambda: self.screen == 'reward'
+        task.run_until = Mock(return_value=True)
+        task.go_to_boss_minimap = Mock()
+        task.teleport_to_nearest_boss = Mock()
+        task.walk_to_treasure_and_restart = Mock(return_value=True)
+        task.scroll_and_click_buttons = Mock()
+        task.sleep = Mock()
+        self.screen = 'reward'
+
+    def ocr(self, *args, match):
+        if args[0] == 0.28:
+            text = {'spawn': 'Lv.90 无铭探索者·失轨囚影', 'wrong': 'Lv.90 罗蕾莱'}.get(self.screen, '')
+            return [text] if match.search(text) else []
+        return super().ocr(*args, match=match)
+
+    def test_empty_arena_after_click_never_runs_or_opens_map(self):
+        for screen in ('reward', 'unknown', 'wrong', 'reconnect'):
+            with self.subTest(screen=screen):
+                self.screen = 'reward'
+                self.frames = iter(['realm', 'prompt', screen, screen])
+                with self.assertRaises(RealmRestartError):
+                    self.task._handle_unnamed_explorer()
+                self.task.run_until.assert_not_called()
+                self.task.go_to_boss_minimap.assert_not_called()
+                self.task.teleport_to_nearest_boss.assert_not_called()
+                self.task.scroll_and_click_buttons.assert_not_called()
+
+    def test_delayed_spawn_after_verified_rechallenge(self):
+        self.frames = iter(['realm', 'prompt', 'unknown', 'spawn'])
+        self.task._handle_unnamed_explorer()
+        self.task.click.assert_called_once_with(self.button, after_sleep=1)
+        self.task.run_until.assert_called_once()
+        self.assertEqual('spawn', self.screen)
+
+    def test_already_fighting_after_restart(self):
+        self.frames = iter(['realm', 'prompt', 'combat'])
+        self.task._handle_unnamed_explorer()
+        self.task.run_until.assert_not_called()
+
+    def test_unverified_prompt_never_moves(self):
+        self.frames = iter(['other_dialog'] * 4)
+        with self.assertRaises(RealmRestartError):
+            self.task._handle_unnamed_explorer()
+        self.task.run_until.assert_not_called()
+        self.task.click.assert_not_called()
+
+    def test_map_navigation_requires_confirmed_overworld(self):
+        self.task._in_realm = False
+        self.task._approach_overworld_explorer = Mock()
+        self.screen = 'world'
+        self.task._handle_unnamed_explorer()
+        self.task._approach_overworld_explorer.assert_called_once()
+        self.screen = 'unknown'
+        self.frames = iter(['unknown', 'unknown'])
+        with self.assertRaises(RealmRestartError):
+            self.task._handle_unnamed_explorer()
+        self.task._approach_overworld_explorer.assert_called_once()
+
+    def test_new_entry_does_not_restart_and_failed_approach_stops(self):
+        self.screen = 'unknown'
+        self.frames = iter(['unknown', 'spawn'])
+        self.task.run_until.return_value = False
+        with self.assertRaises(RealmRestartError):
+            self.task._handle_unnamed_explorer()
+        self.task.click.assert_not_called()
+        self.task.run_until.assert_called_once()
+        self.task.go_to_boss_minimap.assert_not_called()

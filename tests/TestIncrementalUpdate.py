@@ -1,3 +1,14 @@
+# 定制环境引导：本仓库是 overlay，只有 working 里有完整的 src/ 与 ok/ 包。
+import os
+import sys
+
+_WORK = os.environ.get('OKWW_WORK',
+                       r'C:/Users/Jn/AppData/Local/ok-ww/data/apps/ok-ww/working')
+if _WORK not in sys.path:
+    sys.path.insert(0, _WORK)
+os.chdir(_WORK)
+
+
 # -*- coding: utf-8 -*-
 """src.incremental_update 单元测试：清单生成、差异计划、用户数据保护、路径安全。"""
 import json

@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORK = os.environ.get('OKWW_WORK', r'C:/Users/Jn/AppData/Local/ok-ww/data/apps/ok-ww/working')
 os.chdir(WORK)
 sys.path.insert(0, str(WORK))
-sys.path.insert(0, str(ROOT))
+sys.path.append(str(ROOT))
 
 
 def load_from_repo(relative, name):

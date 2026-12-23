@@ -1,3 +1,14 @@
+# 定制环境引导：本仓库是 overlay，只有 working 里有完整的 src/ 与 ok/ 包。
+import os
+import sys
+
+_WORK = os.environ.get('OKWW_WORK',
+                       r'C:/Users/Jn/AppData/Local/ok-ww/data/apps/ok-ww/working')
+if _WORK not in sys.path:
+    sys.path.insert(0, _WORK)
+os.chdir(_WORK)
+
+
 import unittest
 from unittest.mock import Mock, call, patch
 
@@ -58,11 +69,13 @@ class TestDailyStartInRealm(unittest.TestCase):
     def test_daily_leaves_the_realm_between_login_and_guidebook(self):
         task = DailyTask.__new__(DailyTask)
         task.tr = str
+        task.config = {}
         task.validate_additional_tasks = Mock()
         order = Mock()
         task.ensure_main = order.ensure_main
         task.leave_realm_after_login = order.leave_realm_after_login
         task.redeem_codes_once = order.redeem_codes_once
+        task.claim_version_rewards = order.claim_version_rewards
         task.open_daily = order.open_daily
         order.open_daily.side_effect = RuntimeError('stop here')
 
@@ -72,7 +85,7 @@ class TestDailyStartInRealm(unittest.TestCase):
 
         self.assertEqual(order.mock_calls, [
             call.ensure_main(time_out=180), call.leave_realm_after_login(), call.redeem_codes_once(),
-            call.open_daily(),
+            call.claim_version_rewards(), call.open_daily(),
         ])
 
 

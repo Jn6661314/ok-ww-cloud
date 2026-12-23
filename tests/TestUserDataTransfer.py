@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORK = os.environ.get('OKWW_WORK', r'C:/Users/Jn/AppData/Local/ok-ww/data/apps/ok-ww/working')
 os.chdir(WORK)
 sys.path.insert(0, str(WORK))
-sys.path.insert(0, str(ROOT))
+sys.path.append(str(ROOT))
 
 _spec = importlib.util.spec_from_file_location('_user_data_transfer_test', ROOT / 'src' / 'user_data_transfer.py')
 udt = importlib.util.module_from_spec(_spec)

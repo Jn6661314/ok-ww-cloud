@@ -11,7 +11,7 @@ from dataclasses import replace
 from unittest import mock
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from src.endgame.axis_catalog import (  # noqa: E402
     KIND_ADVANCED, KIND_FARM, KIND_FILL, KIND_GENERIC, KIND_NATIVE, KIND_NORMAL, KIND_WHEELCHAIR, MODE_MATRIX,

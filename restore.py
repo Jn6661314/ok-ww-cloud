@@ -114,43 +114,31 @@ DEFAULT_BASE = (Path.home() / 'AppData' / 'Local' / 'ok-ww'
 # MuMu/安卓模拟器两套定制；纯云端、可直接向上游提 PR 的版本在 official-cloud 分支。
 RELATIVE_FILES = [
     'config.py',
+    # 整个 ok/ 框架目录全量纳入（ok-script 3.0.34 + 我们的定制补丁），
+    # 含 __init__.py / cli.py / 设备与抓屏实现：官方下次升级时框架层
+    # 的差异也在这里逐文件对照，不再依赖 working 里的未入库补丁。
+    'ok/',
+    # ---- 官方 v4.0.1 的框架改动（ok-script 3.0.29 → 3.0.34）----
+    # 其中 browser.py / DeviceManager.py 下面另有定制说明，冲突处已保留定制实现；
+    # __init__ / cli / browser_cdp / roapi / task / TaskExecutor 取官方新版。
     # 框架最小补丁：CDP 调用超时（防云游戏假死卡住任务）+ 后台输入。
-    'ok/device/capture_methods/browser.py',
     # 真实锁定(实验)档的配套：云游戏 SDK 会把单次 mousemove 位移钳到 ±127px,
     # 大跨度点击必须拆成 ≤100px 的小步, 否则累计位移不足会点偏。
-    'ok/device/interaction_methods/browser.py',
     # 框架 MuMu/ADB 补丁（本地模拟器支持），官方合入后即可删除：
     # - DeviceManager: adb 拉起游戏 / MuMu 网桥 arp 回退 / 窗口抓屏下的交互覆盖
     # - nemu_ipc: MuMu IPC 抓屏的全黑帧检测与连接自恢复
     # - keys: ADB 键位映射（esc->返回、F1-F12、A-Z、0-9、反引号）
     # - window / windows_graphics: WGC 在 Win10 2004+ 可用、去黄色边框
-    'ok/device/DeviceManager.py',
     # 设备下拉用 imei 绑定选项: 后台刷新重排列表后点「云游戏」不会再按旧下标
     # 误选成投屏窗口, 导致云游戏刚启动就被切回手机投屏。
-    'ok/ui/qt/shell/connection.py',
-    'ok/device/capture_methods/nemu_ipc.py',
-    'ok/device/capture_methods/windows_graphics.py',
-    'ok/device/interaction_methods/keys.py',
-    'ok/util/window.py',
     # 三合一菜单：ConfigOption 的显示名与内部配置名分离（内部名仍是文件名）
-    'ok/util/config.py',
     # 插件管理：宿主级启停开关、按开关加载/卸载插件、插件卡片启用/停用按钮。
-    'ok/core/plugins.py',
-    'ok/core/task_manager.py',
-    'ok/ui/qt/plugins/PluginTab.py',
-    'ok/ui/qt/MainWindow.py',
     # About 页「检查更新」替换：官方走 pyappify/MirrorChyan 自动更新,
     # 定制改为解析本仓库 GitHub Releases + 弹窗选夸克/百度网盘自行下载。
-    'ok/ui/qt/about/AboutTab.py',
-    'ok/ui/qt/settings/config_section.py',
     # 设置菜单搜索栏：按分区名/说明/键名过滤；云游戏设置并回本菜单后可被搜到
-    'ok/ui/qt/settings/settings_page.py',
     # 全局事件过滤器在页签销毁时一并摘除, 避免残留 guard 打断后续控件操作
-    'ok/ui/qt/util/touch_scroll.py',
     # 编队下拉支持中文/英文 Contains 搜索
-    'ok/ui/qt/tasks/config_editors.py',
     # 截图一律不落盘：保留实时预览/画框，但不往 screenshots/ 写文件
-    'ok/core/screenshot.py',
     # 云鸣潮：每个账号一个浏览器 profile（纯 okww 侧目录切换，不改框架）
     'src/cloud_browser.py',
     'src/cloud_recovery.py',
@@ -186,7 +174,6 @@ RELATIVE_FILES = [
     'assets/phone_ui/official_avatars/names.json',
     'assets/phone_ui/official_avatars/',
     # 手机投屏抓屏适配层：裁掉 NectarLink 工具条/黑边 + 归一化分辨率 + 坐标换算
-    'ok/device/capture_methods/phone_mirror.py',
     # 手机投屏(内置引擎)：自带投屏内核，不用再装 NectarLink 桌面端
     # - phone_mirror_engine：投屏内核的进程管理（拉起/复用/状态）
     # - phone_mirror_pairing：配对二维码与配对窗口
@@ -213,11 +200,8 @@ RELATIVE_FILES = [
     'src/phone_mirror_frames.py',
     'src/phone_mirror_keymap_ui.py',
     'src/phone_mirror_preview.py',
-    'ok/device/capture_methods/phone_mirror_socket.py',
-    'ok/device/interaction_methods/phone_mirror.py',
     # NectarLink 桌面端投屏窗口: 按键 -> 键位表 -> 窗口里的鼠标点击,
     # 否则桌面端会被当成 PC(esc/F2), 手机上的鸣潮不会响应
-    'ok/device/interaction_methods/phone_mirror_desktop.py',
     # 内置投屏内核(无界面): 自己跟手机配对、拉流并用 Windows 自带解码器解码,
     # 画面经本机 socket 推给 ok-ww。源码在 nectarlink 仓库的 core/nectarlink-sidecar
     # (MPL-2.0, 用 cargo build -p nectarlink-sidecar --release 构建), 这里放成品。
@@ -296,6 +280,30 @@ RELATIVE_FILES = [
     'src/cloud_input.py',
     'src/char/CustomCharLoader.py',
     'src/char/CharFactory.py',
+    # ---- 官方 v4.0.1 合入（基线 v3.8.35 → v4.0.1）----
+    # Anna 角色识别（角色类 + 识别模板 + ok_templates 图）、云浏览器窗口自适应、
+    # 登录等待游戏更新用的启动器、ChangeEchoTask 新版外观、Labels 新增项。
+    # 同批合入的 src/cloud_input.py 仍用定制实现（中文配置键 + 三档锁定鼠标），
+    # src/user_data_transfer.py 也保持定制版（它被 src/gui/UserDataTab.py 调用）。
+    'src/Labels.py',
+    'src/char/Anna.py',
+    'src/cloud_window.py',
+    'src/game_launcher.py',
+    'src/task/ChangeEchoTask.py',
+    # v4.0.1 随包更新的两个任务：养成挑战（详情页 OCR 定位/奖励库存校验）
+    # 与声骸强化。之前漏在清单外，working 一直跑的是 v3.8.35 的旧实现。
+    'src/task/CultivationTask.py',
+    'src/task/EnhanceEchoTask.py',
+    'ok_templates/coco_annotations.json',
+    'ok_templates/anna-eclipse.png',
+    'ok_templates/anna-phantom.png',
+    'ok_templates/anna-pyre.png',
+    'ok_templates/anna-start.png',
+    'ok_templates/anna-validation.png',
+    'assets/templates/anna_eclipse_1920x1080_1601_942.png',
+    'assets/templates/anna_phantom_1920x1080_928_964.png',
+    'assets/templates/anna_pyre_1920x1080_1602_939.png',
+    'assets/templates/char_anna_1920x1080_1773_236.png',
     # 自动打本执行层（深塔垂直切片）：coco-ww v2.0.0 AGPL-3.0, 同步自 MaaWuwa-WSL2 v0.2.0。
     # 融入现有底座而非覆盖: TeamChangedException/代码覆盖表已并入 BaseCombatTask/CharFactory,
     # 无 MaaFramework/WSL 依赖; 只从随包 coco 工坊种子离线解轴, 不联网。默认不进每日任务链。

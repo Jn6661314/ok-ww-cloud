@@ -25,6 +25,11 @@ API = f'https://api.github.com/repos/{REPO}'
 REPO_ROOT = r'F:/WorkBuddy/2026-11-22-11-14-04/ok-ww-cloud-custom'
 
 ASSETS = {
+    'v1.10.17': [
+        (r'F:/WorkBuddy/2026-11-22-11-14-04/_pkg/ok-ww-custom-v1.10.17-full.7z',
+         'ok-ww-custom-v1.10.17-full.7z'),
+        (os.path.join(REPO_ROOT, 'dist', 'update-manifest.json'), 'update-manifest.json'),
+    ],
     'v1.10.4': [
         (r'F:/WorkBuddy/2026-11-22-11-14-04/_pkg/ok-ww-custom-v1.10.4-full.7z',
          'ok-ww-custom-v1.10.4-full.7z'),

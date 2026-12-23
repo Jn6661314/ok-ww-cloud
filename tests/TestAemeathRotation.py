@@ -51,19 +51,19 @@ class TestAemeathWaitsForIntro(unittest.TestCase):
         return char
 
     def test_waits_when_sub_dps_in_team(self):
-        denia = SimpleNamespace(is_sub_dps=True)
-        verina = SimpleNamespace(is_sub_dps=False)
+        denia = SimpleNamespace(is_sub_dps=True, is_healer=False)
+        verina = SimpleNamespace(is_sub_dps=False, is_healer=False)
         char = self._char_with([denia, verina])
         self.assertTrue(char.waits_for_intro())
 
     def test_no_wait_when_no_sub_dps(self):
-        verina = SimpleNamespace(is_sub_dps=False)
-        yuanwu = SimpleNamespace(is_sub_dps=False)
+        verina = SimpleNamespace(is_sub_dps=False, is_healer=False)
+        yuanwu = SimpleNamespace(is_sub_dps=False, is_healer=False)
         char = self._char_with([verina, yuanwu])
         self.assertFalse(char.waits_for_intro())
 
     def test_waits_when_team_not_full(self):
-        verina = SimpleNamespace(is_sub_dps=False)
+        verina = SimpleNamespace(is_sub_dps=False, is_healer=False)
         char = self._char_with([verina])
         self.assertTrue(char.waits_for_intro())
 

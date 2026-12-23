@@ -1,3 +1,14 @@
+# 定制环境引导：本仓库是 overlay，只有 working 里有完整的 src/ 与 ok/ 包。
+import os
+import sys
+
+_WORK = os.environ.get('OKWW_WORK',
+                       r'C:/Users/Jn/AppData/Local/ok-ww/data/apps/ok-ww/working')
+if _WORK not in sys.path:
+    sys.path.insert(0, _WORK)
+os.chdir(_WORK)
+
+
 """手机投屏队伍栏识别: 血条定位槽位 + 手机头像多变体模板。
 
 这些用例全部是纯图像计算(不碰抓屏/任务对象), 用合成帧构造"队伍栏",
@@ -66,6 +77,18 @@ def _team_frame(seeds=(1, 2), big_index=None, bar_ys=(320, 458), bar_cx=2165, le
 
 
 class FindSlotBarsTest(unittest.TestCase):
+    def setUp(self):
+        # 合成帧是按出厂区域画的；本机若校准过队伍栏区域, configs 里的
+        # phone_mirror_team_bar_region.json 会在 find_slot_bars 里覆盖扫描范围,
+        # 让第三、四条血条落到范围外。这组用例固定用出厂区域。
+        self._saved = (ava.STRIP_X, ava.STRIP_Y, ava._REGION_LOADED)
+        ava.STRIP_X = ava.DEFAULT_STRIP_X
+        ava.STRIP_Y = ava.DEFAULT_STRIP_Y
+        ava._REGION_LOADED = True
+
+    def tearDown(self):
+        ava.STRIP_X, ava.STRIP_Y, ava._REGION_LOADED = self._saved
+
     def test_two_bars_found_in_order(self):
         frame = _team_frame()
         bars = ava.find_slot_bars(frame)

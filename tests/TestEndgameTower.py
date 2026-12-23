@@ -1,3 +1,14 @@
+# 定制环境引导：本仓库是 overlay，只有 working 里有完整的 src/ 与 ok/ 包。
+import os
+import sys
+
+_WORK = os.environ.get('OKWW_WORK',
+                       r'C:/Users/Jn/AppData/Local/ok-ww/data/apps/ok-ww/working')
+if _WORK not in sys.path:
+    sys.path.insert(0, _WORK)
+os.chdir(_WORK)
+
+
 """深塔执行层融入现有底座的静态/单元验证（不实机）。
 
 来源: coco-ww v2.0.0 / MaaWuwa-WSL2 v0.2.0 (AGPL-3.0); 移植修改 2026-12-12。

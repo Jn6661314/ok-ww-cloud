@@ -3,6 +3,9 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 
+# OpenVINO / OCR 运行时缓存（几十 MB 的 blob，跑一次就会生成）
+cache/
+
 # 运行时数据 / 登录态 / 个人配置：绝不允许提交
 configs/
 data/

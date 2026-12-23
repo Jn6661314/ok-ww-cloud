@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from src.char.BaseChar import Elements  # noqa: E402
 from src.endgame.characters import ROVER, ROVER_FORMS  # noqa: E402

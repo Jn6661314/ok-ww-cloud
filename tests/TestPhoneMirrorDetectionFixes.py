@@ -82,7 +82,14 @@ class ClaimMailClickTest(unittest.TestCase):
 
     def _task(self, is_adb):
         task = bwt.BaseWWTask.__new__(bwt.BaseWWTask)
+        executor = Mock()
+        executor.method.width, executor.method.height = 1920, 1080
+        executor.device_manager.supported_ratio = 16 / 9
+        task._executor = executor
         task.is_adb = Mock(return_value=is_adb)
+        # 取色/OCR 都按"信封命中 + 全部领取按钮亮"给值，只留点击路径本身待验证
+        task.calculate_color_percentage = Mock(return_value=1.0)
+        task.ocr = Mock(return_value=[Mock(name='全部领取')])
         task.in_team_and_world = Mock(return_value=True)
         task.info_set = Mock()
         task.log_info = Mock()

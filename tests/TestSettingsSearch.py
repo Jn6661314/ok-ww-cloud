@@ -1,3 +1,14 @@
+# 定制环境引导：本仓库是 overlay，只有 working 里有完整的 src/ 与 ok/ 包。
+import os
+import sys
+
+_WORK = os.environ.get('OKWW_WORK',
+                       r'C:/Users/Jn/AppData/Local/ok-ww/data/apps/ok-ww/working')
+if _WORK not in sys.path:
+    sys.path.insert(0, _WORK)
+os.chdir(_WORK)
+
+
 """设置菜单搜索栏 + 云游戏配置合并进设置菜单的回归测试。
 
 不启动真实设置页（需要完整 MainWindow 状态），只验证：
@@ -85,7 +96,9 @@ class TestSettingsSearch(unittest.TestCase):
 
     def test_restore_deploys_settings_page(self):
         source = (ROOT / 'restore.py').read_text(encoding='utf-8')
-        self.assertIn("'ok/ui/qt/settings/settings_page.py'", source)
+        # v4.0.1 起框架层 ok/ 整目录部署（settings_page.py 随目录一起走），不再逐文件列条目
+        self.assertIn("'ok/'", source)
+        self.assertTrue((ROOT / 'ok/ui/qt/settings/settings_page.py').is_file())
 
 
 if __name__ == '__main__':

@@ -34,8 +34,12 @@ import numpy as np
 
 # ---- 队伍栏与血条 ---------------------------------------------------------
 # 队伍栏在画面右侧(比例相对**归一化帧**, 帧高恒定 1080)。
-STRIP_X = (0.82, 0.995)
-STRIP_Y = (0.10, 0.80)
+# DEFAULT_* 是未校准时的出厂区域; 运行时 STRIP_* 可能被用户校准值覆盖,
+# 测试要用出厂区域画合成帧时取 DEFAULT_*。
+DEFAULT_STRIP_X = (0.82, 0.995)
+DEFAULT_STRIP_Y = (0.10, 0.80)
+STRIP_X = DEFAULT_STRIP_X
+STRIP_Y = DEFAULT_STRIP_Y
 
 # 用户可在头像校准窗口里框选队伍栏区域并保存到这里；find_slot_bars 每次会读。
 TEAM_BAR_REGION_FILE = os.path.join('configs', 'phone_mirror_team_bar_region.json')
