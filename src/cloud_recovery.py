@@ -300,7 +300,7 @@ def run_with_cloud_recovery(
                                    restart_browser=restart_browser,
                                    resume_dungeon=resume_dungeon)
             else:
-                # 活动类任务（如拉海洛方块）刷新页面会丢失当前活动关卡 UI，
+                # refresh_page=False 的任务（关卡内活动任务）刷新页面会丢失当前关卡 UI，
                 # 这里只重置轻量状态，然后原地重跑任务流程。
                 task.log_warning(task.tr('不刷新页面，直接重新开始任务…'))
                 task.sleep(1)

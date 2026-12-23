@@ -383,9 +383,6 @@ config.py                   patched 后的上游 config（任务/标签页注册
 src/                        新增与修改的 ok-ww 源码
   task/MultiAccountDailyTask.py  官方多账号任务 + 云端「保存登录状态/切换账号」按钮（仅云设备显示）
   task/DailyTask.py              每日任务云端适配（活跃度多区域重试、约电台不按 Alt）
-  task/RahaiBlocksTask.py        拉海洛方块（官方 v3.8.19 + 无尽模式/详情页直启 + 云/MuMu 输入分流）
-  task/rahai_blocks.py           走棋算法（官方版本 + 束裁剪与 3 秒墙钟预算）
-  task/multi_touch.py            MuMu 双指触控（ADB sendevent ABS_MT_SLOT：一指点旋转按钮 + 一指拖方块）
   cloud_browser.py               按账号切换 Playwright profile 目录（纯 ok-ww 侧，不改框架）
   cloud_recovery.py              云端错误自恢复（重启浏览器 → 刷新页面 → 放弃）
   stream_window.py               远控串流窗口(试验性)：读取配置并把窗口切成当前设备

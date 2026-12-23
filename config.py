@@ -749,8 +749,7 @@ config = {
         ["src.task.DailyTask", "DailyTask"],
         # 4.0 前瞻兑换码：仅在兑换码有效期内显示，过期后自动从菜单移除。
         *([["src.task.RedeemCodeTask", "RedeemCodeTask"]] if codes_active() else []),
-        ["src.task.GalGameTask", "GalGameTask"],
-        ["src.task.RahaiBlocksTask", "RahaiBlocksTask"],
+        # 3.8 活动的 GalGame / 拉海洛方块已结束，与官方 v4.0.1 同步下架（任务文件一并删除）。
         ["src.task.FarmEchoTask", "FarmEchoTask"],
         ["src.task.NightmareNestTask", "NightmareNestTask"],
         ["src.task.TacetTask", "TacetTask"],
