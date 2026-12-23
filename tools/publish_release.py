@@ -28,6 +28,7 @@ RELEASES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 
 # git tag -> (release 标题, 目标 commit)
 PLAN = [
+    ('v1.10.18', 'v1.10.18 · 合入官方 ok-ww v4.0.1（ok-script 3.0.34）+ 移除已结束的 3.8 活动任务（GalGame/拉海洛方块）+ 修复日常与养成三处缺陷 / Sync official ok-ww v4.0.1 (ok-script 3.0.34), drop expired 3.8 events (GalGame / Rahai Blocks), fix daily-task and cultivation bugs', 'HEAD'),
     ('v1.10.17', 'v1.10.17 · 锁定鼠标模式默认改为「真实锁定」，云鸣潮游戏内光标消失（三档可选：真实锁定/绝对坐标/伪锁定） / Default pointer lock mode to real lock: the cloud WuWa in-game cursor is gone; three selectable modes', 'HEAD'),
     ('v1.10.16', 'v1.10.16 · 修复定制版启动后主界面空白（主窗保持可合成/可采集，不再被排除出捕获）/ Fix blank main UI after launch (main window kept compositable and not capture-excluded)', 'HEAD'),
     ('v1.10.15', 'v1.10.15 · 修复整包工坊离线代码包缺失导致导入队伍报错（种子铺入运行目录 + repo 只读副本回退）/ Fix missing offline workshop archives in the full build causing team import failure (seed laid into runtime + repo read-only fallback)', 'HEAD'),
@@ -132,6 +133,10 @@ PLAN = [
 # tag -> [(本地文件, 附件显示名)]; 只在发布时上传, 同名附件已存在会先删后传(幂等)。
 # 路径相对仓库根目录, 允许 ../ 指到仓库外(成品包不放进 git)。
 ASSETS = {
+    'v1.10.18': [
+        ('../_pkg/ok-ww-custom-v1.10.18-full.7z', 'ok-ww-custom-v1.10.18-full.7z'),
+        ('dist/update-manifest.json', 'update-manifest.json'),
+    ],
     'v1.10.17': [
         ('../_pkg/ok-ww-custom-v1.10.17-full.7z', 'ok-ww-custom-v1.10.17-full.7z'),
         ('dist/update-manifest.json', 'update-manifest.json'),
