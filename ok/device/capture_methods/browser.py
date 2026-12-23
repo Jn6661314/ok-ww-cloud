@@ -39,6 +39,42 @@ SCREENSHOT_TIMEOUT_MS = 3000
 FRAME_SOURCE_TIMEOUT = 10
 TAP_RETRY_AFTER_FAILURE = 30
 
+# 云游戏页面的指针锁处理有三档(配置「云游戏」->「锁定鼠标模式」):
+#   real(默认): 什么都不注入, 让浏览器原生 requestPointerLock 生效。锁定后事件坐标被
+#       冻结, SDK 用「冻结坐标 + 位移累计」, 结果同样精确; 平台据此切到锁定鼠标,
+#       游戏内光标随之消失(实测有效)。代价是本机鼠标被窗口捕获, 且要求窗口在前台。
+#   off: 拒绝页面的锁定请求, 页面始终按"未锁定"处理, 鼠标坐标就是画面内的绝对
+#       位置。云游戏 SDK(如云鸣潮的 WeLink)在未锁定分支直接用 offsetX/offsetY 算光标,
+#       位置精确、不会漂移, 但游戏内光标仍常亮。不想锁鼠标时选它。
+#   fake(旧): 只伪造 DOM 状态(见 FAKE_POINTER_LOCK_JS)。SDK 会误以为已锁定而进入
+#       「绝对坐标 + 位移累计」分支, 同一段位移被算两遍 → 光标越滑越偏、冲出画面。
+#       仅为复现历史问题保留。
+POINTER_LOCK_OFF_JS = '''() => {
+  if (window.__okPointerLockOff) {
+    return true;
+  }
+  window.__okPointerLockOff = true;
+  const deny = function () {
+    return Promise.reject(new DOMException('pointer lock disabled by ok-ww', 'NotSupportedError'));
+  };
+  Element.prototype.requestPointerLock = deny;
+  if (window.HTMLElement && HTMLElement.prototype.requestPointerLock) {
+    HTMLElement.prototype.requestPointerLock = deny;
+  }
+  Object.defineProperty(Document.prototype, 'pointerLockElement', {
+    configurable: true,
+    get() { return null; },
+  });
+  Document.prototype.exitPointerLock = function () {};
+  // 页面可能已把原生函数缓存到元素自身。
+  for (const el of document.querySelectorAll('video, canvas')) {
+    if (Object.prototype.hasOwnProperty.call(el, 'requestPointerLock')) {
+      el.requestPointerLock = deny;
+    }
+  }
+  return true;
+}'''
+
 # Pages ask for pointer lock on mouse down (e.g. cloud game SDKs). The automated browser window is
 # usually not the OS foreground window, so Chromium rejects the lock (pointerlockerror) and such pages
 # fall back to cursor mode, drop the click or send Esc. Fake a granted lock; pages still release it
@@ -201,6 +237,13 @@ CLEAR_DISABLED_JS = '''() => {
 # 云游戏配置页名与光标开关键(与 config.py 里的 ConfigOption 保持一致)。
 _CLOUD_CONFIG_NAME = '云游戏'
 _CLOUD_HIDE_CURSOR_KEY = '隐藏系统鼠标光标'
+_CLOUD_POINTER_LOCK_KEY = '锁定鼠标模式'
+# 配置里的中文选项 -> 内部模式标识。'真实锁定(实验)' 是旧版选项名, 保留映射避免
+# 老配置文件(或已保存的旧值)切档失败。
+_POINTER_LOCK_MODES = {'绝对坐标': 'off', '真实锁定': 'real', '真实锁定(实验)': 'real',
+                       '伪锁定(旧)': 'fake'}
+# 默认走真实锁定: 实测平台会因此切到锁定鼠标、游戏内光标消失。
+_POINTER_LOCK_DEFAULT = 'real'
 
 
 class BrowserCaptureMethod(BaseCaptureMethod):
@@ -270,6 +313,26 @@ class BrowserCaptureMethod(BaseCaptureMethod):
         except Exception as e:
             logger.debug(f'cloud hide cursor switch read failed: {e}')
             return False
+
+    def _pointer_lock_mode(self) -> str:
+        """页面指针锁处理档位: ``off``(默认) / ``real`` / ``fake``。
+
+        读不到配置时按 ``off``——旧版本默认伪造锁定, 会让云游戏 SDK 把位移算两遍,
+        光标越滑越偏, 所以缺省必须是"不伪造"这一侧。
+        browser 配置里显式 ``fake_pointer_lock: False`` 时, ``fake`` 档降级为 ``off``。
+        """
+        try:
+            gc = getattr(self, 'global_config', None)
+            option = gc.get_config(_CLOUD_CONFIG_NAME) if gc is not None else None
+            mode = _POINTER_LOCK_DEFAULT
+            if isinstance(option, dict):
+                mode = _POINTER_LOCK_MODES.get(option.get(_CLOUD_POINTER_LOCK_KEY), _POINTER_LOCK_DEFAULT)
+            if mode == 'fake' and not self.config.get('fake_pointer_lock', True):
+                mode = 'off'
+            return mode
+        except Exception as e:
+            logger.debug(f'cloud pointer lock mode read failed: {e}')
+            return _POINTER_LOCK_DEFAULT
 
     def revert_page_cursor(self) -> None:
         """离开浏览器设备时尽力移除页面层 ``cursor:none``(断开观察器/监听器并还原样式)。"""
@@ -365,9 +428,13 @@ class BrowserCaptureMethod(BaseCaptureMethod):
         if self.browser is None:
             raise Exception("Failed to launch system browser.")
 
-        fake_pointer_lock = self.config.get('fake_pointer_lock', True)
-        if fake_pointer_lock:
+        pointer_lock_mode = self._pointer_lock_mode()
+        if pointer_lock_mode == 'fake':
             await self.browser.add_init_script(script=f'({FAKE_POINTER_LOCK_JS})()')
+        elif pointer_lock_mode == 'off':
+            await self.browser.add_init_script(script=f'({POINTER_LOCK_OFF_JS})()')
+        # 'real' 档什么都不注入: 让浏览器原生 requestPointerLock 自行生效。
+        logger.info(f'cloud pointer lock mode: {pointer_lock_mode}')
         if self.config.get('background_input', True):
             await self.browser.add_init_script(script=f'({BACKGROUND_INPUT_JS})()')
         if self._hide_cursor_enabled():
@@ -407,9 +474,12 @@ class BrowserCaptureMethod(BaseCaptureMethod):
                 timeout = self.config.get('navigation_timeout', 60)
                 await self.page.goto(url, timeout=timeout * 1000)
 
-        if fake_pointer_lock:
+        if pointer_lock_mode == 'fake':
             # A reused page loaded before the init script was registered.
             await self.page.evaluate(FAKE_POINTER_LOCK_JS)
+        elif pointer_lock_mode == 'off':
+            # 同样要对复用页面补一次; 已在页面里生效时脚本自身是幂等的。
+            await self.page.evaluate(POINTER_LOCK_OFF_JS)
         if self.capture_mode == 'webrtc':
             # Connections a reused page already created stay unregistered until it reloads.
             await self.page.evaluate(PEER_CONNECTION_REGISTRY_JS)

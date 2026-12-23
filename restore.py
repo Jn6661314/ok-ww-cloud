@@ -116,6 +116,9 @@ RELATIVE_FILES = [
     'config.py',
     # 框架最小补丁：CDP 调用超时（防云游戏假死卡住任务）+ 后台输入。
     'ok/device/capture_methods/browser.py',
+    # 真实锁定(实验)档的配套：云游戏 SDK 会把单次 mousemove 位移钳到 ±127px,
+    # 大跨度点击必须拆成 ≤100px 的小步, 否则累计位移不足会点偏。
+    'ok/device/interaction_methods/browser.py',
     # 框架 MuMu/ADB 补丁（本地模拟器支持），官方合入后即可删除：
     # - DeviceManager: adb 拉起游戏 / MuMu 网桥 arp 回退 / 窗口抓屏下的交互覆盖
     # - nemu_ipc: MuMu IPC 抓屏的全黑帧检测与连接自恢复
