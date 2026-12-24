@@ -40,7 +40,8 @@ class CloudConfigTest(unittest.TestCase):
         cloud = config.config['global_configs']
         opt = next((o for o in cloud if getattr(o, 'name', '') == '云游戏'), None)
         self.assertIsNotNone(opt, '云游戏配置必须在 global_configs 里(设置页可搜索)')
-        self.assertFalse(opt.default_config['隐藏系统鼠标光标'])
+        # 光标总开关默认为开: 默认真实锁定会隐藏光标, 两者必须自洽
+        self.assertTrue(opt.default_config['隐藏系统鼠标光标'])
         self.assertTrue(opt.default_config['中键居中不移动鼠标'])
         self.assertGreaterEqual(opt.default_config['聚落重锁超时(秒)'], 5)
         self.assertGreaterEqual(opt.default_config['聚落重锁次数'], 2)

@@ -70,8 +70,9 @@ class HideCursorJsTest(unittest.TestCase):
         # 复用页面走 evaluate：先清禁用标记再注入隐藏脚本
         self.assertIn('await self.page.evaluate(CLEAR_DISABLED_JS)', src)
         self.assertIn('await self.page.evaluate(HIDE_CURSOR_JS)', src)
-        # 两处都受开关门控
-        self.assertEqual(src.count('self._hide_cursor_enabled()'), 2)
+        # 两处都受开关门控：开关只读一次并复用，避免同一路径读到两个不同值
+        self.assertEqual(src.count('hide_cursor = self._hide_cursor_enabled()'), 1)
+        self.assertEqual(src.count('if hide_cursor:'), 2)
 
     def test_revert_js_disconnects_observer_and_persists_disabled_flag(self):
         js = bc_mod.REMOVE_CURSOR_JS

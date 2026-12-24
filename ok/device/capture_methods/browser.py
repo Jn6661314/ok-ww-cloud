@@ -242,7 +242,8 @@ _CLOUD_POINTER_LOCK_KEY = '锁定鼠标模式'
 # 老配置文件(或已保存的旧值)切档失败。
 _POINTER_LOCK_MODES = {'绝对坐标': 'off', '真实锁定': 'real', '真实锁定(实验)': 'real',
                        '伪锁定(旧)': 'fake'}
-# 默认走真实锁定: 实测平台会因此切到锁定鼠标、游戏内光标消失。
+# 默认走真实锁定: 实测平台会因此切到锁定鼠标、游戏内光标消失。它只是"锁定鼠标模式"
+# 的缺省值; 真正生效还要「隐藏系统鼠标光标」开着(否则降级为绝对坐标, 见 _pointer_lock_mode)。
 _POINTER_LOCK_DEFAULT = 'real'
 
 
@@ -300,39 +301,41 @@ class BrowserCaptureMethod(BaseCaptureMethod):
         self.last_hwnd = 0
         self.exe_full_path = None
 
-    def _hide_cursor_enabled(self) -> bool:
-        """「隐藏系统鼠标光标」开关; 读不到配置时默认关闭(与 config.py 默认值一致)。"""
-        try:
-            gc = getattr(self, 'global_config', None)
-            if gc is None:
-                return False
-            option = gc.get_config(_CLOUD_CONFIG_NAME)
-            if not isinstance(option, dict):
-                return False
-            return bool(option.get(_CLOUD_HIDE_CURSOR_KEY, False))
-        except Exception as e:
-            logger.debug(f'cloud hide cursor switch read failed: {e}')
-            return False
-
-    def _pointer_lock_mode(self) -> str:
-        """页面指针锁处理档位: ``off``(默认) / ``real`` / ``fake``。
-
-        读不到配置时按 ``off``——旧版本默认伪造锁定, 会让云游戏 SDK 把位移算两遍,
-        光标越滑越偏, 所以缺省必须是"不伪造"这一侧。
-        browser 配置里显式 ``fake_pointer_lock: False`` 时, ``fake`` 档降级为 ``off``。
-        """
+    def _cloud_options(self) -> dict:
+        """读「云游戏」配置字典; 读不到(或不是字典)时返回空字典。"""
         try:
             gc = getattr(self, 'global_config', None)
             option = gc.get_config(_CLOUD_CONFIG_NAME) if gc is not None else None
-            mode = _POINTER_LOCK_DEFAULT
-            if isinstance(option, dict):
-                mode = _POINTER_LOCK_MODES.get(option.get(_CLOUD_POINTER_LOCK_KEY), _POINTER_LOCK_DEFAULT)
-            if mode == 'fake' and not self.config.get('fake_pointer_lock', True):
-                mode = 'off'
-            return mode
+            return option if isinstance(option, dict) else {}
         except Exception as e:
-            logger.debug(f'cloud pointer lock mode read failed: {e}')
-            return _POINTER_LOCK_DEFAULT
+            logger.debug(f'cloud config read failed: {e}')
+            return {}
+
+    def _hide_cursor_enabled(self) -> bool:
+        """「隐藏系统鼠标光标」开关; 读不到配置时按关闭处理, 不动页面状态。"""
+        return bool(self._cloud_options().get(_CLOUD_HIDE_CURSOR_KEY, False))
+
+    def _pointer_lock_mode(self) -> str:
+        """页面指针锁处理档位: ``off`` / ``real`` / ``fake``。
+
+        「隐藏系统鼠标光标」是总开关: 真实锁定会让浏览器按 UA 规范在锁定期间收掉
+        系统光标, 用户把该开关关掉后光标照样消失, 看起来像开关失灵。所以开关关闭时
+        ``real`` 一律降级为 ``off``(拒绝锁定请求, 坐标始终是绝对位置), 保证光标可见。
+
+        ``off`` 也是缺省: 旧版本无条件伪造锁定, 会让云游戏 SDK 把位移算两遍, 光标越滑
+        越偏, 所以读不到配置时必须落在"不伪造"这一侧。
+        browser 配置里显式 ``fake_pointer_lock: False`` 时, ``fake`` 档同样降级为 ``off``。
+        """
+        option = self._cloud_options()
+        mode = _POINTER_LOCK_MODES.get(option.get(_CLOUD_POINTER_LOCK_KEY), _POINTER_LOCK_DEFAULT)
+        if mode == 'fake' and not self.config.get('fake_pointer_lock', True):
+            mode = 'off'
+        if mode == 'real' and not option.get(_CLOUD_HIDE_CURSOR_KEY, False):
+            logger.warning(
+                f'cloud pointer lock: "{_CLOUD_HIDE_CURSOR_KEY}" is off and a real lock hides the '
+                'system cursor by browser rule; falling back to absolute coordinates')
+            mode = 'off'
+        return mode
 
     def revert_page_cursor(self) -> None:
         """离开浏览器设备时尽力移除页面层 ``cursor:none``(断开观察器/监听器并还原样式)。"""
@@ -429,15 +432,16 @@ class BrowserCaptureMethod(BaseCaptureMethod):
             raise Exception("Failed to launch system browser.")
 
         pointer_lock_mode = self._pointer_lock_mode()
+        hide_cursor = self._hide_cursor_enabled()
         if pointer_lock_mode == 'fake':
             await self.browser.add_init_script(script=f'({FAKE_POINTER_LOCK_JS})()')
         elif pointer_lock_mode == 'off':
             await self.browser.add_init_script(script=f'({POINTER_LOCK_OFF_JS})()')
         # 'real' 档什么都不注入: 让浏览器原生 requestPointerLock 自行生效。
-        logger.info(f'cloud pointer lock mode: {pointer_lock_mode}')
+        logger.info(f'cloud pointer lock mode: {pointer_lock_mode}, hide cursor: {hide_cursor}')
         if self.config.get('background_input', True):
             await self.browser.add_init_script(script=f'({BACKGROUND_INPUT_JS})()')
-        if self._hide_cursor_enabled():
+        if hide_cursor:
             await self.browser.add_init_script(script=f'({HIDE_CURSOR_JS})()')
         if self.capture_mode == 'webrtc':
             await self.browser.add_init_script(script=f'({PEER_CONNECTION_REGISTRY_JS})()')
@@ -486,11 +490,15 @@ class BrowserCaptureMethod(BaseCaptureMethod):
         if self.config.get('background_input', True):
             # A reused page was loaded before the init script was registered.
             await self.page.evaluate(BACKGROUND_INPUT_JS)
-        if self._hide_cursor_enabled():
+        if hide_cursor:
             # A reused page was loaded before the init script was registered.
             # Clear the persisted disabled flag first, then apply the hide script.
             await self.page.evaluate(CLEAR_DISABLED_JS)
             await self.page.evaluate(HIDE_CURSOR_JS)
+        else:
+            # 开关关闭: 复用页面可能还留着上次会话注入的 cursor:none(以及观察器),
+            # 不清掉就会出现"开关关了光标还是不见"的现象。
+            await self.page.evaluate(REMOVE_CURSOR_JS)
 
         await self.page.bring_to_front()
         await self.page.set_viewport_size({'width': width, 'height': height})
