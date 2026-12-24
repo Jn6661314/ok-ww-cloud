@@ -270,6 +270,34 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         return True
 
     def run(self, retries=3):
+        """刷 4C 入口。
+
+        云鸣潮(浏览器)且「Teleport to Boss」不为 No 时，交给云游戏恢复链：识别超时、
+        页面卡死、断线这类异常会重启浏览器、重新进入游戏、按配置传送回 Boss 再重刷。
+        不传送（自己走进副本）时重启后必须人工介入，反而更糟，所以保持原来的弹窗重试。
+        """
+        if self.cloud_auto_restart_enabled():
+            from src.cloud_recovery import run_with_cloud_recovery
+            self.log_info('云鸣潮: 出错将自动重启浏览器并传送回首领继续刷')
+            return run_with_cloud_recovery(self, lambda: self.farm_once(retries),
+                                           name=getattr(self, 'name', None))
+        return self.farm_once(retries)
+
+    def cloud_auto_restart_enabled(self):
+        """是否启用云游戏异常自动重启：必须是浏览器云游戏，且开了传送。
+
+        传送关掉时重启浏览器会退回大世界，还得用户手动跑图进本，不如沿用原有
+        「领奖/月卡/断线」轻量重试。
+        """
+        try:
+            if not self.teleport_to_boss_enabled():
+                return False
+            return bool(self.is_browser())
+        except Exception as error:  # noqa: BLE001 - 判断不出来时按不启用处理
+            logger.debug(f'farm 4c cloud restart check failed: {error}')
+            return False
+
+    def farm_once(self, retries=3):
         # 一条龙经 run_task_by_class 调用时执行器不会设置 start_time, 每小时声骸数会按 1970 年起算而恒为 0;
         # 领奖/月卡重试会再次进入 run, 已有计数时不重新计时
         if not self.info.get('Echo Count'):
@@ -286,11 +314,12 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         except Exception as e:
             logger.error('farm 4c error, try handle monthly card', e)
             # 有上限: 认不出的双按钮弹窗会被当成领奖弹窗关掉, 重进后又弹, 无限循环 (#1649)
+            # 这里重跑 farm_once 而不是 run: 云游戏自动重启由外层恢复链负责一次,
+            # 否则两层各自计数、重启次数会相乘。
             if retries > 0 and (self.handle_claim_button() or self.handle_monthly_card()
                                 or self.handle_cloud_disconnect()):
-                self.run(retries - 1)
-            else:
-                raise
+                return self.farm_once(retries - 1)
+            raise
 
     def pick_echo_phone_mirror(self, time_out=12.0):
         """投屏端: 自动找掉落的声骸 -> 点「吸收」-> 交给主循环继续刷。
