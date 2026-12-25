@@ -28,6 +28,7 @@ RELEASES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 
 # git tag -> (release 标题, 目标 commit)
 PLAN = [
+    ('v1.10.20', 'v1.10.20 · 修复云鸣潮自动重启卡死（关闭/启动/恢复全链路硬上限 + 强杀僵死浏览器）/ Fix the cloud auto-restart hang: hard timeouts on close/launch/recovery and force-kill of stuck browsers', 'HEAD'),
     ('v1.10.19', 'v1.10.19 · 修复「关闭隐藏系统鼠标光标仍然隐藏」（真实锁定与隐藏开关联动，关闭则降级绝对坐标）+ 刷 4C 云鸣潮异常自动重启（传送模式）+ 上游 PR 状态 / Fix the hide-cursor switch being ignored under real pointer lock (real lock now degrades to absolute coordinates when hidden is off), auto-restart the cloud browser when 4C farming fails in teleport mode, upstream PR status', 'HEAD'),
     ('v1.10.18', 'v1.10.18 · 合入官方 ok-ww v4.0.1（ok-script 3.0.34）+ 移除已结束的 3.8 活动任务（GalGame/拉海洛方块）+ 修复日常与养成三处缺陷 / Sync official ok-ww v4.0.1 (ok-script 3.0.34), drop expired 3.8 events (GalGame / Rahai Blocks), fix daily-task and cultivation bugs', 'HEAD'),
     ('v1.10.17', 'v1.10.17 · 锁定鼠标模式默认改为「真实锁定」，云鸣潮游戏内光标消失（三档可选：真实锁定/绝对坐标/伪锁定） / Default pointer lock mode to real lock: the cloud WuWa in-game cursor is gone; three selectable modes', 'HEAD'),
@@ -134,6 +135,10 @@ PLAN = [
 # tag -> [(本地文件, 附件显示名)]; 只在发布时上传, 同名附件已存在会先删后传(幂等)。
 # 路径相对仓库根目录, 允许 ../ 指到仓库外(成品包不放进 git)。
 ASSETS = {
+    'v1.10.20': [
+        ('../_pkg/ok-ww-custom-v1.10.20-full.7z', 'ok-ww-custom-v1.10.20-full.7z'),
+        ('dist/update-manifest.json', 'update-manifest.json'),
+    ],
     'v1.10.19': [
         ('../_pkg/ok-ww-custom-v1.10.19-full.7z', 'ok-ww-custom-v1.10.19-full.7z'),
         ('dist/update-manifest.json', 'update-manifest.json'),
@@ -409,6 +414,13 @@ def git(*args):
 def main():
     dry_run = '--dry-run' in sys.argv
     wanted = [a for a in sys.argv[1:] if not a.startswith('--')]
+
+    if not wanted and '--all' not in sys.argv:
+        # 历史上不带参数跑过一次: 它会把每个版本的 tag 强移到 HEAD, 并把所有附件
+        # 先删后传(每个几百 MB), 一次跑掉几十 GB 流量。必须显式指定版本才执行。
+        print('[error] 请显式指定要发布的版本, 例如: python tools/publish_release.py v1.10.20\n'
+              '        确实要重发全部历史版本时加 --all。', file=sys.stderr)
+        return 1
 
     token = get_token()
     if not token:
