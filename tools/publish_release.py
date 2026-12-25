@@ -28,6 +28,7 @@ RELEASES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 
 # git tag -> (release 标题, 目标 commit)
 PLAN = [
+    ('v1.10.22', 'v1.10.22 · 培养页真正翻到底（拖动幅度 76%、9 轮预算、页面不再变化才判定到底）/ Make the cultivation page scroll all the way down: 76% drag distance, 9 scroll rounds, stop only when the page stops changing', 'HEAD'),
     ('v1.10.21', 'v1.10.21 · 修复刷共鸣者材料列表翻不动（云游戏滚轮按格拆分 + 拖动兜底），同时带上云鸣潮自动重启卡死修复 / Fix the cultivation material list not scrolling on cloud play (per-notch wheel dispatch + drag fallback), together with the cloud auto-restart hang fix', 'HEAD'),
     ('v1.10.20', 'v1.10.20 · 修复云鸣潮自动重启卡死（关闭/启动/恢复全链路硬上限 + 强杀僵死浏览器）/ Fix the cloud auto-restart hang: hard timeouts on close/launch/recovery and force-kill of stuck browsers', 'HEAD'),
     ('v1.10.19', 'v1.10.19 · 修复「关闭隐藏系统鼠标光标仍然隐藏」（真实锁定与隐藏开关联动，关闭则降级绝对坐标）+ 刷 4C 云鸣潮异常自动重启（传送模式）+ 上游 PR 状态 / Fix the hide-cursor switch being ignored under real pointer lock (real lock now degrades to absolute coordinates when hidden is off), auto-restart the cloud browser when 4C farming fails in teleport mode, upstream PR status', 'HEAD'),
@@ -136,6 +137,10 @@ PLAN = [
 # tag -> [(本地文件, 附件显示名)]; 只在发布时上传, 同名附件已存在会先删后传(幂等)。
 # 路径相对仓库根目录, 允许 ../ 指到仓库外(成品包不放进 git)。
 ASSETS = {
+    'v1.10.22': [
+        ('../_pkg/ok-ww-custom-v1.10.22-full.7z', 'ok-ww-custom-v1.10.22-full.7z'),
+        ('dist/update-manifest.json', 'update-manifest.json'),
+    ],
     'v1.10.21': [
         ('../_pkg/ok-ww-custom-v1.10.21-full.7z', 'ok-ww-custom-v1.10.21-full.7z'),
         ('dist/update-manifest.json', 'update-manifest.json'),

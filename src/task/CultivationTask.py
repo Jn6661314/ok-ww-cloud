@@ -74,12 +74,14 @@ class CultivationTask(DomainTask):
     TACET_OPTION = 'Echo Set Tacet Suppression'
     NIGHTMARE_OPTION = 'Echo Set Nightmare Nest'
     DEFEATED_PATTERN = re.compile(r'已击败残象[:：]?(\d+)/(\d+)')
-    ECHO_SCROLLS = 3
-    # 云游戏页面常常把滚轮丢掉, 只滚轮永远翻不到下面的声骸行; 第 2 次之后改成按住拖动页面。
-    ECHO_WHEEL_ATTEMPTS = 2
+    # 一次拖动只能挪半屏多一点, 几乎没养成的号「声骸培养」在材料列表下面好几屏,
+    # 所以给了 9 轮(滚轮/拖动交替)的预算, 并且用页面文字是否变化判断有没有到底。
+    ECHO_SCROLLS = 9
     SCROLL_WHEEL = (0.68, 0.6, -8)
-    SCROLL_DRAG = (0.62, 0.9, 0.62, 0.3)
-    SCROLL_DRAG_SPEED = 0.4
+    SCROLL_DRAG = (0.62, 0.92, 0.62, 0.16)
+    SCROLL_DRAG_SPEED = 0.5
+    SCROLL_SETTLE = 1.2
+    SCROLL_STALL_LIMIT = 2
     WEEKLY_MATERIAL = '技能升级材料'
     WEEKLY_PATTERN = re.compile(r'本周剩余可收取次数[:：]?(\d+)/\d+')
     CLAIM_COST_PATTERN = re.compile(r'领取奖励需消耗\s*(\d+)\s*点结晶波片')
@@ -645,7 +647,7 @@ class CultivationTask(DomainTask):
         return rows
 
     def scroll_cultivation_down(self, drag=False):
-        """Scroll the cultivation page one step down: wheel first, drag once the wheel proves useless.
+        """Scroll the cultivation page one step down: wheel or a mouse drag.
 
         The drag goes through the mouse path (``self.swipe``): the touch-only ``swipe_relative``
         of BaseWWTask does nothing on a desktop or cloud page.
@@ -654,21 +656,33 @@ class CultivationTask(DomainTask):
             x1, y1, x2, y2 = self.SCROLL_DRAG
             self.swipe(int(self.width * x1), int(self.height * y1),
                        int(self.width * x2), int(self.height * y2),
-                       duration=self.SCROLL_DRAG_SPEED, after_sleep=0.8)
+                       duration=self.SCROLL_DRAG_SPEED, after_sleep=self.SCROLL_SETTLE)
         else:
             x, y, count = self.SCROLL_WHEEL
             self.scroll_relative(x, y, count)
 
     def find_echo_row(self, kind):
-        """Open the cultivation page and return the first echo row of this kind, scrolling down if needed."""
+        """Open the cultivation page and return the first echo row of this kind, scrolling down if needed.
+
+        A barely cultivated resonator pushes the echo rows far below the fold, so keep scrolling
+        until the page stops changing instead of giving up after a fixed short distance.
+        """
         self.open_cultivation()
+        previous = None
+        stalls = 0
         for attempt in range(self.ECHO_SCROLLS + 1):
             self.next_frame()
-            rows = [r for r in self.parse_echo_rows(self.ocr(0.35, 0.12, 0.99, 0.95)) if r.kind == kind]
+            boxes = self.ocr(0.35, 0.12, 0.99, 0.95)
+            rows = [r for r in self.parse_echo_rows(boxes) if r.kind == kind]
             if rows:
                 return rows[0]
+            signature = tuple(sorted(compact_text(box.name) for box in boxes))
+            stalls = stalls + 1 if signature == previous else 0
+            if stalls >= self.SCROLL_STALL_LIMIT:
+                break
+            previous = signature
             if attempt < self.ECHO_SCROLLS:
-                self.scroll_cultivation_down(drag=attempt >= self.ECHO_WHEEL_ATTEMPTS)
+                self.scroll_cultivation_down(drag=attempt % 2 == 1)
                 self.sleep(1)
         return None
 

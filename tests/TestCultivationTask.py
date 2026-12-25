@@ -490,6 +490,18 @@ class TestCultivationTask(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
+    def material_page_boxes(self):
+        # 还没养成的角色: 只有材料行, 声骸培养在下面好几屏之外。
+        def box(text, x, y, w, h):
+            return Box(int(x * 1920), int(y * 1080), int(w * 1920), int(h * 1080), name=text)
+
+        return [
+            box('培养目标', 0.241, 0.170, 0.058, 0.032),
+            box('所需材料', 0.487, 0.144, 0.127, 0.030),
+            box('共鸣者突破材料', 0.459, 0.379, 0.117, 0.037),
+            box('3/26', 0.560, 0.379, 0.041, 0.030),
+        ]
+
     def prepare_echo_scroll(self, pages):
         self.screen_1080p()
         self.task.open_cultivation = Mock()
@@ -500,21 +512,39 @@ class TestCultivationTask(unittest.TestCase):
         self.task.ocr = Mock(side_effect=pages)
         return self.task
 
-    def test_find_echo_row_switches_to_drag_when_wheel_does_not_scroll(self):
-        task = self.prepare_echo_scroll([[], [], [], self.echo_page_boxes()])
+    def test_find_echo_row_keeps_dragging_until_a_long_list_reaches_the_echo_rows(self):
+        task = self.prepare_echo_scroll([self.material_page_boxes(), self.material_page_boxes(),
+                                         self.material_page_boxes()[:2] + [self.material_page_boxes()[2]],
+                                         self.material_page_boxes()[:2],
+                                         self.echo_page_boxes()])
 
         row = task.find_echo_row('tacet')
 
         self.assertEqual('荒石高地无音区', row.name)
         self.assertEqual(2, task.scroll_relative.call_count)
-        task.swipe.assert_called_once_with(1190, 972, 1190, 324, duration=0.4, after_sleep=0.8)
+        self.assertEqual(2, task.swipe.call_count)
+        task.swipe.assert_called_with(1190, 993, 1190, 172, duration=0.5, after_sleep=1.2)
 
-    def test_find_echo_row_returns_none_after_every_scroll(self):
-        task = self.prepare_echo_scroll([[], [], [], []])
+    def test_find_echo_row_alternates_wheel_and_drag(self):
+        page = self.material_page_boxes()
+        other = self.material_page_boxes()[:3]
+        task = self.prepare_echo_scroll([page, page, other, other, self.echo_page_boxes()])
+        order = []
+        task.scroll_relative = Mock(side_effect=lambda *args: order.append('wheel'))
+        task.swipe = Mock(side_effect=lambda *args, **kwargs: order.append('drag'))
+
+        self.assertIsNotNone(task.find_echo_row('tacet'))
+
+        self.assertEqual(['wheel', 'drag', 'wheel', 'drag'], order)
+
+    def test_find_echo_row_stops_once_the_page_does_not_move(self):
+        page = self.material_page_boxes()
+        task = self.prepare_echo_scroll([page, page, page, page, page, page])
 
         self.assertIsNone(task.find_echo_row('tacet'))
-        self.assertEqual(2, task.scroll_relative.call_count)
+        self.assertEqual(1, task.scroll_relative.call_count)
         self.assertEqual(1, task.swipe.call_count)
+        self.assertEqual(3, task.ocr.call_count)
 
     def test_find_echo_row_needs_no_scroll_when_row_is_visible(self):
         task = self.prepare_echo_scroll([self.echo_page_boxes()])
