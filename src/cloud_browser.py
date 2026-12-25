@@ -25,6 +25,7 @@ import re
 import shutil
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -36,6 +37,50 @@ LIVE_PROFILE = Path('cache') / 'playwright'
 # Marker inside the live profile telling which account it currently belongs to.
 MARKER_NAME = '.okww_account'
 DEFAULT_ACCOUNT = 'default'
+
+# 重启浏览器是"关掉旧实例 → 换 profile → 起新实例"的三步串行操作, 两个线程同时进来
+# 会互相关掉对方刚建好的实例(任务线程在恢复, 另一个线程在切账号), 表现就是双方都卡在
+# 等一个永远起不来的页面。这里串行化, 并给自己设上限: 拿不到锁就立刻放弃, 绝不排队。
+RESTART_LOCK_TIMEOUT = 60
+# 关浏览器后等进程真正退出(释放 profile 目录)的时间; 超时则强杀, 不再无限等。
+BROWSER_EXIT_TIMEOUT = 15
+_RESTART_LOCK = threading.Lock()
+
+
+def kill_stale_browsers(wait: float = 3.0) -> int:
+    """强杀仍占着本应用浏览器 profile 的浏览器进程, 返回数量。
+
+    页面冻结时优雅关闭永远等不到进程退出(见 BrowserCaptureMethod.close), 这里给出
+    重启链路的硬兜底: 进程被杀 → profile 目录解锁 → 新实例能起来。
+    """
+    try:
+        from ok.device.capture_methods.browser import kill_profile_browsers
+    except Exception as error:  # pragma: no cover - depends on live runtime
+        print(f'cloud_browser: cannot import browser capture helpers: {error}', file=sys.stderr)
+        return 0
+    return kill_profile_browsers(None, wait=wait)
+
+
+def profile_browser_pids() -> list[int]:
+    try:
+        from ok.device.capture_methods.browser import profile_browser_pids as pids
+    except Exception:  # pragma: no cover
+        return []
+    try:
+        return pids()
+    except Exception:  # pragma: no cover
+        return []
+
+
+def wait_browser_exit(timeout: float = BROWSER_EXIT_TIMEOUT) -> bool:
+    """等浏览器进程退出; 返回 True 表示确实退干净了。"""
+    deadline = time.monotonic() + max(0.0, timeout)
+    while True:
+        if not profile_browser_pids():
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.3)
 
 _SAFE_RE = re.compile(r'[^A-Za-z0-9._-]+')
 
@@ -446,7 +491,7 @@ def _close_capture(manager) -> None:
     manager.capture_method = None
 
 
-def restart_browser(task=None, account_key=None, save_previous=True) -> bool:
+def restart_browser(task=None, account_key=None, save_previous=True, deadline=None) -> bool:
     """Save the current account, then launch a fresh browser for ``account_key``.
 
     Injecting cookies into a running page is not enough for 云鸣潮: the page
@@ -457,7 +502,29 @@ def restart_browser(task=None, account_key=None, save_previous=True) -> bool:
     ``save_previous=False`` is used by the error-recovery path, where the old
     browser may be frozen and saving its storage state would only stall the
     restart (no account switch is happening there anyway).
+
+    ``deadline`` 是 ``time.monotonic()`` 的绝对时刻: 调用方(恢复链路)有总时限,
+    超时后它已经放弃并把界面交回用户, 这里就不该再建一个新实例去抢设备 —— 否则
+    用户看到的是"明明超时了, 又莫名弹出一个浏览器"。
     """
+    if not _RESTART_LOCK.acquire(timeout=RESTART_LOCK_TIMEOUT):
+        print('cloud_browser: another browser restart is still running, skipping this one',
+              file=sys.stderr)
+        return False
+    try:
+        return _restart_browser_locked(task, account_key, save_previous, deadline)
+    finally:
+        try:
+            _RESTART_LOCK.release()
+        except RuntimeError:  # pragma: no cover
+            pass
+
+
+def _deadline_passed(deadline) -> bool:
+    return deadline is not None and time.monotonic() >= deadline
+
+
+def _restart_browser_locked(task, account_key, save_previous, deadline=None) -> bool:
     executor = getattr(task, 'executor', None)
     manager = getattr(executor, 'device_manager', None)
     if manager is None:
@@ -474,7 +541,30 @@ def restart_browser(task=None, account_key=None, save_previous=True) -> bool:
         save_current(task)
 
     _close_capture(manager)
-    prepare_live_profile(account)
+
+    # 关掉之后进程可能还活着(页面冻结时 browser.close() 收不到退出), 此时 profile 目录
+    # 仍被锁着, 换目录必然失败。等一小会儿, 等不到就强杀, 绝不再无限期地依赖优雅关闭。
+    if not wait_browser_exit(BROWSER_EXIT_TIMEOUT):
+        killed = kill_stale_browsers()
+        print(f'cloud_browser: browser did not exit after close, killed {killed} process(es)',
+              file=sys.stderr)
+        wait_browser_exit(5)
+
+    if _deadline_passed(deadline):
+        print('cloud_browser: restart deadline already passed, skipping restart', file=sys.stderr)
+        return False
+
+    try:
+        prepare_live_profile(account)
+    except Exception as error:  # pragma: no cover - depends on live filesystem
+        # 换目录失败通常意味着 profile 仍被占用; 不中断重启(下面仍会尝试起新实例),
+        # 但要留下明确日志, 否则用户只会看到"重启没反应"。
+        print(f'cloud_browser: cannot swap browser profile: {error}', file=sys.stderr)
+
+    if _deadline_passed(deadline):
+        # 到这里还没建实例: 直接收手, 把设备留给用户和恢复链的下一步。
+        print('cloud_browser: restart timed out before launching, giving up', file=sys.stderr)
+        return False
 
     try:
         from ok.device.capture import BrowserCaptureMethod
@@ -493,8 +583,19 @@ def restart_browser(task=None, account_key=None, save_previous=True) -> bool:
         capture.start_browser()
     except Exception as error:  # pragma: no cover - depends on live browser
         print(f'cloud_browser: failed to start browser: {error}', file=sys.stderr)
-        return False
-    return bool(capture.connected())
+    if capture.connected():
+        return True
+
+    # 第一次没起来: 清掉残留进程再收一次尾, 让调用方(或下一轮恢复)从干净状态重试。
+    killed = kill_stale_browsers()
+    if killed:
+        print(f'cloud_browser: killed {killed} stale browser process(es) after a failed restart',
+              file=sys.stderr)
+    try:
+        capture.close()
+    except Exception:  # pragma: no cover
+        pass
+    return False
 
 
 def switch_account(task, account_key: str) -> bool:

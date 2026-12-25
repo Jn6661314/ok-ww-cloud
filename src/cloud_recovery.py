@@ -22,6 +22,8 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from typing import Callable
 
 from ok.task.exceptions import FinishedException, TaskDisabledException
@@ -39,6 +41,12 @@ REPEAT_ERROR_LIMIT = 3
 DEFAULT_RESTART_BROWSER_ON_ERROR = True
 # 出错时在战斗奖励副本里，重启后先续打/领奖，不再从头重进副本。
 DEFAULT_RESUME_REWARD_DUNGEON = True
+# 单次「重启浏览器」的硬上限。页面冻结时关闭旧实例可能永远等不到进程退出，
+# 没有上限的话整个任务就停在"正在自动重启"这一步不动了(用户看到的"卡死")。
+RESTART_TIMEOUT = 180
+# 重启后等云游戏进入大世界的上限。旧值 600 秒 × 最多 5 次 = 最长 50 分钟没有进度，
+# 同样会被当成卡死；这里压到 5 分钟，识别不到就交给下一轮恢复。
+CLOUD_READY_TIMEOUT = 300
 
 # 这些异常永远不应该被"刷新重启"吞掉。
 _NEVER_RETRY = (TaskDisabledException, FinishedException, SystemExit, KeyboardInterrupt)
@@ -105,26 +113,72 @@ def snapshot_reward_dungeon(task) -> bool:
     return value
 
 
-def wait_cloud_ready(task, time_out: int = 600) -> bool:
+def wait_cloud_ready(task, time_out: int = CLOUD_READY_TIMEOUT) -> bool:
     """等到云鸣潮真正进入大世界。
 
     云游戏要经过「云游戏首页 → 进入游戏 → 排队/加载 → 登录/月卡 → 大世界」几段
     画面, 期间点击会落在加载页上。``ensure_main`` 已经包含登录框、"进入游戏"按钮、
     月卡弹窗和断线重连的处理, 这里只需要把 ``logged_in`` 复位(让它自动加长超时)
     并且关掉 esc(避免在加载页按返回退回云游戏首页)。
+
+    ``time_out`` 会被压到 ``CLOUD_READY_TIMEOUT`` 以内: 无限制地等下去和卡死没有区别,
+    而且 ``refresh_cloud_game`` 之后还会重试任务, 不必在这一步耗光耐心。
     """
     task.logged_in = False
     if hasattr(task, '_cloud_start_click_time'):
         task._cloud_start_click_time = 0
     if hasattr(task, '_cloud_start_clicks'):
         task._cloud_start_clicks = 0
-    task.ensure_main(esc=False, time_out=time_out)
+    limit = CLOUD_READY_TIMEOUT
+    if time_out:
+        limit = min(int(time_out), CLOUD_READY_TIMEOUT)
+    task.ensure_main(esc=False, time_out=limit)
     return True
 
 
-def refresh_cloud_game(task, *, wait_ready: bool = True, time_out: int = 600,
+def restart_browser_bounded(task, account: str | None = None,
+                            time_out: float = RESTART_TIMEOUT) -> bool:
+    """带硬超时的浏览器重启。
+
+    ``cloud_browser.restart_browser`` 已经尽量把每一步都设了上限, 但只要旧实例的
+    进程还在, 任何一步(等退出 / 换 profile / 起新实例)都可能拖很久。这里把它放进
+    后台线程并给自己一个总时限: 超时就强杀浏览器进程并放弃这次重启, 让恢复链继续
+    往下走(重试任务或直接报错), 而不是整个程序停在这一步。
+    """
+    result: dict[str, object] = {'done': False, 'ok': False}
+    deadline = time.monotonic() + time_out if time_out else None
+
+    def worker():
+        try:
+            result['ok'] = bool(cloud_browser.restart_browser(
+                task, account_key=account, save_previous=False, deadline=deadline))
+        except Exception as error:  # pragma: no cover - depends on live browser
+            result['error'] = error
+        finally:
+            result['done'] = True
+
+    thread = threading.Thread(target=worker, name='CloudBrowserRestart', daemon=True)
+    thread.start()
+    thread.join(timeout=time_out)
+
+    if not result['done']:
+        killed = cloud_browser.kill_stale_browsers()
+        task.log_warning(
+            task.tr('重启浏览器超时（{seconds} 秒），已强制结束浏览器进程 {count} 个。')
+            .format(seconds=int(time_out), count=killed))
+        return False
+
+    error = result.get('error')
+    if error is not None:
+        task.log_warning(task.tr('重启浏览器失败：{error}').format(error=error))
+        return False
+    return bool(result['ok'])
+
+
+def refresh_cloud_game(task, *, wait_ready: bool = True, time_out: int = CLOUD_READY_TIMEOUT,
                        restart_browser: bool | None = None,
-                       resume_dungeon: bool | None = None) -> bool:
+                       resume_dungeon: bool | None = None,
+                       restart_time_out: float = RESTART_TIMEOUT) -> bool:
     """出错后重启云鸣潮浏览器并（可选）等待云端重新进入大世界。
 
     默认关闭旧浏览器、用当前账号的 Cookie profile 打开一个全新实例——云游戏
@@ -145,15 +199,14 @@ def refresh_cloud_game(task, *, wait_ready: bool = True, time_out: int = 600,
 
     reloaded = False
     if use_browser_restart:
+        # 必须显式带上当前账号：restart_browser 若猜 default，会把正在用的
+        # profile 换成 default（甚至空目录），表现就是"重启任务后掉登录"。
         try:
-            # 必须显式带上当前账号：restart_browser 若猜 default，会把正在用的
-            # profile 换成 default（甚至空目录），表现就是"重启任务后掉登录"。
             account = cloud_browser.resolve_account()
-            reloaded = bool(cloud_browser.restart_browser(
-                task, account_key=account, save_previous=False))
-        except Exception as error:  # pragma: no cover - depends on live browser
-            task.log_warning(task.tr('重启浏览器失败：{error}').format(error=error))
-            reloaded = False
+        except Exception as error:  # pragma: no cover - depends on live filesystem
+            task.log_warning(task.tr('读取当前账号失败：{error}').format(error=error))
+            account = None
+        reloaded = restart_browser_bounded(task, account=account, time_out=restart_time_out)
         if not reloaded:
             task.log_warning(task.tr('浏览器重启不可用，回退到刷新页面。'))
 
@@ -221,9 +274,10 @@ def run_with_cloud_recovery(
     max_restarts: int | None = None,
     refresh_page: bool = True,
     wait_ready: bool = True,
-    time_out: int = 600,
+    time_out: int = CLOUD_READY_TIMEOUT,
     restart_browser: bool | None = None,
     resume_dungeon: bool | None = None,
+    restart_time_out: float = RESTART_TIMEOUT,
 ):
     """运行 ``runner``，出错时刷新云游戏页面并从头重跑任务。
 
@@ -298,7 +352,8 @@ def run_with_cloud_recovery(
             if refresh_page:
                 refresh_cloud_game(task, wait_ready=wait_ready, time_out=time_out,
                                    restart_browser=restart_browser,
-                                   resume_dungeon=resume_dungeon)
+                                   resume_dungeon=resume_dungeon,
+                                   restart_time_out=restart_time_out)
             else:
                 # refresh_page=False 的任务（关卡内活动任务）刷新页面会丢失当前关卡 UI，
                 # 这里只重置轻量状态，然后原地重跑任务流程。

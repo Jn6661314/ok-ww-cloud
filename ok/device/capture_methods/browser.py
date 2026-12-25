@@ -39,6 +39,71 @@ SCREENSHOT_TIMEOUT_MS = 3000
 FRAME_SOURCE_TIMEOUT = 10
 TAP_RETRY_AFTER_FAILURE = 30
 
+# 启动/关闭的硬超时, 以及关闭超时后强杀进程的兜底。
+# 云鸣潮冷启动 = 起 Chrome + 导航(默认 navigation_timeout 60s) + 页面初始化, 超过 15 秒
+# 是常态。旧值用 run_in_loop 的默认 15 秒, 一次正常启动会被当成超时取消, 自动重启于是
+# 卡在"旧实例已关、新实例没起来"这一步。
+STARTUP_TIMEOUT = 90
+CLOSE_TIMEOUT = 8
+# 只认这些浏览器进程名, 避免误杀用户自己的其他程序。
+BROWSER_PROCESS_NAMES = {'chrome.exe', 'msedge.exe', 'chromium.exe', 'brave.exe', '360se.exe'}
+
+
+def profile_user_data_dir() -> str:
+    """本应用浏览器 profile 目录(与 _launch_browser_async 里的 user_data_dir 一致)。"""
+    return os.path.abspath(os.path.join('cache', 'playwright'))
+
+
+def profile_browser_pids(user_data_dir: str | None = None) -> list[int]:
+    """命令行里带本应用 profile 目录的浏览器进程(含僵死但没退出的)。"""
+    target = os.path.normcase(user_data_dir or profile_user_data_dir())
+    try:
+        import psutil
+    except Exception:  # pragma: no cover - psutil 随运行时一起发布
+        return []
+    pids = []
+    for proc in psutil.process_iter(['pid', 'name', 'cmdline']):
+        try:
+            if (proc.info.get('name') or '').lower() not in BROWSER_PROCESS_NAMES:
+                continue
+            cmdline = proc.info.get('cmdline') or []
+            if any(target in os.path.normcase(part) for part in cmdline if part):
+                pids.append(proc.info['pid'])
+        except (psutil.NoSuchProcess, psutil.AccessDenied, OSError):
+            continue
+    return pids
+
+
+def kill_profile_browsers(user_data_dir: str | None = None, wait: float = 3.0) -> int:
+    """强杀仍占用本应用 profile 的浏览器进程, 返回杀掉的进程数。
+
+    自动重启卡死的死结就在这里: 页面冻结时 ``browser.close()`` 会一直等进程自己退出,
+    协程卡在 await 里永远不会返回, 旧进程又一直占着 ``cache/playwright`` —— 新实例
+    起不来、profile 也换不了, 表现就是"点了自动重启就再也不动"。只杀命令行里带我们
+    这个 profile 目录的进程, 用户自己开的 Chrome 不受影响。
+    """
+    try:
+        import psutil
+    except Exception:  # pragma: no cover
+        return 0
+    target_pids = profile_browser_pids(user_data_dir)
+    if not target_pids:
+        return 0
+    killed = []
+    for pid in target_pids:
+        try:
+            proc = psutil.Process(pid)
+            proc.kill()
+            killed.append(proc)
+        except (psutil.NoSuchProcess, psutil.AccessDenied, OSError):
+            continue
+    if killed:
+        try:
+            psutil.wait_procs(killed, timeout=wait)
+        except Exception:  # pragma: no cover - 只能尽力而为
+            pass
+    return len(killed)
+
 # 云游戏页面的指针锁处理有三档(配置「云游戏」->「锁定鼠标模式」):
 #   real(默认): 什么都不注入, 让浏览器原生 requestPointerLock 生效。锁定后事件坐标被
 #       冻结, SDK 用「冻结坐标 + 位移累计」, 结果同样精确; 平台据此切到锁定鼠标,
@@ -288,6 +353,10 @@ class BrowserCaptureMethod(BaseCaptureMethod):
         self._next_tap_check = 0.0
         self._frame_source = None
         self._frame_lock = threading.Lock()
+        # 关闭可能被任务线程和抓帧线程同时触发(exit_event 分支), 串行化避免同一 loop
+        # 被两个线程同时 run_until_complete 而互锁。
+        self._closing_lock = threading.Lock()
+        self._profile_dir = profile_user_data_dir()
         self._loopback_origins = set()
         self.loop = asyncio.new_event_loop()
         self.loop_thread = threading.Thread(target=self._start_loop, daemon=True, name="BrowserLoop")
@@ -357,14 +426,25 @@ class BrowserCaptureMethod(BaseCaptureMethod):
 
     def run_in_loop(self, coro, timeout=15):
         if self.loop.is_running():
-            future = asyncio.run_coroutine_threadsafe(coro, self.loop)
+            # 保存真正的 Task, 超时才能取消。concurrent.futures.Future.cancel() 对已经开始
+            # 执行的协程无效: 旧实现超时后协程仍在 loop 里 await(页面冻结时永远不返回),
+            # loop.stop() 也就永远不生效, 于是重启链路卡在关闭这一步。
+            holder = {}
+
+            async def _tracked():
+                holder['task'] = asyncio.current_task()
+                return await coro
+
+            future = asyncio.run_coroutine_threadsafe(_tracked(), self.loop)
             try:
                 return future.result(timeout=timeout)
             except concurrent.futures.TimeoutError:
                 # A stalled browser (cloud game page frozen, CDP not answering)
                 # used to block the caller forever with no log output at all.
                 # Cancel the stuck coroutine and let the caller retry instead.
-                future.cancel()
+                task = holder.get('task')
+                if task is not None:
+                    self.loop.call_soon_threadsafe(task.cancel)
                 logger.warning(f'Playwright call timed out after {timeout}s, cancelled and continuing. '
                                f'Check the browser window if this happens repeatedly.')
             except Exception as e:
@@ -599,44 +679,104 @@ class BrowserCaptureMethod(BaseCaptureMethod):
                 await self.browser.close()
             except:
                 pass
+        return True
 
-    def start_browser(self):
+    def _ensure_loop(self):
+        """确保 loop 线程活着。
+
+        ``close()`` 只 stop 不销毁实例; 设备被复用时(切回浏览器设备、重启后仍用同一
+        个 capture 对象)上一次关闭留下的 loop 已经停了, 直接 run_in_loop 永远返回
+        None, 页面就永远起不来。这里按需重建 loop 线程。
+        """
+        if getattr(self, 'loop', None) is None or getattr(self, 'loop_thread', None) is None:
+            return  # 测试替身没有真 loop
+        if self.loop.is_running():
+            return
+        if self.loop_thread.is_alive():
+            # 线程还活着但 loop 已 stop(关闭途中): 等它退出再重建, 避免两个 loop 并存。
+            self.loop_thread.join(timeout=3)
+            if self.loop_thread.is_alive():
+                return
+        if not self.loop.is_closed():
+            try:
+                self.loop.close()
+            except Exception:
+                pass
+        self.loop = asyncio.new_event_loop()
+        self.loop_thread = threading.Thread(target=self._start_loop, daemon=True, name="BrowserLoop")
+        self.loop_thread.start()
+
+    def start_browser(self, timeout=STARTUP_TIMEOUT):
         # WebRTC 帧来自页面解码后的 <video>, 不依赖 Windows Graphics Capture,
         # 所以 WGC 不可用的系统不能挡住 WebRTC 设备; 仅 WGC 回退路径要求 WGC。
         if self.capture_mode != 'webrtc' and not windows_graphics_available():
             raise CaptureException("Windows Graphics Capture is not supported on this system.")
         if self.page is not None and not self.page.is_closed():
             return
-        self.run_in_loop(self._start_browser_async())
+        self._ensure_loop()
+        for attempt in (1, 2):
+            self.run_in_loop(self._start_browser_async(), timeout=timeout)
+            if self.page is not None and not self.page.is_closed():
+                return
+            logger.warning(f'Browser start attempt {attempt} left no live page; '
+                           f'killing leftover browser processes holding this profile before retrying')
+            killed = kill_profile_browsers(self._profile_dir)
+            if killed:
+                logger.warning(f'Killed {killed} stuck browser process(es) after a failed start')
+            # 启动失败时可能留下半开的 browser/page, 先收拾干净再重试, 否则第二次启动
+            # 会复用那个坏掉的对象。
+            self.run_in_loop(self._close_async(), timeout=CLOSE_TIMEOUT)
+            if attempt == 1:
+                time.sleep(1)
+        if self.page is None or self.page.is_closed():
+            # 保持旧行为: 不抛异常, 由调用方按 connected() 判定失败(设备启动/重启链会重试)。
+            logger.error('Browser failed to start: no usable page after retry')
 
     def close(self):
         logger.info(f'BrowserCaptureMethod close browser')
-        if self._webrtc is not None:
-            self._webrtc.close()
-            self._webrtc = None
-        if self.wgc_capture:
-            self.wgc_capture.close()
-            self.wgc_capture = None
+        if not self._closing_lock.acquire(timeout=CLOSE_TIMEOUT):
+            # 另一个线程正在关(exit_event 分支和任务线程都可能调), 让它关完即可。
+            logger.warning('BrowserCaptureMethod close is already running, skipping concurrent close')
+            return
+        try:
+            if self._webrtc is not None:
+                self._webrtc.close()
+                self._webrtc = None
+            if self.wgc_capture:
+                self.wgc_capture.close()
+                self.wgc_capture = None
 
-        if self.loop.is_running():
-            self.run_in_loop(self._close_async())
-            self.loop.call_soon_threadsafe(self.loop.stop)
-        else:
+            if self.loop.is_running():
+                closed = self.run_in_loop(self._close_async(), timeout=CLOSE_TIMEOUT)
+                if not closed:
+                    # 页面冻结时 await browser.close() 等不到进程退出, loop 线程会一直卡在
+                    # await 里; 强杀这个 profile 的浏览器进程, 让关闭真正完成。
+                    killed = kill_profile_browsers(self._profile_dir)
+                    if killed:
+                        logger.warning(f'Browser close timed out, killed {killed} stuck browser process(es)')
+                    closed = self.run_in_loop(self._close_async(), timeout=CLOSE_TIMEOUT)
+                self.loop.call_soon_threadsafe(self.loop.stop)
+            else:
+                try:
+                    if not self.loop.is_closed():
+                        self.loop.run_until_complete(self._close_async())
+                except Exception as e:
+                    logger.warning(f"Failed to run _close_async in stopped loop: {e}")
+                logger.info(f'BrowserCaptureMethod close not loop.is_running')
+
+            self.browser = None
+            self.page = None
+            self.latest_frame = None
+            if self.loop_thread.is_alive():
+                self.loop_thread.join(timeout=2)
+
+            self.hwnd = 0
+            self.last_hwnd = 0
+        finally:
             try:
-                if not self.loop.is_closed():
-                    self.loop.run_until_complete(self._close_async())
-            except Exception as e:
-                logger.warning(f"Failed to run _close_async in stopped loop: {e}")
-            logger.info(f'BrowserCaptureMethod close not loop.is_running')
-
-        self.browser = None
-        self.page = None
-        self.latest_frame = None
-        if self.loop_thread.is_alive():
-            self.loop_thread.join(timeout=1)
-
-        self.hwnd = 0
-        self.last_hwnd = 0
+                self._closing_lock.release()
+            except RuntimeError:  # pragma: no cover - 不应发生
+                pass
 
     def do_get_frame(self):
         return self.do_get_frame_wait(0)

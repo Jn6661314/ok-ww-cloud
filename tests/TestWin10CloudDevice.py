@@ -110,11 +110,14 @@ class StartBrowserGuardTest(unittest.TestCase):
         if mode is not None:
             cap.capture_mode = mode
         cap.page = None
-        cap.run_in_loop = Mock(side_effect=lambda coro: coro.close())
+        cap._profile_dir = 'cache/playwright'
+        cap.run_in_loop = Mock(side_effect=lambda coro, timeout=None: coro.close())
         return cap
 
     def test_webrtc_starts_when_wgc_unavailable(self):
-        with patch.object(bc_mod, 'windows_graphics_available', return_value=False):
+        with patch.object(bc_mod, 'windows_graphics_available', return_value=False), \
+                patch.object(bc_mod, 'kill_profile_browsers', return_value=0), \
+                patch.object(bc_mod.time, 'sleep'):
             self.make_capture('webrtc').start_browser()
 
     def test_wgc_only_blocked_when_wgc_unavailable(self):
@@ -129,7 +132,9 @@ class StartBrowserGuardTest(unittest.TestCase):
                 self.make_capture().start_browser()
 
     def test_wgc_starts_when_wgc_available(self):
-        with patch.object(bc_mod, 'windows_graphics_available', return_value=True):
+        with patch.object(bc_mod, 'windows_graphics_available', return_value=True), \
+                patch.object(bc_mod, 'kill_profile_browsers', return_value=0), \
+                patch.object(bc_mod.time, 'sleep'):
             self.make_capture('wgc').start_browser()
 
 
