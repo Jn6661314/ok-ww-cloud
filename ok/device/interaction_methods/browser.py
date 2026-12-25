@@ -164,14 +164,40 @@ class BrowserInteraction(BaseInteraction):
 
         self._run_action(_act())
 
+    # 云游戏页面把「一条滚轮事件」当成一下滚轮, 单次派发 500px 也只会滚一格左右,
+    # 列表几乎不动。按真实滚轮一格的位移拆成多条事件, 游戏里的列表才会跟着滚。
+    WHEEL_NOTCH = 120
+    WHEEL_NOTCH_MAX = 25
+    WHEEL_NOTCH_DELAY = 0.03
+
+    def _wheel_deltas(self, pixel_amount):
+        """把一次滚轮拆成多条一格大小的位移, 合计仍等于 pixel_amount。"""
+        if not pixel_amount:
+            return []
+        direction = -1 if pixel_amount < 0 else 1
+        remaining = abs(pixel_amount)
+        step = min(self.WHEEL_NOTCH, remaining)
+        deltas = []
+        while remaining > 0 and len(deltas) < self.WHEEL_NOTCH_MAX:
+            size = min(step, remaining)
+            deltas.append(direction * size)
+            remaining -= size
+        if remaining > 0:
+            deltas[-1] += direction * remaining
+        return deltas
+
     def scroll(self, x, y, scroll_amount):
         pixel_amount = scroll_amount * 100 * -1
         steps = self._move_steps(x, y) if (x != -1 and y != -1) else 1
+        deltas = self._wheel_deltas(pixel_amount)
 
         async def _act():
             if x != -1 and y != -1:
                 await self.capture.page.mouse.move(x, y, steps=steps)
-            await self.capture.page.mouse.wheel(0, pixel_amount)
+            for index, delta in enumerate(deltas):
+                await self.capture.page.mouse.wheel(0, delta)
+                if index < len(deltas) - 1:
+                    await asyncio.sleep(self.WHEEL_NOTCH_DELAY)
 
         self._run_action(_act())
         time.sleep(0.02)

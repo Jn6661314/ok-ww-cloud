@@ -75,6 +75,11 @@ class CultivationTask(DomainTask):
     NIGHTMARE_OPTION = 'Echo Set Nightmare Nest'
     DEFEATED_PATTERN = re.compile(r'已击败残象[:：]?(\d+)/(\d+)')
     ECHO_SCROLLS = 3
+    # 云游戏页面常常把滚轮丢掉, 只滚轮永远翻不到下面的声骸行; 第 2 次之后改成按住拖动页面。
+    ECHO_WHEEL_ATTEMPTS = 2
+    SCROLL_WHEEL = (0.68, 0.6, -8)
+    SCROLL_DRAG = (0.62, 0.9, 0.62, 0.3)
+    SCROLL_DRAG_SPEED = 0.4
     WEEKLY_MATERIAL = '技能升级材料'
     WEEKLY_PATTERN = re.compile(r'本周剩余可收取次数[:：]?(\d+)/\d+')
     CLAIM_COST_PATTERN = re.compile(r'领取奖励需消耗\s*(\d+)\s*点结晶波片')
@@ -639,6 +644,21 @@ class CultivationTask(DomainTask):
             rows.append(row)
         return rows
 
+    def scroll_cultivation_down(self, drag=False):
+        """Scroll the cultivation page one step down: wheel first, drag once the wheel proves useless.
+
+        The drag goes through the mouse path (``self.swipe``): the touch-only ``swipe_relative``
+        of BaseWWTask does nothing on a desktop or cloud page.
+        """
+        if drag:
+            x1, y1, x2, y2 = self.SCROLL_DRAG
+            self.swipe(int(self.width * x1), int(self.height * y1),
+                       int(self.width * x2), int(self.height * y2),
+                       duration=self.SCROLL_DRAG_SPEED, after_sleep=0.8)
+        else:
+            x, y, count = self.SCROLL_WHEEL
+            self.scroll_relative(x, y, count)
+
     def find_echo_row(self, kind):
         """Open the cultivation page and return the first echo row of this kind, scrolling down if needed."""
         self.open_cultivation()
@@ -648,7 +668,7 @@ class CultivationTask(DomainTask):
             if rows:
                 return rows[0]
             if attempt < self.ECHO_SCROLLS:
-                self.scroll_relative(0.68, 0.6, -5)
+                self.scroll_cultivation_down(drag=attempt >= self.ECHO_WHEEL_ATTEMPTS)
                 self.sleep(1)
         return None
 

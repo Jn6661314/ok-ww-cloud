@@ -490,6 +490,39 @@ class TestCultivationTask(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
+    def prepare_echo_scroll(self, pages):
+        self.screen_1080p()
+        self.task.open_cultivation = Mock()
+        self.task.next_frame = Mock()
+        self.task.sleep = Mock()
+        self.task.scroll_relative = Mock()
+        self.task.swipe = Mock()
+        self.task.ocr = Mock(side_effect=pages)
+        return self.task
+
+    def test_find_echo_row_switches_to_drag_when_wheel_does_not_scroll(self):
+        task = self.prepare_echo_scroll([[], [], [], self.echo_page_boxes()])
+
+        row = task.find_echo_row('tacet')
+
+        self.assertEqual('荒石高地无音区', row.name)
+        self.assertEqual(2, task.scroll_relative.call_count)
+        task.swipe.assert_called_once_with(1190, 972, 1190, 324, duration=0.4, after_sleep=0.8)
+
+    def test_find_echo_row_returns_none_after_every_scroll(self):
+        task = self.prepare_echo_scroll([[], [], [], []])
+
+        self.assertIsNone(task.find_echo_row('tacet'))
+        self.assertEqual(2, task.scroll_relative.call_count)
+        self.assertEqual(1, task.swipe.call_count)
+
+    def test_find_echo_row_needs_no_scroll_when_row_is_visible(self):
+        task = self.prepare_echo_scroll([self.echo_page_boxes()])
+
+        self.assertEqual('荒石高地无音区', task.find_echo_row('tacet').name)
+        task.scroll_relative.assert_not_called()
+        task.swipe.assert_not_called()
+
     def test_parse_echo_rows_matches_buttons_and_nightmare_count(self):
         self.screen_1080p()
 
