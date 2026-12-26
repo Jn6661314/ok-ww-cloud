@@ -1,0 +1,13 @@
+{
+  "file_name": "ok_cloud_pointer_lock",
+  "script_name": "云鸣潮视角锁",
+  "version": "1.0.0-custom.1",
+  "author": "Ryshcyn",
+  "description": "云鸣潮鼠标锁一键切档（定制版适配）：开启=真实锁定（大世界可手动转视角），关闭=绝对坐标（后台挂机）。走定制版内置可逆桥接，运行中即时生效、不重载页面。",
+  "tasks": [
+    [
+      "CloudPointerLockTask",
+      "CloudPointerLockTask"
+    ]
+  ]
+}

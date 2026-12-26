@@ -173,6 +173,101 @@ FAKE_POINTER_LOCK_JS = '''() => {
   return true;
 }'''
 
+# 可逆指针锁桥接: 与上面两段只读/单向脚本不同, 它保留原生 requestPointerLock/
+# exitPointerLock 的引用, 因此 **运行中可以在 real / fake / off 三档之间来回切换**,
+# 不需要重载页面(云游戏重新加载 = 重连、丢进度)。
+#
+# 它同时是「云鸣潮视角锁」这类第三方插件的底座: 插件只调 setMode(), 不再各自重刷
+# prototype, 也就不会出现两个 JS 抢同一份 DOM 状态、切档后 SDK 状态错乱的问题。
+# 语义与三档一致:
+#   real - 完全还原原生实现(锁定期间事件坐标被冻结);
+#   fake - 伪造已锁定(仅为复现旧问题保留);
+#   off  - 拒绝锁定请求, pointerLockElement 恒为 null(纯绝对坐标)。
+LIVE_POINTER_LOCK_BRIDGE_JS = '''(mode) => {
+  if (!window.__okPointerLockBridge) {
+    const nativeReq = Element.prototype.requestPointerLock;
+    const nativeExit = Document.prototype.exitPointerLock;
+    const nativeDesc = Object.getOwnPropertyDescriptor(Document.prototype, 'pointerLockElement');
+    const deny = function () {
+      return Promise.reject(new DOMException('pointer lock disabled by ok-ww', 'NotSupportedError'));
+    };
+    const fakeReq = function () {
+      if (window.__okFakePointerLock !== this) {
+        window.__okFakePointerLock = this;
+        document.dispatchEvent(new Event('pointerlockchange'));
+      }
+      return Promise.resolve();
+    };
+    const fakeExit = function () {
+      if (window.__okFakePointerLock) {
+        window.__okFakePointerLock = null;
+        document.dispatchEvent(new Event('pointerlockchange'));
+      }
+    };
+    const bridge = {
+      mode: null,
+      nativeRequest: nativeReq,
+      setMode(next) {
+        const target = next === 'real' ? 'real' : (next === 'fake' ? 'fake' : 'off');
+        const changed = bridge.mode !== target;
+        // 先无条件还原原生实现, 再按目标档位覆盖; 这样任何档位都能从任何档位切过去。
+        Element.prototype.requestPointerLock = nativeReq;
+        Document.prototype.exitPointerLock = nativeExit;
+        try {
+          if (nativeDesc) {
+            Object.defineProperty(Document.prototype, 'pointerLockElement', nativeDesc);
+          } else {
+            delete Document.prototype.pointerLockElement;
+          }
+        } catch (e) {}
+        window.__okFakePointerLock = null;
+        let elementFn = nativeReq;
+        if (target === 'fake') {
+          window.__okRequestPointerLock = fakeReq;
+          Element.prototype.requestPointerLock = fakeReq;
+          Document.prototype.exitPointerLock = fakeExit;
+          Object.defineProperty(Document.prototype, 'pointerLockElement', {
+            configurable: true,
+            get() { return window.__okFakePointerLock; },
+          });
+          elementFn = fakeReq;
+        } else if (target === 'off') {
+          Element.prototype.requestPointerLock = deny;
+          if (window.HTMLElement && HTMLElement.prototype.requestPointerLock) {
+            HTMLElement.prototype.requestPointerLock = deny;
+          }
+          Document.prototype.exitPointerLock = function () {};
+          Object.defineProperty(Document.prototype, 'pointerLockElement', {
+            configurable: true,
+            get() { return null; },
+          });
+          elementFn = deny;
+        }
+        // 页面可能已把某个函数缓存到元素自身, 逐元素纠正。
+        for (const el of document.querySelectorAll('video, canvas')) {
+          if (Object.prototype.hasOwnProperty.call(el, 'requestPointerLock')) {
+            el.requestPointerLock = elementFn;
+          }
+        }
+        bridge.mode = target;
+        if (changed) {
+          document.dispatchEvent(new Event('pointerlockchange'));
+        }
+        return target;
+      },
+    };
+    window.__okPointerLockBridge = bridge;
+  }
+  return window.__okPointerLockBridge.setMode(mode || window.__okPointerLockBridge.mode || 'real');
+}'''
+
+
+def _bridge_init_script(mode: str) -> str:
+    """把桥接包成可注册为 init script 的自执行串, 每次页面加载按 ``mode`` 落档。"""
+    target = mode if mode in ('real', 'fake', 'off') else _POINTER_LOCK_DEFAULT
+    return f'(() => {{ const apply = {LIVE_POINTER_LOCK_BRIDGE_JS}; apply("{target}"); }})()'
+
+
 # Pages normally report themselves hidden/unfocused when their window is in the
 # background, and web games stop accepting input in that state. Report the page as
 # always visible and focused so automation keeps working while the browser window
@@ -307,6 +402,8 @@ _CLOUD_POINTER_LOCK_KEY = '锁定鼠标模式'
 # 老配置文件(或已保存的旧值)切档失败。
 _POINTER_LOCK_MODES = {'绝对坐标': 'off', '真实锁定': 'real', '真实锁定(实验)': 'real',
                        '伪锁定(旧)': 'fake'}
+# 内部标识 -> 配置里的规范选项名(运行中切档要写回配置时用)。
+_POINTER_LOCK_LABELS = {'real': '真实锁定', 'off': '绝对坐标', 'fake': '伪锁定(旧)'}
 # 默认走真实锁定: 实测平台会因此切到锁定鼠标、游戏内光标消失。它只是"锁定鼠标模式"
 # 的缺省值; 真正生效还要「隐藏系统鼠标光标」开着(否则降级为绝对坐标, 见 _pointer_lock_mode)。
 _POINTER_LOCK_DEFAULT = 'real'
@@ -420,6 +517,72 @@ class BrowserCaptureMethod(BaseCaptureMethod):
         except Exception as exc:
             logger.debug(f'cloud cursor revert failed: {exc}')
 
+    # ---- 运行中切档(插件/面板入口) -------------------------------------------
+    def _cloud_config_write(self, key: str, value) -> bool:
+        """写回「云游戏」配置项; 配置对象不可写时返回 False。"""
+        try:
+            gc = getattr(self, 'global_config', None)
+            cfg = gc.get_config(_CLOUD_CONFIG_NAME) if gc is not None else None
+            if cfg is None:
+                return False
+            cfg[key] = value
+            return True
+        except Exception as exc:
+            logger.debug(f'cloud config write failed: {key}={value}: {exc}')
+            return False
+
+    def set_pointer_lock_mode(self, mode: str, persist: bool = True):
+        """运行中切指针锁档位, 返回页面里实际生效的档位。
+
+        ``mode`` 接受内部标识(``real``/``fake``/``off``)或配置里的中文选项名
+        (``真实锁定``/``绝对坐标``/``伪锁定(旧)``)。切档走可逆桥接, **不重载页面**,
+        所以不会丢云游戏连接与进度。没有活着的页面时只写配置并返回 ``None``。
+        """
+        target = _POINTER_LOCK_MODES.get(mode, mode)
+        if target not in ('real', 'fake', 'off'):
+            logger.warning(f'cloud pointer lock: unknown mode {mode!r}, ignored')
+            return None
+        if target == 'real' and not self._hide_cursor_enabled():
+            # 真实锁定会让浏览器按规范收掉系统光标; 光标开关关着时用户会以为"开关失灵"。
+            # 这里只告警不拦截: 插件的显式动作应该照做, 由调用方决定要不要一起开光标。
+            logger.warning('cloud pointer lock: real lock requested while '
+                           f'"{_CLOUD_HIDE_CURSOR_KEY}" is off; the system cursor will be hidden '
+                           'by the browser, keep "隐藏系统鼠标光标" on to stay consistent')
+        if persist:
+            self._cloud_config_write(_CLOUD_POINTER_LOCK_KEY,
+                                    _POINTER_LOCK_LABELS.get(target, '真实锁定'))
+        page = getattr(self, 'page', None)
+        if page is None or page.is_closed():
+            return None
+
+        async def _apply():
+            if page.is_closed():
+                return None
+            return await page.evaluate(LIVE_POINTER_LOCK_BRIDGE_JS, target)
+
+        return self.run_in_loop(_apply())
+
+    def apply_hide_cursor(self, enabled: bool, persist: bool = True):
+        """运行中开关「隐藏系统鼠标光标」, 返回页面里实际生效的开关值。"""
+        enabled = bool(enabled)
+        if persist:
+            self._cloud_config_write(_CLOUD_HIDE_CURSOR_KEY, enabled)
+        page = getattr(self, 'page', None)
+        if page is None or page.is_closed():
+            return None
+
+        async def _apply():
+            if page.is_closed():
+                return None
+            if enabled:
+                await page.evaluate(CLEAR_DISABLED_JS)
+                await page.evaluate(HIDE_CURSOR_JS)
+            else:
+                await page.evaluate(REMOVE_CURSOR_JS)
+            return enabled
+
+        return self.run_in_loop(_apply())
+
     def _start_loop(self):
         asyncio.set_event_loop(self.loop)
         self.loop.run_forever()
@@ -513,11 +676,10 @@ class BrowserCaptureMethod(BaseCaptureMethod):
 
         pointer_lock_mode = self._pointer_lock_mode()
         hide_cursor = self._hide_cursor_enabled()
-        if pointer_lock_mode == 'fake':
-            await self.browser.add_init_script(script=f'({FAKE_POINTER_LOCK_JS})()')
-        elif pointer_lock_mode == 'off':
-            await self.browser.add_init_script(script=f'({POINTER_LOCK_OFF_JS})()')
-        # 'real' 档什么都不注入: 让浏览器原生 requestPointerLock 自行生效。
+        # 三档统一走可逆桥接: 启动时按配置落档, 之后就能 set_pointer_lock_mode() 运行中
+        # 切档而不重载页面。旧的单向脚本(POINTER_LOCK_OFF_JS / FAKE_POINTER_LOCK_JS)
+        # 不再进启动路径: 它们没有保留原生引用, 一旦注入就再也回不到 real 档。
+        await self.browser.add_init_script(script=_bridge_init_script(pointer_lock_mode))
         logger.info(f'cloud pointer lock mode: {pointer_lock_mode}, hide cursor: {hide_cursor}')
         if self.config.get('background_input', True):
             await self.browser.add_init_script(script=f'({BACKGROUND_INPUT_JS})()')
@@ -558,12 +720,9 @@ class BrowserCaptureMethod(BaseCaptureMethod):
                 timeout = self.config.get('navigation_timeout', 60)
                 await self.page.goto(url, timeout=timeout * 1000)
 
-        if pointer_lock_mode == 'fake':
-            # A reused page loaded before the init script was registered.
-            await self.page.evaluate(FAKE_POINTER_LOCK_JS)
-        elif pointer_lock_mode == 'off':
-            # 同样要对复用页面补一次; 已在页面里生效时脚本自身是幂等的。
-            await self.page.evaluate(POINTER_LOCK_OFF_JS)
+        if pointer_lock_mode:
+            # 复用页面在 init script 注册前就已加载, 补一次桥接并落档。
+            await self.page.evaluate(LIVE_POINTER_LOCK_BRIDGE_JS, pointer_lock_mode)
         if self.capture_mode == 'webrtc':
             # Connections a reused page already created stay unregistered until it reloads.
             await self.page.evaluate(PEER_CONNECTION_REGISTRY_JS)

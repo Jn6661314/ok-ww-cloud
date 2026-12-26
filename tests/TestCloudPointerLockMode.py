@@ -142,18 +142,17 @@ class ModeMappingTest(unittest.TestCase):
 class LaunchPathTest(unittest.TestCase):
 
     def test_init_script_is_mode_gated(self):
+        # 三档统一走可逆桥接(见 TestCloudPointerLockPlugin): 启动时按配置落档,
+        # 旧的单向注入不再进启动路径, 否则切过 fake/off 就回不到 real。
         src = inspect.getsource(bc_mod.BrowserCaptureMethod._launch_browser_async)
         self.assertIn('pointer_lock_mode = self._pointer_lock_mode()', src)
-        self.assertIn("pointer_lock_mode == 'fake'", src)
-        self.assertIn("pointer_lock_mode == 'off'", src)
-        self.assertIn('POINTER_LOCK_OFF_JS', src)
+        self.assertIn('_bridge_init_script(pointer_lock_mode)', src)
         # 旧实现是无条件 fake: 修复后不允许再出现
         self.assertNotIn("fake_pointer_lock = self.config.get('fake_pointer_lock', True)", src)
 
     def test_reused_page_also_follows_mode(self):
         src = inspect.getsource(bc_mod.BrowserCaptureMethod._launch_browser_async)
-        self.assertIn('await self.page.evaluate(POINTER_LOCK_OFF_JS)', src)
-        self.assertIn('await self.page.evaluate(FAKE_POINTER_LOCK_JS)', src)
+        self.assertIn('await self.page.evaluate(LIVE_POINTER_LOCK_BRIDGE_JS, pointer_lock_mode)', src)
 
     def test_hide_cursor_off_clears_leftover_cursor_style(self):
         # 开关关闭时不再注入隐藏样式, 还要把复用页面里上一次留下的 cursor:none 清掉,

@@ -271,6 +271,11 @@ RELATIVE_FILES = [
     # COCO 战斗插件：ok_import 目录整目录同步；任务与页签由 manifest 注册，
     # 启停状态在 configs/plugin_switches.json（用户数据区，不随包覆盖）。
     'ok_import/ok_coco_battle/',
+    # 第三方插件随包: 「命运博弈」(方块对决自动对局, 原样收录) 与 「云鸣潮视角锁」
+    # (适配版: 不注入 JS, 只驱动定制版三档指针锁的运行中切档)。零侵入本体源码,
+    # 启停走插件管理页(configs/plugin_switches.json)。
+    'ok_import/ok_cube_duel/',
+    'ok_import/ok_cloud_pointer_lock/',
     'src/gui/EndgamePlanTab.py',
     # 减特征设置页：界面勾选框（四层开关默认全关，改完重启生效）
     'src/gui/StealthLiteTab.py',

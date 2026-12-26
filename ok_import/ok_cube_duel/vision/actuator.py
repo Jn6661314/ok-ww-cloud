@@ -1,0 +1,97 @@
+"""Safe UI actuator with closed-loop verification and watchdog diagnostics."""
+import json
+import time
+from datetime import datetime
+from pathlib import Path
+from typing import Iterable, Optional, Tuple
+
+from .regions import BattleRegions, Point
+
+
+class UiActuator:
+    """Wraps OK-WW task clicks/scrolls with pacing, verification, and diagnostic dumps."""
+
+    def __init__(self, plugin_id: str = "ok_cube_duel", debug_dump: bool = True):
+        self.plugin_id = plugin_id
+        self.debug_dump = debug_dump
+        self._last_state_key: str = ""
+        self._state_since: float = time.monotonic()
+
+    def refresh_frame(self, task) -> None:
+        """Capture a fresh frame from OK-WW so subsequent OCR/template checks never read stale frames."""
+        fn = getattr(task, "next_frame", None)
+        if callable(fn):
+            fn()
+
+    def click_norm(self, task, point: Point, after_sleep: float = 0.25) -> None:
+        task.click_relative(point[0], point[1], after_sleep=after_sleep)
+        self.refresh_frame(task)
+
+    def ensure_speed_2x(self, task, is_speed_2x: Optional[bool]) -> bool:
+        if is_speed_2x is False:
+            task.log_info("检测到当前为 1.0X 倍速，自动切换至 2.0X")
+            self.click_norm(task, BattleRegions.SPEED_CLICK, after_sleep=0.2)
+            return True
+        return False
+
+    def click_roll(self, task) -> None:
+        self.click_norm(task, BattleRegions.ROLL_CLICK, after_sleep=0.45)
+
+    def click_reroll(self, task) -> None:
+        self.click_norm(task, BattleRegions.REROLL_CLICK, after_sleep=0.45)
+
+    def click_settle(self, task) -> None:
+        self.click_norm(task, BattleRegions.SETTLE_CLICK, after_sleep=0.55)
+
+    def click_result_confirm(self, task) -> None:
+        self.click_norm(task, BattleRegions.RESULT_CONFIRM_CLICK, after_sleep=0.6)
+
+    def click_victory_next(self, task) -> None:
+        self.click_norm(task, BattleRegions.VICTORY_NEXT_CLICK, after_sleep=0.6)
+
+    def click_popup_continue(self, task) -> None:
+        self.click_norm(task, BattleRegions.POPUP_CONTINUE_CLICK, after_sleep=0.45)
+
+    def click_tutorial_close(self, task) -> None:
+        self.click_norm(task, BattleRegions.TUTORIAL_CLOSE_CLICK, after_sleep=0.45)
+
+    def click_weather_icon(self, task) -> None:
+        self.click_norm(task, BattleRegions.WEATHER_ICON_CLICK, after_sleep=0.45)
+
+    def select_dice(self, task, centers: Iterable[Point], click_delay: float = 0.18) -> None:
+        for pt in centers:
+            self.click_norm(task, pt, after_sleep=click_delay)
+
+    def reset_watchdog(self) -> None:
+        self._last_state_key = ""
+        self._state_since = time.monotonic()
+
+    def check_watchdog(self, state_key: str, timeout_sec: float = 20.0) -> bool:
+        """Returns True if stuck in the exact same state longer than `timeout_sec`."""
+        now = time.monotonic()
+        if state_key != self._last_state_key:
+            self._last_state_key = state_key
+            self._state_since = now
+            return False
+        return (now - self._state_since) >= timeout_sec
+
+    def dump_diagnostic(self, task, reason: str, extra: Optional[dict] = None) -> Optional[Path]:
+        if not self.debug_dump:
+            return None
+        try:
+            log_dir = Path("logs") / self.plugin_id
+            log_dir.mkdir(parents=True, exist_ok=True)
+            ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+            meta_path = log_dir / f"diag_{ts}.json"
+            payload = {"timestamp": ts, "reason": reason, "extra": extra or {}}
+            meta_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+            frame = getattr(task, "frame", None)
+            if frame is not None:
+                from PIL import Image
+                # OK-WW frame is BGR -> convert to RGB for saving
+                img_rgb = frame[:, :, ::-1] if frame.ndim == 3 else frame
+                Image.fromarray(img_rgb).save(log_dir / f"diag_{ts}.png")
+            return meta_path
+        except Exception:
+            return None

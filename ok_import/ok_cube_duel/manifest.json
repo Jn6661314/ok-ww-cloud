@@ -1,0 +1,13 @@
+{
+  "file_name": "ok_cube_duel",
+  "script_name": "命运博弈",
+  "version": "1.2.1",
+  "author": "Ryshcyn",
+  "description": "鸣潮「方块对决·命运博弈」自动对局托管插件：精确 DP 决策、0–9 专用数字识别、全徽记全等级与 42 种场地特殊效果适配。",
+  "tasks": [
+    [
+      "CubeDuelBattleTask",
+      "CubeDuelBattleTask"
+    ]
+  ]
+}

@@ -9,6 +9,13 @@
 
 ---
 
+## 2026-12-26 v1.10.23（待发）：随包两个第三方插件 + 指针锁可运行中切档
+
+- **《命运博弈》（`ok_import/ok_cube_duel`）原样收录**：方块对决活动自动对局，进战斗自动接管 2.0X 倍速、开局图标实锤（徽记 + 收藏品 OCR）、投掷/选骰/重投/结算；离线精确 DP 决策 + 29 类骰子小网络 + 活动字体数字单独识别，覆盖 7 徽记 × 42 场地规则。零额外依赖（只要 numpy）、不联网，MIT，随包分发、插件页可启停。
+- **《云鸣潮视角锁》改成适配版（`ok_import/ok_cloud_pointer_lock`）**：上游是替换 `FAKE_POINTER_LOCK_JS` 做 real/fake 两档，跟定制版的三档抢同一份 DOM 状态——伪锁定的 prototype 被上游刷新后「绝对坐标」档回不去，而且只能重启生效。适配版不注入任何 JS，只调 `set_pointer_lock_mode()` / `apply_hide_cursor()`；同时删掉它的 `plugin_updater.py`（会把上游两档版本拉回来覆盖适配层）。
+- **指针锁加了运行中切档**：新增 `LIVE_POINTER_LOCK_BRIDGE_JS`（保留原生 `requestPointerLock`/`exitPointerLock` 引用，real/fake/off 三档互相可切）与 `BrowserCaptureMethod.set_pointer_lock_mode()` / `apply_hide_cursor()`。启动路径改为按配置注入桥接并落档，复用页面再补一次——**切档不再需要重载页面**（云游戏重载 = 重连 + 丢进度）。旧的单向脚本 `POINTER_LOCK_OFF_JS` / `FAKE_POINTER_LOCK_JS` 不再进启动路径（保留常量与测试，仅用于问题复现）。
+- 回归：`TestCloudPointerLockPlugin` 16 项、`TestOkCubeDuelPlugin` 7 项；既有 `TestCloudPointerLockMode`（20）、`TestCloudHideCursor`（10）、`TestCloudCursorPageLifecycle`（2）、`TestCloudInputSettings`（14）、`TestCloudCompat`（13）、`TestCloudBrowserCDP`（6）全绿。文档见 `docs/plugins.md`。
+
 ## 2026-12-26 v1.10.23（待发）：探索 P3-④ 路线规划（走 or 先传信标）+ 三处实机硬伤
 
 - **去目标怎么走由代码决定**：新增 `src/explore/route.py`。核心判据是「传送不消耗路程、只消耗 8~15 秒加载」，所以挑信标看的是**落地之后离目标还有多远**（`remaining`），不是「离玩家最近」。`WALK_THRESHOLD=600`（600 单位内直接走）、`TELEPORT_GAIN=0.75`（落地剩余路长必须 < 直接距离的 75% 才值得传）、`LANDING_TOLERANCE=120`（与 `map_click.TELEPORT_OK_DISTANCE` 同口径，单测断言两者相等）。`go()` = 收图 → 读坐标 → 载信标（失败降级为空，只按走路）→ 规划 → 执行。
