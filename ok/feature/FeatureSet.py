@@ -704,8 +704,18 @@ def _template_files(folder):
         for entry in entries:
             if entry.is_file():
                 files.append(entry.name)
-    # Validate every filename, including features outside a lazy lookup.
-    return [(filename, _parse_crop_filename(filename)) for filename in sorted(files)]
+    # 校验每个文件名，包括懒加载之外的 feature。
+    # 但**一个不合规的文件不能让整个 feature 系统加载失败**：以前这里直接抛
+    # TemplateFormatError，于是一个旧版本残留的素材（如 assets/templates/
+    # phone_target_lock.png）就会让登录/战斗/日常等所有任务全部崩溃，日志还只报
+    # 「连续 3 次相同错误」。改成跳过 + 告警，坏文件只是不参与匹配。
+    parsed = []
+    for filename in sorted(files):
+        try:
+            parsed.append((filename, _parse_crop_filename(filename)))
+        except TemplateFormatError as exc:
+            logger.warning(f'ignoring unusable template file in {folder}: {exc}')
+    return parsed
 
 
 def feature_source_exists(coco_json, template_folder=None):
@@ -737,12 +747,16 @@ def read_feature_crops(folder, width=-1, height=-1, hcenter_features=None, vcent
             encoded_image = np.fromfile(os.path.join(folder, filename), dtype=np.uint8)
             image = cv2.imdecode(encoded_image, cv2.IMREAD_COLOR) if encoded_image.size else None
         except (OSError, cv2.error) as exc:
-            raise TemplateFormatError(f'Could not read template image {filename!r}') from exc
+            # 坏图片/坏几何只跳过这一张，不拖垮整个 feature 系统。
+            logger.warning(f'ignoring unreadable template image {filename!r}: {exc}')
+            continue
         if image is None:
-            raise TemplateFormatError(f'Could not read template image {filename!r}')
+            logger.warning(f'ignoring unreadable template image {filename!r}')
+            continue
         h, w = image.shape[:2]
         if not iw or not ih or x + w > iw or y + h > ih:
-            raise TemplateFormatError(f'Invalid feature geometry: {filename}')
+            logger.warning(f'ignoring template with mismatched crop geometry: {filename!r}')
+            continue
         scale = 1
         if adjust and width > 0 and height > 0:
             x, y, w, h, scale = adjust_coordinates(
@@ -751,7 +765,8 @@ def read_feature_crops(folder, width=-1, height=-1, hcenter_features=None, vcent
                 vcenter='vcenter' in name or bool(vcenter_features and name in vcenter_features))
             image = cv2.resize(image, (max(1, w), max(1, h)))
         if name in features:
-            raise TemplateFormatError(f'Multiple boxes found for category {name}')
+            logger.warning(f'ignoring duplicate template category {name!r} ({filename!r})')
+            continue
         features[name] = Feature(image, x, y, scale)
         boxes[name] = Box(x, y, image.shape[1], image.shape[0], name=name)
         keys.add(key)

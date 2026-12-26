@@ -9,6 +9,22 @@
 
 ---
 
+## 2026-12-26 v1.10.23（待发）：模板目录里的杂项文件不再拖垮所有任务
+
+- **任意任务都报 `Invalid template filename`（根因修复）**：用户反馈装了定制版后「启动任何任务都报错」。报错内容是 `Invalid template filename 'phone_target_lock.png'; expected <original_name>_<width>x<height>_<x>_<y>.png`，根因是 `assets/templates/` 里留了旧版本残留素材（v1.10.3 起这个文件已迁到 `assets/phone_ui/`，但老用户的目录没被清干净）。框架 `_template_files()` 以前对目录里**每一个**文件名都做裁剪模板命名校验并直接抛 `TemplateFormatError`，一个不合规文件就让整个 feature 系统加载失败——登录、对话、战斗、拾取、多账号日常全崩，日志还只报「连续 3 次相同错误，无法自动恢复」。
+- **修复**：`_template_files()` 改成跳过不合规文件并 `logger.warning` 打出完整路径，其余模板照常加载；`read_feature_crops()` 里的坏图、裁剪几何不符、类别重名也改为跳过 + 告警（原先同样抛异常）。`crop_filename()` 这个「我们自己生成文件名」的入口保持严格校验，不会写出非法名字。
+- 影响面：只要目录里 1 个坏文件就全崩 → 现在只丢那一个模板。实测在运行目录放回 `assets/templates/phone_target_lock.png`，`assets/templates` 正常加载 317 个模板、坏文件被跳过。
+- 回归：新增 `tests/TestFeatureTemplateTolerance.py` 7 项（好坏文件混合、空目录、单名严格校验、几何越界、坏 PNG、重名保首个、写入侧仍校验）；`TestPhoneMirrorAdapt` 28、`TestPhoneMirrorDetectionFixes` 15 复核通过。
+- 受影响的用户如果想让目录干净，可手动删除 `工作目录\assets\templates\phone_target_lock.png`（不删也不影响使用）。
+
+## 2026-12-26 v1.10.23（待发）：探索 P2 大地图取点（钉缩放 + 1:1 平移 + 点中）
+
+- 新增 `src/explore/map_click.py`：开图 → 滚轮把缩放钉到缩到底（0.4742 px/游戏单位）→ 黄色箭头质心定位 → 目标超出安全框就按 1:1 拖动（单轴限幅 380px）→ 每步重测箭头自校正 → 落框后点击。含 `pan_to_reach` / `find_player_arrow` / `find_zoom_handle` / `MapClicker`。
+- 实机实测（云鸣潮 1600×900）：缩放连续且被记在上次等级（1.5729 / 1.2602 / 0.4742），右侧 `＋/−` 按钮点击无效只能滚轮；平移 1:1（拖 −200px → 内容 −199.56px）。验收：目标超框 → 平移 (−84,0) → 点中「遗恨的葬列·波莱莫斯」，弹出面板标题/区域/结晶波片 ×60 全对。
+- 勘误 P1：Boss 距离 387.58→391.22 单位，比例 1.0051/1.0096/0.992→1.0001/0.9958，小型信标 13.5→143.1 单位。
+- 已知限制：未探索区域不渲染图标，点迷雾里的点位会弹「自定义标记」→ 下一步做面板标题核对；传送锚点不在 `position-8.json`。
+- 回归：`TestExploreGameMap` 14 项、`TestExploreMapClick` 22 项全绿。
+
 ## 2026-12-23 v1.10.17：锁定鼠标模式默认改为「真实锁定」，云鸣潮游戏内光标消失
 
 - **新增「锁定鼠标模式」三档（云游戏）**：把云鸣潮页面的指针锁处理做成可选档位，替代原来那套只改 DOM 状态的伪造锁定。根因：WeLink 云游戏 SDK 在 `pointerlockchange` 之后把鼠标坐标算成「绝对坐标 + 位移累计」，伪造锁定只让页面以为已锁定、事件坐标却仍在变，同一段位移被算两遍，光标越滑越偏、最后冲出画面——这正是「一滑动就跑出屏幕外边」的来源。
