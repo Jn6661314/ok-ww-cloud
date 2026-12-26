@@ -11,6 +11,7 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
+from src.explore.coordinate import parse_coordinate_triple
 from src.explore.game_map import MapView
 from src.explore.map_click import (
     MAX_IN_PIXELS_PER_UNIT,
@@ -182,6 +183,7 @@ class FakeTask:
         self.width = width
         self.height = height
         self.map_visible = map_visible
+        self.panel_open = False
         self.clicks = []
         self.scrolls = []
         self.swipes = []
@@ -214,6 +216,9 @@ class FakeTask:
 
     def click(self, x, y, **_kwargs):
         self.clicks.append((x, y))
+        # 详情面板右上角的关闭位：点它就收面板（面板开着时 m 是无效的）
+        if self.panel_open and abs(x - 1505 * self.s) < 12 and abs(y - 48 * self.s) < 12:
+            self.panel_open = False
 
     def scroll(self, x, y, count):
         self.scrolls.append((x, y, count))
@@ -225,7 +230,7 @@ class FakeTask:
 
     def send_key(self, key, **_kwargs):
         self.keys.append(key)
-        if key == 'm':
+        if key == 'm' and not self.panel_open:   # 面板开着时 m 不生效
             self.map_visible = not self.map_visible
 
     def sleep(self, _seconds):
@@ -438,6 +443,89 @@ class TestMapOpenGuard(unittest.TestCase):
         task = FakeTask(map_visible=False)
         MapClicker(task).close()
         self.assertEqual(task.keys, [])
+
+    def test_close_dismisses_panel_that_blocks_m(self):
+        """实测：点位详情面板弹着时按 m 没反应，必须点面板右上角关闭位。"""
+        task = FakeTask(map_visible=True)
+        task.panel_open = True
+        clicker = MapClicker(task)
+        self.assertTrue(clicker.close())
+        self.assertFalse(task.map_visible)
+        self.assertEqual(task.keys, ['m', 'm'])          # 第一次 m 被面板吃掉
+        self.assertIn((1505, 48), task.clicks)
+
+    def test_close_respects_viewport_scale(self):
+        task = FakeTask(width=1280, height=720)
+        task.panel_open = True
+        MapClicker(task, width=1280, height=720).close()
+        self.assertIn((1204, 38), task.clicks)           # 1505*0.8, 48*0.8 取整
+
+
+class TestAutoReadPlayer(unittest.TestCase):
+    """玩家坐标从 HUD 那行 ``12025,-2934,-568`` OCR 出来，不用人工填。"""
+
+    def test_triple_parsed(self):
+        line = parse_coordinate_triple('12025,-2934,-568 2026-12-26 15:47:03+8 HD')
+        self.assertEqual((line.x, line.y, line.z), (12025, -2934, -568))
+
+    def test_timestamp_not_mistaken_for_coordinate(self):
+        line = parse_coordinate_triple('2026, 09, -12')
+        self.assertIsNone(line)  # 日期形，没有逗号三元组成立时退回二元也会被日期挡掉
+
+    def test_falls_back_to_pair(self):
+        line = parse_coordinate_triple('12025,-2934')
+        self.assertEqual((line.x, line.y), (12025, -2934))
+        self.assertIsNone(line.z)
+
+    def test_read_player_from_fake_ocr(self):
+        task = FakeTask()
+        task.ocr_boxes = [_Box('12025,-2934,-568'), _Box('2026-12-26 15:47:03+8 HD')]
+        clicker = MapClicker(task)
+        line = clicker.read_player()
+        self.assertIsNotNone(line)
+        self.assertEqual((line.x, line.y), (12025, -2934))
+
+    def test_ocr_gets_relative_box(self):
+        """ok-ww 的 ocr 收 0~1 相对框；喂像素会读空（实机踩过）。"""
+        task = FakeTask()
+        task.ocr_boxes = [_Box('12025,-2934,-568')]
+        clicker = MapClicker(task)
+        seen = {}
+
+        def spy(**kwargs):
+            seen.update(kwargs)
+            return list(task.ocr_boxes)
+
+        task.ocr = spy
+        clicker.read_player()
+        self.assertGreaterEqual(seen['x'], 0.0)
+        self.assertLessEqual(seen['to_x'], 1.0)
+        self.assertGreaterEqual(seen['y'], 0.0)
+        self.assertLessEqual(seen['to_y'], 1.0)
+        self.assertAlmostEqual(seen['y'], 866 / 900, delta=0.01)
+
+    def test_read_player_without_ocr_is_none(self):
+        task = FakeTask()
+        task.ocr = None
+        self.assertIsNone(MapClicker(task).read_player())
+
+    def test_click_point_reads_then_opens_then_clicks(self):
+        """全自动：读坐标 → 开图（本来关着）→ 钉缩放 → 点中，坐标由 OCR 提供。"""
+        task = FakeTask(map_visible=False)
+        task.ocr_boxes = [_Box('0,-0,0')]  # 玩家在 (0,0)
+        clicker = MapClicker(task)
+        result = clicker.click_point((0.0, 0.0), expect='遗恨的葬列·波莱莫斯')
+        self.assertIsNotNone(result)
+        self.assertEqual(task.keys, ['m'])          # 只按了一次开图
+        self.assertEqual(len(task.clicks), 1)
+        self.assertAlmostEqual(result.px, 800.0, delta=3.0)
+
+    def test_click_point_gives_up_without_coordinate(self):
+        task = FakeTask(map_visible=False)
+        task.ocr_boxes = [_Box('乱七八糟')]
+        clicker = MapClicker(task)
+        self.assertIsNone(clicker.click_point((100.0, 0.0)))
+        self.assertEqual(task.keys, [])             # 读不到坐标就不动输入
 
 
 class TestScaleConsistency(unittest.TestCase):

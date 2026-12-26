@@ -31,19 +31,25 @@ DEFAULT_CHARSET = '0123456789-,'
 MAX_ABS_COORDINATE = 200_000
 
 _PAIR_RE = re.compile(r'(-?\d{1,7})\s*[,，、]\s*(-?\d{1,7})')
+_TRIPLE_RE = re.compile(
+    r'(-?\d{1,7})\s*[,，、]\s*(-?\d{1,7})\s*(?:[,，、]\s*(-?\d{1,7}))?')
 _NOT_BEFORE_RE = re.compile(r'[\d.]$')
+_INT_RE = re.compile(r'-?\d{1,7}')
 
 
 @dataclass(frozen=True)
 class CoordinateLine:
-    """一行坐标读数。"""
+    """一行坐标读数；``z`` 是高度，读不到时为 ``None``。"""
 
     x: int
     y: int
     raw: str = ''
+    z: Optional[int] = None
 
     def __str__(self) -> str:  # pragma: no cover - 仅调试/日志用
-        return f'{self.x}, {self.y}'
+        if self.z is None:
+            return f'{self.x}, {self.y}'
+        return f'{self.x}, {self.y}, {self.z}'
 
 
 def _looks_like_date(x: int, y: int) -> bool:
@@ -75,6 +81,33 @@ def parse_coordinate_line(text: str) -> Optional[CoordinateLine]:
             continue
         return CoordinateLine(x, y, text.strip())
     return None
+
+
+def parse_coordinate_triple(text: str) -> Optional[CoordinateLine]:
+    """取出游戏 HUD 那行 ``x,y,z`` 三元坐标；取不到退回二元解析。
+
+    实机读数形如 ``12025,-2934,-568``（云游戏帧里逗号很清楚）。同一行右侧紧跟
+    ``2026-12-26 15:47:03+8 HD``，所以：
+    1. 先按「逗号分隔的三元组」匹配，命中且数值合理就直接用；
+    2. 不中再退回旧的二元解析（有些分辨率/字体下 z 会被截掉）。
+    日期形 ``2026, 09`` 依旧排除，超范围的也排除。
+    """
+    if not text:
+        return None
+    for match in _TRIPLE_RE.finditer(text):
+        before = text[match.start() - 1:match.start()] if match.start() else ''
+        if _NOT_BEFORE_RE.search(before):
+            continue
+        x, y = int(match.group(1)), int(match.group(2))
+        z = int(match.group(3)) if match.group(3) else None
+        if abs(x) > MAX_ABS_COORDINATE or abs(y) > MAX_ABS_COORDINATE:
+            continue
+        if z is not None and abs(z) > MAX_ABS_COORDINATE:
+            z = None
+        if _looks_like_date(x, y):
+            continue
+        return CoordinateLine(x, y, text.strip(), z)
+    return parse_coordinate_line(text)
 
 
 @dataclass(frozen=True)

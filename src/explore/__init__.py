@@ -32,6 +32,7 @@ from .coordinate import (
     CtcResult,
     decode_ctc,
     parse_coordinate_line,
+    parse_coordinate_triple,
     prepare_ctc_input,
 )
 from .calibration import LinearCalibration, Sample, solve as solve_calibration
@@ -57,6 +58,7 @@ from .game_map import (
 
 try:  # 取点执行层要 cv2；缺了只少 P2 能力，不影响 P0/P1
     from .map_click import (
+        COORD_READOUT_BOX,
         MAX_IN_PIXELS_PER_UNIT,
         MAX_OUT_PIXELS_PER_UNIT,
         PANEL_TITLE_BOX,
@@ -72,8 +74,10 @@ try:  # 取点执行层要 cv2；缺了只少 P2 能力，不影响 P0/P1
         normalize_name,
         pan_to_reach,
         pixels_per_unit_from_handle,
+        read_coordinate,
     )
 except Exception:  # pragma: no cover - 环境缺 cv2 时静默降级
+    COORD_READOUT_BOX = None
     MAX_IN_PIXELS_PER_UNIT = None
     MAX_OUT_PIXELS_PER_UNIT = None
     PANEL_TITLE_BOX = None
@@ -106,6 +110,7 @@ __all__ = [
     'CtcResult',
     'decode_ctc',
     'parse_coordinate_line',
+    'parse_coordinate_triple',
     'prepare_ctc_input',
     'LinearCalibration',
     'Sample',
@@ -127,6 +132,7 @@ __all__ = [
     'solve_scale',
     'MAX_OUT_PIXELS_PER_UNIT',
     'MAX_IN_PIXELS_PER_UNIT',
+    'COORD_READOUT_BOX',
     'PANEL_TITLE_BOX',
     'SAFE_BOX',
     'ZOOM_HANDLE_BOTTOM',
@@ -140,4 +146,5 @@ __all__ = [
     'name_matches',
     'normalize_name',
     'pan_to_reach',
+    'read_coordinate',
 ]
