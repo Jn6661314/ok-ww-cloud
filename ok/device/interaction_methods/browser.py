@@ -28,6 +28,8 @@ class BrowserInteraction(BaseInteraction):
         super().__init__(capture)
         # Playwright 的虚拟指针初始在 (0, 0), 首次移动也按这个起点算步数。
         self._last_point = (0, 0)
+        # capture 当前的页面代数; 变了说明页面重载/浏览器重启, 落点要归零。
+        self._last_epoch = 0
         # We don't access self.page directly for calls, we go through capture.run_in_loop
         self.key_map = {
             "esc": "Escape",
@@ -135,8 +137,20 @@ class BrowserInteraction(BaseInteraction):
             logger.debug(f'pointer lock mode unavailable: {exc}')
             return False
 
+    def _sync_page_epoch(self):
+        """页面重载 / 浏览器重启后, 虚拟指针回到 (0, 0), 上一次落点必须一起清掉。
+
+        不清的话重启后的第一次移动会拿旧的落点算步数, 位移被低估, 一次移动
+        就走不到位(真实锁定档表现为点偏)。
+        """
+        epoch = getattr(self.capture, '_page_epoch', 0)
+        if epoch != getattr(self, '_last_epoch', 0):
+            self._last_epoch = epoch
+            self._last_point = (0, 0)
+
     def _move_steps(self, x, y) -> int:
         """本次移动要拆成几步。非真实锁定档一律单步(原行为)。"""
+        self._sync_page_epoch()
         if not self._pointer_lock_real():
             self._last_point = (x, y)
             return 1
@@ -235,12 +249,12 @@ class BrowserInteraction(BaseInteraction):
                 # 不用 Playwright 的 click(delay=...): 它不接受 steps, 真实锁定档会因
                 # 单次位移被 SDK 钳到 ±127px 而点偏。
                 await mouse.move(x, y, steps=steps)
-                await mouse.down(button=button)
+            # 按下和抬起必须成对: 中间那段 sleep 被取消(用户停止任务)时,
+            # 少了 finally 就会把左键一直按住, 后面的移动全变成拖拽。
+            await mouse.down(button=button)
+            try:
                 await asyncio.sleep(down_time)
-                await mouse.up(button=button)
-            else:
-                await mouse.down(button=button)
-                await asyncio.sleep(down_time)
+            finally:
                 await mouse.up(button=button)
 
         self._run_action(_act())

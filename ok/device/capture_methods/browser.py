@@ -741,6 +741,9 @@ class BrowserCaptureMethod(BaseCaptureMethod):
 
         await self.page.bring_to_front()
         await self.page.set_viewport_size({'width': width, 'height': height})
+        # 每次(重新)拿到页面就把代数 +1: 页面重载/浏览器重启后, Playwright 的虚拟
+        # 指针会回到 (0, 0), 交互层靠这个代数把"上一次落点"一起清掉。
+        self._page_epoch = getattr(self, '_page_epoch', 0) + 1
 
         for p in self.browser.pages:
             if p != self.page:

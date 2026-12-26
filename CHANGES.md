@@ -9,6 +9,17 @@
 
 ---
 
+## 2026-12-27 v1.10.26：兜底续命窗口按「这一轮遮挡」重算 + 明亮场景不再误判
+
+- **现象**：v1.10.25 的顶部 Boss 名字条兜底在长战斗里会失效——第二次被遮挡时直接放行，角色照样脱战站桩。
+- **原因**：`_boss_banner_since` 只在第一次命中时记一次，整场只有 `do_reset_to_false()` 才清。第 10 秒血条被盖一次、第 60 秒又被盖，`now - since` 已经是 50 秒，超过 20 秒上限，兜底当场放弃。
+- **修复**：新增 `reset_boss_banner_hold()`，**名字条消失或血条恢复时把窗口清零**，20 秒上限只覆盖「这一轮遮挡」。血条回来的分支（`do_check_in_combat` 里 `has_health` 为真）也会调它。
+- **顺带修误判**：只按浅色像素占 1% 判定会被雪地、过曝天空、大片白光满足，于是非 boss 战也被判成还在打（表现为怪死了不去拾取）。现在除了占比（加上界 35%），还要求掩膜是「碎的」：`cv2.connectedComponentsWithStats` 数出 8px~框面积 2% 之间的连通块，至少 3 块才算名字文字。云/雪/光斑只有一两块且单块很大，过不了这一关。
+- **口径**：仍是辅助判据、默认关闭、只在云游戏/投屏生效，不参与找怪与主动开打；单测里 `snowy_scene` / `bright_sky` / `sky_with_big_cloud` / `sky_with_cloud_band` / `snow_with_watermark` 五个明亮反例全部判否。
+- **框架侧（低风险回填自 ok-script #159）**：`click()` 的按下/抬起改成 `try/finally`，中途被取消也不会把左键一直按住；`BrowserInteraction` 用 capture 的页面代数把「上一次落点」在页面重载/浏览器重启后归零，避免重启后第一次移动少走一段。
+- 回归：`TestBossBannerFallback` 27 项（含「两次遮挡相隔 50 秒各自重新计 20 秒」与血条恢复清零两条边界）、`TestCloudPointerLockMode`/`Plugin`/`TestCloudWheelNotch`/`TestCloudCombatGrace`/`TestCloudCombatEarlyStop`/`TestCloudRealmExit`/`TestMacroCombatRecheck`/`TestPhoneMirrorCombatAdapt`/`TestCloudRestartBounded`/`TestFarmEchoRestart` 合计 149 项全绿。
+- 上游：同一套改造已作为 ok-wuthering-waves #1980 提交（审阅意见 3 条已改），未合入前定制版先带自己的实现。
+
 ## 2026-12-26 v1.10.23（待发）：多账号配置对话框去掉重复的保存按钮
 
 - **现象**：从多账号任务设置里打开「多账号配置」，底部同时有「保存并关闭」和「保存配置」两个按钮。
