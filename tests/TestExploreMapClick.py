@@ -13,19 +13,33 @@ if _ROOT not in sys.path:
 
 from src.explore.game_map import MapView
 from src.explore.map_click import (
+    MAX_IN_PIXELS_PER_UNIT,
     MAX_OUT_PIXELS_PER_UNIT,
     MAX_PAN_STEP,
+    MIN_PAN_STEP,
     SAFE_BOX,
+    ZOOM_HANDLE_BOTTOM,
+    ZOOM_HANDLE_TOP,
     MapClicker,
     MapClickResult,
     find_player_arrow,
     find_zoom_handle,
     in_safe_box,
+    name_matches,
+    normalize_name,
     pan_to_reach,
+    pixels_per_unit_from_handle,
     to_bgr,
 )
 
 W, H = 1600, 900
+
+
+class _Box:
+    """OCR 结果的最小替身：ok 的 Box 只需要 name 就能参与比对。"""
+
+    def __init__(self, name):
+        self.name = name
 
 
 def _blank(bgr=True):
@@ -108,8 +122,12 @@ class TestPanPlanning(unittest.TestCase):
         self.assertEqual(dy, 0.0)
 
     def test_left_overflow_pushes_right(self):
-        dx, _dy = pan_to_reach(SAFE_BOX[0] - 50, 450)
-        self.assertAlmostEqual(dx, 50.0)
+        # 超过最小步长的位移按 1:1 给
+        dx, _dy = pan_to_reach(SAFE_BOX[0] - 150, 450)
+        self.assertAlmostEqual(dx, 150.0)
+        # 小位移会被抬到最小步长，避免被游戏当成点击吞掉
+        dx, _dy = pan_to_reach(SAFE_BOX[0] - 10, 450)
+        self.assertAlmostEqual(dx, MIN_PAN_STEP)
 
     def test_vertical_overflow(self):
         _dx, dy = pan_to_reach(800, SAFE_BOX[3] + 200)
@@ -122,6 +140,30 @@ class TestPanPlanning(unittest.TestCase):
         self.assertLessEqual(abs(dx), MAX_PAN_STEP)
         self.assertLessEqual(abs(dy), MAX_PAN_STEP)
 
+    def test_tiny_overflow_is_lifted_to_min_step(self):
+        """24px 的拖动会被游戏当成点击吞掉，必须抬到最小步长，且方向不变。"""
+        dx, dy = pan_to_reach(800, SAFE_BOX[1] - 24)
+        self.assertEqual(dx, 0.0)
+        self.assertAlmostEqual(dy, MIN_PAN_STEP)
+        dx, _dy = pan_to_reach(SAFE_BOX[2] + 24, 450)
+        self.assertAlmostEqual(dx, -MIN_PAN_STEP)
+
+    def test_min_step_never_exceeds_max_step(self):
+        # min_step 配得比 max_step 还大时以上限为准，不能一次拖飞
+        _dx, dy = pan_to_reach(800, SAFE_BOX[1] - 5, max_step=MAX_PAN_STEP, min_step=1000.0)
+        self.assertAlmostEqual(dy, MAX_PAN_STEP)
+
+    def test_min_step_scales_with_viewport(self):
+        # 1280x720 时最小步长按 0.8 缩放
+        task = FakeTask(width=1280, height=720)
+        clicker = MapClicker(task, width=1280, height=720)
+        threshold = 90.0
+        # 构造一个只超框 10px 的目标：平移量应为 MIN_PAN_STEP*0.8 而不是 10
+        px = clicker.safe_box[2] + 10
+        dx, _dy = pan_to_reach(px, 450, clicker.safe_box, MAX_PAN_STEP * 0.8, MIN_PAN_STEP * 0.8)
+        self.assertAlmostEqual(abs(dx), MIN_PAN_STEP * 0.8)
+        self.assertGreater(abs(dx), threshold * 0.8 - 1e-6)
+
     def test_safe_box_edges(self):
         self.assertTrue(in_safe_box(SAFE_BOX[0], SAFE_BOX[1]))
         self.assertFalse(in_safe_box(SAFE_BOX[0] - 1, 450))
@@ -129,21 +171,45 @@ class TestPanPlanning(unittest.TestCase):
 
 
 class FakeTask:
-    """假 task：按 1:1 平移模拟地图内容移动，记录所有输入。"""
+    """假 task：按 1:1 平移模拟地图内容移动，记录所有输入。
 
-    def __init__(self, arrow=(800.0, 450.0), width=W, height=H):
+    默认帧里画了缩放滑杆——`click_world` 会先确认「这是大地图」再动手，没有滑杆
+    的帧会被当成世界画面直接放弃取点（世界里小地图的亮黄箭头不能当真）。
+    """
+
+    def __init__(self, arrow=(800.0, 450.0), width=W, height=H, map_visible=True):
         self.arrow = list(arrow)
         self.width = width
         self.height = height
+        self.map_visible = map_visible
         self.clicks = []
         self.scrolls = []
         self.swipes = []
         self.keys = []
+        self.ocr_boxes = None
+        self.s = min(width / W, height / H)
 
-    def next_frame(self):
+    def ocr(self, **_kwargs):
+        """只在显式给了 ``ocr_boxes`` 时才有 OCR；默认模拟「环境没有 OCR」。"""
+        if self.ocr_boxes is None:
+            return []
+        return list(self.ocr_boxes)
+
+    def _frame(self):
         img = np.zeros((self.height, self.width, 3), np.uint8)
         img[:] = (60, 50, 40)
-        _draw_arrow(img, self.arrow[0], self.arrow[1])
+        if self.map_visible:
+            _draw_arrow(img, self.arrow[0], self.arrow[1])
+        else:
+            # 世界里：左上角小地图有个亮黄箭头，它不是大地图上的玩家位置
+            _draw_arrow(img, 100 * self.s, 100 * self.s)
+        return img
+
+    def next_frame(self):
+        img = self._frame()
+        if self.map_visible:
+            s = self.s
+            _draw_handle(img, ZOOM_HANDLE_BOTTOM * s, track=(1496 * s, 285 * s, 1524 * s, 595 * s))
         return img
 
     def click(self, x, y, **_kwargs):
@@ -159,6 +225,8 @@ class FakeTask:
 
     def send_key(self, key, **_kwargs):
         self.keys.append(key)
+        if key == 'm':
+            self.map_visible = not self.map_visible
 
     def sleep(self, _seconds):
         return None
@@ -213,6 +281,163 @@ class TestMapClickerLoop(unittest.TestCase):
         payload = MapClickResult(800.123, 450.456, 0.47422, ((0.0, -120.0),)).as_dict()
         self.assertEqual(payload['px'], 800.12)
         self.assertEqual(payload['pans'], [[0.0, -120.0]])
+
+
+class TestPanelTitleCheck(unittest.TestCase):
+    """点完要看面板标题：迷雾里点空白只会弹「自定义标记」，坐标判不出来。"""
+
+    def test_normalize_and_match(self):
+        self.assertEqual(normalize_name('遗恨的葬列·波莱莫斯'), '遗恨的葬列波莱莫斯')
+        self.assertTrue(name_matches('遗恨的葬列·波莱莫斯', '遗恨的葬列 波莱莫斯'))
+        self.assertTrue(name_matches('小型信标', '小型信标 新联邦-旧伊甸-卡文迪什公馆'))
+        self.assertFalse(name_matches('小型信标', '自定义标记'))
+        self.assertFalse(name_matches('小型信标', None))
+        self.assertFalse(name_matches('', '小型信标'))
+
+    def test_verified_true_when_panel_matches(self):
+        from tests.TestExploreMapClick import _Box
+        task = FakeTask()
+        task.ocr_boxes = [_Box('遗恨的葬列·波莱莫斯'), _Box('新联邦-大盐珊瑚泉-原爆点')]
+        result = MapClicker(task).click_world((0.0, 0.0), (0.0, 0.0), expect='遗恨的葬列·波莱莫斯')
+        self.assertTrue(result.verified)
+        self.assertIn('波莱莫斯', result.panel_title)
+        self.assertEqual(result.as_dict()['verified'], True)
+
+    def test_verified_false_on_custom_marker(self):
+        from tests.TestExploreMapClick import _Box
+        task = FakeTask()
+        task.ocr_boxes = [_Box('自定义标记')]
+        result = MapClicker(task).click_world((0.0, 0.0), (0.0, 0.0), expect='小型信标')
+        self.assertIs(result.verified, False)
+
+    def test_verified_none_without_ocr(self):
+        task = FakeTask()  # 没有 ocr 方法
+        result = MapClicker(task).click_world((0.0, 0.0), (0.0, 0.0), expect='小型信标')
+        self.assertIsNone(result.verified)
+        self.assertIsNone(result.panel_title)
+
+    def test_ocr_exception_degrades_to_unknown(self):
+        task = FakeTask()
+
+        def boom(**_kwargs):
+            raise RuntimeError('ocr engine down')
+
+        task.ocr = boom
+        result = MapClicker(task).click_world((0.0, 0.0), (0.0, 0.0), expect='小型信标')
+        self.assertIsNotNone(result)
+        self.assertIsNone(result.verified)
+
+
+class TestZoomScaleMapping(unittest.TestCase):
+    """比例要能由缩放手柄反推：地图会记住上次的缩放，pin 没缩到底时不能仍按最小比例算。"""
+
+    def test_endpoints_match_calibration(self):
+        self.assertAlmostEqual(pixels_per_unit_from_handle(ZOOM_HANDLE_TOP),
+                               MAX_IN_PIXELS_PER_UNIT, delta=1e-6)
+        self.assertAlmostEqual(pixels_per_unit_from_handle(ZOOM_HANDLE_BOTTOM),
+                               MAX_OUT_PIXELS_PER_UNIT, delta=1e-6)
+
+    def test_open_sample_within_one_percent(self):
+        got = pixels_per_unit_from_handle(376.6)
+        self.assertAlmostEqual(got / 1.2602, 1.0, delta=0.01)
+
+    def test_monotonic_and_clamped(self):
+        self.assertGreater(pixels_per_unit_from_handle(400.0), pixels_per_unit_from_handle(500.0))
+        self.assertAlmostEqual(pixels_per_unit_from_handle(100.0), MAX_IN_PIXELS_PER_UNIT)
+        self.assertAlmostEqual(pixels_per_unit_from_handle(900.0), MAX_OUT_PIXELS_PER_UNIT)
+        self.assertIsNone(pixels_per_unit_from_handle(None))
+
+    def test_mid_zoom_not_treated_as_bottom(self):
+        """回归：pin 卡在 532.8 时旧代码仍按 0.4742 算，390 单位偏了 ~71px，点空。"""
+        task = FakeZoomTask(handle=532.8, stuck=True)
+        clicker = MapClicker(task)
+        handle = clicker.pin_zoom_out()
+        self.assertAlmostEqual(clicker.pixels_per_unit,
+                               pixels_per_unit_from_handle(handle), delta=1e-6)
+        self.assertAlmostEqual(pixels_per_unit_from_handle(handle),
+                               pixels_per_unit_from_handle(532.8), delta=0.01)
+        result = clicker.click_world((0.0, 0.0), (390.0, 0.0))
+        self.assertIsNotNone(result)
+        expected = 800.0 + 390.0 * pixels_per_unit_from_handle(handle)
+        self.assertAlmostEqual(result.px, expected, delta=3.0)
+        # 旧算法会落在这里，差 70 多像素
+        self.assertGreater(abs(result.px - (800.0 + 390.0 * MAX_OUT_PIXELS_PER_UNIT)), 60.0)
+
+    def test_pin_reaches_bottom(self):
+        task = FakeZoomTask(handle=376.6)
+        clicker = MapClicker(task)
+        handle = clicker.pin_zoom_out()
+        self.assertIsNotNone(handle)
+        self.assertGreaterEqual(handle, ZOOM_HANDLE_BOTTOM - 8.0)
+        self.assertAlmostEqual(clicker.pixels_per_unit, MAX_OUT_PIXELS_PER_UNIT, delta=1e-6)
+
+    def test_click_world_syncs_scale_without_pin(self):
+        task = FakeZoomTask(handle=376.6, stuck=True)
+        clicker = MapClicker(task)
+        result = clicker.click_world((0.0, 0.0), (100.0, 0.0))
+        self.assertIsNotNone(result)
+        self.assertAlmostEqual(result.px, 800.0 + 100.0 * 1.2602, delta=6.0)
+
+
+class FakeZoomTask(FakeTask):
+    """带缩放滑杆的假 task：scroll(负) 让手柄往下走，``stuck`` 模拟滚不动。"""
+
+    def __init__(self, handle=376.6, stuck=False, **kwargs):
+        super().__init__(**kwargs)
+        self.handle = float(handle)
+        self.stuck = stuck
+
+    def scroll(self, x, y, count):
+        self.scrolls.append((x, y, count))
+        if self.stuck:
+            return
+        self.handle = min(ZOOM_HANDLE_BOTTOM, self.handle + (-count) * 32.0)
+
+    def next_frame(self):
+        img = FakeTask._frame(self)
+        if self.map_visible:
+            s = self.s
+            _draw_handle(img, self.handle * s, track=(1496 * s, 285 * s, 1524 * s, 595 * s))
+        return img
+
+
+class TestMapOpenGuard(unittest.TestCase):
+    """``m`` 是开关：不能盲按，也不要在世界画面里滑屏。"""
+
+    def test_world_frame_is_not_map(self):
+        task = FakeTask(map_visible=False)
+        clicker = MapClicker(task)
+        self.assertFalse(clicker.map_open())
+
+    def test_click_world_refuses_in_world(self):
+        task = FakeTask(map_visible=False)
+        clicker = MapClicker(task)
+        self.assertIsNone(clicker.click_world((0.0, 0.0), (10.0, 0.0)))
+        self.assertEqual(task.clicks, [])
+        self.assertEqual(task.swipes, [])
+
+    def test_minimap_arrow_ignored_in_world(self):
+        """世界里左上角小地图的亮黄箭头不能被当成玩家位置。"""
+        task = FakeTask(map_visible=False)
+        self.assertIsNone(MapClicker(task).locate())
+
+    def test_open_does_not_toggle_when_already_open(self):
+        task = FakeTask(map_visible=True)
+        clicker = MapClicker(task)
+        self.assertTrue(clicker.open())
+        self.assertEqual(task.keys, [])
+
+    def test_open_presses_m_when_closed(self):
+        task = FakeTask(map_visible=False)
+        clicker = MapClicker(task)
+        self.assertTrue(clicker.open())
+        self.assertEqual(task.keys, ['m'])
+        self.assertTrue(task.map_visible)
+
+    def test_close_noop_when_world_visible(self):
+        task = FakeTask(map_visible=False)
+        MapClicker(task).close()
+        self.assertEqual(task.keys, [])
 
 
 class TestScaleConsistency(unittest.TestCase):

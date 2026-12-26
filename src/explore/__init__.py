@@ -57,24 +57,38 @@ from .game_map import (
 
 try:  # 取点执行层要 cv2；缺了只少 P2 能力，不影响 P0/P1
     from .map_click import (
+        MAX_IN_PIXELS_PER_UNIT,
         MAX_OUT_PIXELS_PER_UNIT,
+        PANEL_TITLE_BOX,
         SAFE_BOX,
+        ZOOM_HANDLE_BOTTOM,
+        ZOOM_HANDLE_TOP,
         MapClickResult,
         MapClicker,
         find_player_arrow,
         find_zoom_handle,
         in_safe_box,
+        name_matches,
+        normalize_name,
         pan_to_reach,
+        pixels_per_unit_from_handle,
     )
 except Exception:  # pragma: no cover - 环境缺 cv2 时静默降级
+    MAX_IN_PIXELS_PER_UNIT = None
     MAX_OUT_PIXELS_PER_UNIT = None
+    PANEL_TITLE_BOX = None
     SAFE_BOX = None
+    ZOOM_HANDLE_BOTTOM = None
+    ZOOM_HANDLE_TOP = None
     MapClickResult = None
     MapClicker = None
     find_player_arrow = None
     find_zoom_handle = None
     in_safe_box = None
+    name_matches = None
+    normalize_name = None
     pan_to_reach = None
+    pixels_per_unit_from_handle = None
 
 __all__ = [
     'Box',
@@ -112,11 +126,18 @@ __all__ = [
     'scaled_scale',
     'solve_scale',
     'MAX_OUT_PIXELS_PER_UNIT',
+    'MAX_IN_PIXELS_PER_UNIT',
+    'PANEL_TITLE_BOX',
     'SAFE_BOX',
+    'ZOOM_HANDLE_BOTTOM',
+    'ZOOM_HANDLE_TOP',
+    'pixels_per_unit_from_handle',
     'MapClickResult',
     'MapClicker',
     'find_player_arrow',
     'find_zoom_handle',
     'in_safe_box',
+    'name_matches',
+    'normalize_name',
     'pan_to_reach',
 ]

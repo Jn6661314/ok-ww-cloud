@@ -31,6 +31,7 @@ P1 只解决了换算公式，剩下的问题是**缩放和视口**：地图不�
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Optional, Tuple
 
@@ -58,8 +59,32 @@ ZOOM_TRACK = (1496, 285, 1524, 595)
 ZOOM_HANDLE_TOP = 294.5
 ZOOM_HANDLE_BOTTOM = 582.0
 
+#: 判定「已缩到底」的容差：手柄 y 落在这里面就认为到底了。
+ZOOM_BOTTOM_TOLERANCE = 8.0
+
+
+def pixels_per_unit_from_handle(handle_y: Optional[float]) -> Optional[float]:
+    """由缩放手柄的 y 反推当前的像素/游戏单位。
+
+    手柄 y 与比例在轨道上是线性的，两个端点都有实测值：
+    ``294.5 → 1.5729``、``582.0 → 0.4742``（中点 376.6 → 1.2602 曾复核，误差 <1%）。
+
+    有了这条映射就不用再依赖「一定缩到底」这个前提——游戏会记住上次的缩放等
+    等级，实测出现过 pin 没滚到底、仍按最小比例算，结果整张图偏了 60~70px。
+    """
+    if handle_y is None:
+        return None
+    span = ZOOM_HANDLE_BOTTOM - ZOOM_HANDLE_TOP
+    if span <= 0:
+        return None
+    t = (float(handle_y) - ZOOM_HANDLE_TOP) / span
+    t = min(max(t, 0.0), 1.0)
+    return MAX_IN_PIXELS_PER_UNIT + (MAX_OUT_PIXELS_PER_UNIT - MAX_IN_PIXELS_PER_UNIT) * t
+
 #: 可点区域：躲开顶部状态条、左侧图例/筛选项、底部按钮条、右侧滑杆。
 SAFE_BOX = (250, 170, 1450, 790)
+#: 世界里左上角小地图的范围：这里的亮黄箭头是「小地图玩家点」，不是大地图上的位置。
+MINIMAP_BOX = (30, 20, 200, 170)
 #: 地图视口中心，也是滚轮缩放时的落点。
 MAP_CENTER = (800, 450)
 
@@ -69,6 +94,32 @@ _ARROW_HSV_HIGH = (35, 255, 255)
 
 #: 单次拖动的最大像素，太大容易拖飞或被惯性吃掉。
 MAX_PAN_STEP = 380.0
+
+#: 单次拖动的最小像素。低于这个量游戏会当成「点一下」而不是拖拽——实测 24px 的
+#: 平移会被完全吞掉（目标位置一动不动，来回 4 次都在原地），于是永远拖不到位。
+#: 宁可多拖一点（目标会落到框内更靠里的位置），也不能拖不动。
+MIN_PAN_STEP = 90.0
+
+#: 点位详情面板的标题区（相对坐标 ``x0, y0, x1, y1``）：面板从右侧 1100px 起，
+#: 标题在 ``y≈35~70``。点中图标才会弹这个面板，点空白弹的是「自定义标记」。
+PANEL_TITLE_BOX = (0.695, 0.03, 0.985, 0.085)
+
+#: 比对点位名时忽略的标点/空白（OCR 常把 · 认成 . 或丢掉）
+_NAME_NOISE = re.compile(r'[\s·・.,:;!?\-—_~\'"“”‘’()（）\[\]【】、。，：；！？/\\]+')
+
+
+def normalize_name(text: str) -> str:
+    """把点位名/OCR 文本压成可比较的形式（去标点空白、统一小写）。"""
+    return _NAME_NOISE.sub('', text or '').lower()
+
+
+def name_matches(expected: str, found: Optional[str]) -> bool:
+    """``found`` 里是否装着 ``expected``（任一方向包含即可，OCR 多吐字也认）。"""
+    want = normalize_name(expected)
+    got = normalize_name(found or '')
+    if not want or not got:
+        return False
+    return want in got or got in want
 
 
 # ---------------------------------------------------------------------------
@@ -101,9 +152,12 @@ def _yellow_area(bgr: np.ndarray) -> int:
     return int((mask > 0).sum())
 
 
-def find_player_arrow(bgr: np.ndarray) -> Optional[Tuple[float, float, float]]:
+def find_player_arrow(bgr: np.ndarray,
+                      region: Tuple[float, float, float, float] = SAFE_BOX) -> Optional[Tuple[float, float, float]]:
     """黄色玩家箭头的质心 ``(x, y, area)``；找不到返回 ``None``。
 
+    只在 ``region`` 里找：世界里左上角小地图也有一个亮黄箭头，不框住会把它当成
+    大地图上的玩家位置——实测会算出偏移 560px 的假目标，然后在世界里乱滑。
     箭头是不对称图形，质心与「玩家真实位置」差 1~2px，实测可接受。
     """
     if bgr is None:
@@ -111,6 +165,10 @@ def find_player_arrow(bgr: np.ndarray) -> Optional[Tuple[float, float, float]]:
     hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
     mask = cv2.inRange(hsv, _ARROW_HSV_LOW, _ARROW_HSV_HIGH)
     mask[:, int(bgr.shape[1] * 0.93):] = 0
+    x0, y0, x1, y1 = region
+    keep = np.zeros_like(mask)
+    keep[int(y0):int(y1), int(x0):int(x1)] = 255
+    mask = cv2.bitwise_and(mask, keep)
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
     count, _labels, stats, centroids = cv2.connectedComponentsWithStats(mask, 8)
     best = None
@@ -132,7 +190,7 @@ def find_zoom_handle(bgr: np.ndarray, track: Tuple[int, int, int, int] = ZOOM_TR
     """
     if bgr is None:
         return None
-    x0, y0, x1, y1 = track
+    x0, y0, x1, y1 = (int(round(v)) for v in track)
     band = bgr[y0:y1, x0:x1]
     if band.size == 0:
         return None
@@ -162,11 +220,15 @@ def pan_to_reach(
     py: float,
     safe_box: Tuple[float, float, float, float] = SAFE_BOX,
     max_step: float = MAX_PAN_STEP,
+    min_step: float = MIN_PAN_STEP,
 ) -> Tuple[float, float]:
     """要把 ``(px, py)`` 拖进可点区域，手指该拖多少像素（正=右/下）。
 
     实测拖动是 1:1：拖动 ``d`` 像素，地图内容（含目标与箭头）就移动 ``d`` 像素。
     所以超出多少就往回拖多少，单轴限幅 :data:`MAX_PAN_STEP`，避免一次拖飞。
+
+    但有个下界：**太小的一次拖动会被游戏当成点击吞掉**（实测 24px 完全没反应），
+    所以任何非零位移都抬到 :data:`MIN_PAN_STEP`，宁可靠里一点。
     """
     x0, y0, x1, y1 = safe_box
     dx = 0.0
@@ -179,11 +241,18 @@ def pan_to_reach(
         dy = y1 - py
     elif py < y0:
         dy = y0 - py
-    if dx:
-        dx = float(np.clip(dx, -max_step, max_step))
-    if dy:
-        dy = float(np.clip(dy, -max_step, max_step))
+    dx = _clamp_step(dx, max_step, min_step)
+    dy = _clamp_step(dy, max_step, min_step)
     return dx, dy
+
+
+def _clamp_step(value: float, max_step: float, min_step: float) -> float:
+    """把一步位移夹进 ``[min_step, max_step]``，保持方向；0 仍然返回 0。"""
+    if not value:
+        return 0.0
+    magnitude = min(abs(value), max_step)
+    magnitude = max(magnitude, min(min_step, max_step))
+    return float(np.copysign(magnitude, value))
 
 
 def in_safe_box(px: float, py: float, safe_box: Tuple[float, float, float, float] = SAFE_BOX) -> bool:
@@ -193,16 +262,25 @@ def in_safe_box(px: float, py: float, safe_box: Tuple[float, float, float, float
 
 @dataclass(frozen=True)
 class MapClickResult:
-    """一次取点的结果，方便调用方记录/回放。"""
+    """一次取点的结果，方便调用方记录/回放。
+
+    ``panel_title`` / ``verified`` 是点击后的落点自检：``verified=True`` 表示弹出的
+    面板标题确实装着目标点位名；``False`` 表示点到了别的东西（最常见：目标还在
+    未探索迷雾里，那里根本没有图标，点下去只会弹「自定义标记」）；``None`` 表示
+    拿不到 OCR（环境不支持），只能按坐标判定。
+    """
 
     px: float
     py: float
     scale: float
     pans: Tuple[Tuple[float, float], ...] = ()
+    panel_title: Optional[str] = None
+    verified: Optional[bool] = None
 
     def as_dict(self) -> dict:
         return {'px': round(self.px, 2), 'py': round(self.py, 2), 'scale': round(self.scale, 4),
-                'pans': [[round(dx, 1), round(dy, 1)] for dx, dy in self.pans]}
+                'pans': [[round(dx, 1), round(dy, 1)] for dx, dy in self.pans],
+                'panel_title': self.panel_title, 'verified': self.verified}
 
 
 # ---------------------------------------------------------------------------
@@ -242,30 +320,97 @@ class MapClicker:
             return None
         return to_bgr(frame)
 
-    def open(self, settle: float = 2.5) -> None:
-        self.task.send_key('m')
-        self.task.sleep(settle)
+    def zoom_track(self) -> Tuple[int, int, int, int]:
+        """按当前视口缩放后的缩放轨道。"""
+        x0, y0, x1, y1 = ZOOM_TRACK
+        return (x0 * self.factor, y0 * self.factor, x1 * self.factor, y1 * self.factor)
+
+    def minimap_box(self) -> Tuple[float, float, float, float]:
+        """按当前视口缩放后的小地图范围。"""
+        x0, y0, x1, y1 = MINIMAP_BOX
+        return (x0 * self.factor, y0 * self.factor, x1 * self.factor, y1 * self.factor)
+
+    def map_open(self, frame=None) -> bool:
+        """当前帧是不是大地图。
+
+        判据：左上角没有小地图箭头（世界里必有），并且要么可点区里有玩家箭头，
+        要么右侧缩放滑杆在。单独用滑杆不够——世界里右侧技能/图标也是白的，实测
+        会在世界里误判成「地图已开」，然后对着世界画面滑屏。
+        """
+        if frame is None:
+            frame = self.grab()
+        if frame is None:
+            return False
+        if find_player_arrow(frame, self.minimap_box()) is not None:
+            return False
+        if find_player_arrow(frame, self.safe_box) is not None:
+            return True
+        return find_zoom_handle(frame, self.zoom_track()) is not None
+
+    def open(self, settle: float = 2.5, retries: int = 2) -> bool:
+        """确保大地图是**打开**的（``m`` 是开关，不能盲按），返回是否成功。"""
+        if self.map_open():
+            return True
+        for _ in range(retries):
+            self.task.send_key('m')
+            self.task.sleep(settle)
+            if self.map_open():
+                return True
+            self.log('按下 m 后仍读不到大地图缩放条，再试一次')
+        self.log('大地图打不开，放弃取点')
+        return False
 
     def close(self, settle: float = 1.2) -> None:
-        self.task.send_key('m')
-        self.task.sleep(settle)
+        if self.map_open():
+            self.task.send_key('m')
+            self.task.sleep(settle)
 
-    def pin_zoom_out(self, attempts: int = 4) -> Optional[float]:
-        """滚轮缩到最底，返回此时的手柄 y；到底后再滚不会继续缩小，因此结果稳定。"""
+    def pin_zoom_out(self, attempts: int = 6) -> Optional[float]:
+        """滚轮缩到最底，返回此时的手柄 y。
+
+        到底后再滚不会继续缩小，所以「手柄连续两次不再变化且贴底」才算成功；
+        没缩到底时按实测手柄反推比例（:func:`pixels_per_unit_from_handle`），
+        不会拿最小比例去硬算——那样目标会偏出 60~70px，点空。
+        """
         handle = None
+        stable = 0
+        track = self.zoom_track()
         for _ in range(attempts):
-            self.task.scroll(int(self.center[0]), int(self.center[1]), -6)
-            self.task.sleep(0.7)
+            self.task.scroll(int(self.center[0]), int(self.center[1]), -4)
+            self.task.sleep(0.9)
             frame = self.grab()
-            handle = find_zoom_handle(frame) if frame is not None else None
-            if handle is not None and handle >= ZOOM_HANDLE_BOTTOM - 12:
+            current = find_zoom_handle(frame, track) if frame is not None else None
+            if current is None:
+                continue
+            if handle is not None and abs(current - handle) < 2.0:
+                stable += 1
+            else:
+                stable = 0
+            handle = current
+            if handle >= ZOOM_HANDLE_BOTTOM - ZOOM_BOTTOM_TOLERANCE:
                 break
+            if stable >= 1:
+                break
+        self.sync_scale(handle)
+        return handle
+
+    def sync_scale(self, handle: Optional[float] = None) -> Optional[float]:
+        """按当前手柄位置刷新 ``pixels_per_unit``；返回手柄 y。"""
+        if handle is None:
+            frame = self.grab()
+            handle = find_zoom_handle(frame, self.zoom_track()) if frame is not None else None
+        scale = pixels_per_unit_from_handle(handle)
+        if scale is None:
+            self.log('读不到缩放手柄，沿用当前比例 %.4f px/单位' % (self.pixels_per_unit / self.factor))
+            return None
+        self.pixels_per_unit = scale * self.factor
+        self.log('缩放手柄 y=%.1f → %.4f px/单位' % (handle, scale))
         return handle
 
     def locate(self) -> Optional[MapView]:
         """识别箭头，建立当前帧的换算视图（比例固定为钉住的那一档）。"""
         frame = self.grab()
-        arrow = find_player_arrow(frame) if frame is not None else None
+        arrow = find_player_arrow(frame, self.safe_box) if frame is not None else None
         if arrow is None:
             return None
         self._ref = (arrow[0], arrow[1])
@@ -285,16 +430,56 @@ class MapClicker:
             # 内容随手指 1:1 移动；箭头若仍在画面内，locate() 会用实测值覆盖这里。
             self._ref = (self._ref[0] + dx, self._ref[1] + dy)
 
+    def read_panel_title(self, box: Tuple[float, float, float, float] = PANEL_TITLE_BOX) -> Optional[str]:
+        """识别点位详情面板的标题；环境没有 OCR 或识别失败时返回 ``None``。"""
+        ocr = getattr(self.task, 'ocr', None)
+        if not callable(ocr):
+            return None
+        x0, y0, x1, y1 = box
+        try:
+            boxes = ocr(x=x0, y=y0, to_x=x1, to_y=y1, match=None)
+        except TypeError:
+            # 老签名（位置参数/必填 match），别把整条链路带崩。
+            try:
+                boxes = ocr(x0, y0, x1, y1)
+            except Exception as exc:
+                self.log(f'面板标题识别失败：{exc}')
+                return None
+        except Exception as exc:
+            self.log(f'面板标题识别失败：{exc}')
+            return None
+        texts = [str(getattr(item, 'name', '') or '') for item in (boxes or [])]
+        text = ' '.join(part.strip() for part in texts if part.strip()).strip()
+        return text or None
+
+    def verify_panel(self, expected: str) -> Tuple[Optional[str], Optional[bool]]:
+        """点完看一眼面板标题：返回 ``(标题, 是否命中)``。
+
+        拿不到标题时返回 ``(None, None)``——宁可说「无法确认」，也不假装点对了。
+        """
+        title = self.read_panel_title()
+        if not title:
+            return None, None
+        return title, name_matches(expected, title)
+
     # -- 主流程 -------------------------------------------------------------
 
     def click_world(self, player: Tuple[float, float], target: Tuple[float, float],
-                    max_pans: int = 4) -> Optional[MapClickResult]:
+                    max_pans: int = 4, expect: Optional[str] = None) -> Optional[MapClickResult]:
         """在已打开的大地图上，把 ``target``（游戏坐标）点进屏幕并点一下。
 
         调用方负责先 ``open()`` + ``pin_zoom_out()``；这里滚动重定位直到目标落进
         可点区域，然后点击。返回实际点击的像素与中间拖动量。
+
+        ``expect`` 给了点位名就做落点自检（见 :meth:`verify_panel`）：未探索迷雾里
+        没有图标，点下去只会弹「自定义标记」，这种假成功靠坐标是分辨不出来的。
         """
         pans = []
+        if not self.map_open():
+            self.log('当前不是大地图，放弃取点（避免在世界里乱滑）')
+            return None
+        # 地图会记住上次缩放等级，调用方就算忘了 pin 也不会算错比例。
+        self.sync_scale()
         view = self.locate()
         if view is None:
             self.log('大地图里找不到玩家箭头，放弃取点')
@@ -305,8 +490,17 @@ class MapClicker:
             if in_safe_box(px, py, self.safe_box):
                 self.task.click(int(round(px)), int(round(py)))
                 self.task.sleep(0.9)
-                return MapClickResult(px, py, view.pixels_per_unit, tuple(pans))
-            dx, dy = pan_to_reach(px, py, self.safe_box, MAX_PAN_STEP * self.factor)
+                title = verified = None
+                if expect:
+                    title, verified = self.verify_panel(expect)
+                    if verified is False:
+                        self.log(f'点到了 {px:.0f},{py:.0f} 但面板是「{title}」，不是「{expect}」')
+                    elif verified is None:
+                        self.log(f'点了 {px:.0f},{py:.0f}，面板标题读不出来，无法确认是否命中')
+                return MapClickResult(px, py, view.pixels_per_unit, tuple(pans),
+                                      panel_title=title, verified=verified)
+            dx, dy = pan_to_reach(px, py, self.safe_box, MAX_PAN_STEP * self.factor,
+                                  MIN_PAN_STEP * self.factor)
             self.log(f'目标在 {px:.0f},{py:.0f}，先平移 {dx:.0f},{dy:.0f}')
             self.pan(dx, dy)
             pans.append((dx, dy))
