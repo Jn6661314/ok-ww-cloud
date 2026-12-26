@@ -28,6 +28,7 @@ RELEASES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 
 # git tag -> (release 标题, 目标 commit)
 PLAN = [
+    ('v1.10.25', 'v1.10.25 · 战斗加「顶部 Boss 名字条」兜底（开关，默认关，已实机验证）+ 补上 v1.10.24 漏进包的投屏模块 + 《命运博弈》插件失败自动重开 / Opt-in boss-banner fallback to stop premature combat exits (verified on a real cloud session), restore the two projection modules v1.10.24 missed, and auto-retry after a loss in the bundled Cube Duel plugin', 'HEAD'),
     ('v1.10.24', 'v1.10.24 · 战斗期间浏览器按键可配置连发（修「按键掉包」）+ 修好网盘分享链接被截断导致的 404（客户端拦截断地址、发版前实网检查）/ Repeat browser key presses during combat to fix dropped inputs, and fix the 404 from truncated cloud-drive share links (client-side guard + pre-release live link check)', 'HEAD'),
     ('v1.10.23', 'v1.10.23 · 插件合并版：随包收录社区插件《命运博弈》(方块对决自动对局) + 《云鸣潮视角锁》并入本体三档指针锁并支持运行中切档（鸣谢 Ryshcyn）/ Plugin merge: bundle the community "Cube Duel auto-play" plugin and fold the Cloud pointer-lock plugin into the built-in three-tier lock with live switching (credits: Ryshcyn)', 'HEAD'),
     ('v1.10.22', 'v1.10.22 · 培养页真正翻到底（拖动幅度 76%、9 轮预算、页面不再变化才判定到底）/ Make the cultivation page scroll all the way down: 76% drag distance, 9 scroll rounds, stop only when the page stops changing', 'HEAD'),
@@ -139,6 +140,10 @@ PLAN = [
 # tag -> [(本地文件, 附件显示名)]; 只在发布时上传, 同名附件已存在会先删后传(幂等)。
 # 路径相对仓库根目录, 允许 ../ 指到仓库外(成品包不放进 git)。
 ASSETS = {
+    'v1.10.25': [
+        ('../_pkg/ok-ww-custom-v1.10.25-full.7z', 'ok-ww-custom-v1.10.25-full.7z'),
+        ('dist/update-manifest.json', 'update-manifest.json'),
+    ],
     'v1.10.24': [
         ('../_pkg/ok-ww-custom-v1.10.24-full.7z', 'ok-ww-custom-v1.10.24-full.7z'),
         ('dist/update-manifest.json', 'update-manifest.json'),
@@ -425,8 +430,10 @@ def api(method, path, token, payload=None):
 def git(*args):
     # 必须从仓库目录执行：发布脚本常被从任意工作目录调用，
     # 不指定 cwd 时 `git tag -f` 会报 “not a git repository”。
-    # 禁用凭据助手 + 强制 HTTP/1.1，避免 GCM 交互挂起或 HTTP/2 被间歇重置。
-    return subprocess.run(['git', '-c', 'credential.helper=',
+    # 凭据固定用 wincred：系统级 gitconfig 里的 helper-selector 会弹 GUI 选择框，
+    # 不点就一直挂到超时；wincred 读 Windows 凭据库，静默返回。
+    # 强制 HTTP/1.1，避免 HTTP/2 被间歇重置。
+    return subprocess.run(['git', '-c', 'credential.helper=wincred',
                            '-c', 'http.version=HTTP/1.1', *args],
                           cwd=REPO_ROOT, capture_output=True, text=True, timeout=60)
 

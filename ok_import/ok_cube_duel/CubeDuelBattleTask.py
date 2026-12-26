@@ -51,6 +51,9 @@ RISK_MAP = {
     "激进": "aggressive",
 }
 
+# 定制版增量（失败自动重开）：置位后等「开始挑战」的最长秒数，超时就把控制权交还玩家
+AUTO_RETRY_TIMEOUT_SEC = 25.0
+
 
 def is_3_5_digit_confusion(a: int, b: int) -> bool:
     """Return True if two unequal integers differ ONLY by 3<->5 digit confusions."""
@@ -80,6 +83,7 @@ class CubeDuelBattleTask(TriggerTask):
             "策略风格": "均衡",
             "自动2倍速": True,
             "结算自动继续": True,
+            "失败自动重开": True,   # 定制版增量：失败结算后自动「再次挑战」→「开始挑战」
             "超时保存现场": True,
         })
         self.config_type["策略风格"] = {"type": "drop_down", "options": ["保守", "均衡", "激进"]}
@@ -117,6 +121,9 @@ class CubeDuelBattleTask(TriggerTask):
         self._prev_turn_enemy_hp = None
         self._pending_board_sig = None
         self._turn_elixir_pip = None
+        # 定制版增量（失败自动重开）：失败结算后置位，下一次在挑战详情页负责点「开始挑战」
+        self._pending_auto_retry = False
+        self._pending_auto_retry_since = 0.0
 
     def _reset_battle_session_state(self) -> None:
         self._weather = WeatherModifiers()
@@ -149,6 +156,43 @@ class CubeDuelBattleTask(TriggerTask):
         self._reset_battle_session_state()
         self._load_last_loadout()
         self._actuator.reset_watchdog()
+        self._pending_auto_retry = False
+        self._pending_auto_retry_since = 0.0
+
+    def _auto_retry_after_defeat_enabled(self) -> bool:
+        """定制版增量（失败自动重开）：只有输掉对局才自动重开，赢了不点。"""
+        return bool(self.config.get("失败自动重开", True))
+
+    def _ocr_click_text(self, rect, texts, after_sleep: float = 0.5) -> bool:
+        """按文案找按钮并点它的中心，不写死坐标（UI 微调/换分辨率也能点中）。"""
+        try:
+            boxes = self.ocr(*rect, match=list(texts))
+        except Exception as error:  # noqa: BLE001 - 识别失败不该中断托管
+            self.log_info(f"OCR 找 {list(texts)} 失败: {error}")
+            return False
+        for box in boxes or []:
+            name = (getattr(box, "name", "") or "").strip()
+            self.log_info(f"OCR 命中「{name}」 -> 点击 {box}")
+            try:
+                self.click_box(box, after_sleep=after_sleep)
+            except TypeError:
+                self.click_box(box)
+                self.sleep(after_sleep)
+            return True
+        return False
+
+    def _try_auto_retry_start_challenge(self) -> bool:
+        """失败自动重开第二步：在挑战详情页点「开始挑战」重新开局。"""
+        if time.monotonic() - self._pending_auto_retry_since > AUTO_RETRY_TIMEOUT_SEC:
+            self.log_info("失败自动重开：等「开始挑战」超时，交还控制权给玩家")
+            self._pending_auto_retry = False
+            return False
+        if not self._ocr_click_text(BattleRegions.CHALLENGE_START_BTN, ("开始挑战",), after_sleep=0.8):
+            return False
+        self.log_info("失败自动重开：已点击「开始挑战」，重新开局")
+        self._pending_auto_retry = False
+        self._actuator.reset_watchdog()
+        return True
 
     def _try_passive_challenge_scan(self) -> None:
         """When sitting on 挑战详情 (开始挑战 visible), passively read & cache the player's 6 dice."""
@@ -253,6 +297,9 @@ class CubeDuelBattleTask(TriggerTask):
 
         if phase == BattlePhase.OUT_OF_BATTLE:
             if not self._in_battle:
+                # 定制版增量（失败自动重开）：先在挑战详情页点「开始挑战」，再被动读 6 骰
+                if self._pending_auto_retry:
+                    self._try_auto_retry_start_challenge()
                 # Passively scan player's 6 crisp 2D dice on 挑战详情 (zero clicks!) and persist for battle
                 self._try_passive_challenge_scan()
                 return False
@@ -315,7 +362,19 @@ class CubeDuelBattleTask(TriggerTask):
         # Handle Victory / Defeat settlement
         if phase in (BattlePhase.VICTORY, BattlePhase.DEFEAT):
             self.log_info(f"检测到对局结算: {phase.value}")
-            if self._auto_continue_result():
+            if phase == BattlePhase.DEFEAT and self._auto_retry_after_defeat_enabled():
+                # 定制版增量（失败自动重开）：结算页优先按文案点「再次挑战」，
+                # 点不到就退回原来的「确定」；两种情况都置 pending，
+                # 交给挑战详情页那一步点「开始挑战」。赢了走下面的原逻辑，不重开。
+                if self._ocr_click_text(BattleRegions.RESULT_RETRY_SEARCH, ("再次挑战", "重新挑战")):
+                    self.log_info("失败自动重开：已点击「再次挑战」")
+                    self.sleep(0.6)
+                elif self._auto_continue_result():
+                    self._actuator.click_result_confirm(self)
+                    self.log_info("失败自动重开：结算页未见「再次挑战」，先点「确定」")
+                self._pending_auto_retry = True
+                self._pending_auto_retry_since = time.monotonic()
+            elif self._auto_continue_result():
                 self._actuator.click_result_confirm(self)
                 self.log_info("已自动点击结算「确定」")
             self._in_battle = False

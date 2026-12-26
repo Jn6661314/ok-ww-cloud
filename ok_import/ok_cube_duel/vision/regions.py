@@ -63,6 +63,8 @@ class BattleRegions:
     RESULT_CONFIRM_BTN: Rect = (0.64, 0.83, 0.79, 0.94)
     RESULT_CONFIRM_CLICK: Point = (0.718, 0.900)
     RESULT_NEXT_BTN: Rect = (0.79, 0.83, 0.94, 0.94)
+    # 定制版增量（失败自动重开）：失败结算页「再次挑战」按文案搜索，不写死坐标
+    RESULT_RETRY_SEARCH: Rect = (0.20, 0.76, 0.82, 0.98)
 
     # Battle-start special effect popup ("点击任意空白处继续") & top-left icon & tutorial modal ("X")
     WEATHER_ICON_LABEL: Rect = (0.04, 0.06, 0.16, 0.12)

@@ -67,6 +67,22 @@ ANDROID_RETARGET_TIMEOUT = 8    # 无血条时重锁定耐心 3 -> 8 秒
 ANDROID_RETARGET_RETRY = 6      # 重锁定失败后先重试一次再退出战斗
 ANDROID_NO_ENEMY_EXIT = 4.0     # 连续无敌人退出窗口 2 -> 4 秒
 ANDROID_FRAME_DEAD_MAX = 20     # 整帧全黑(抓屏故障)最多坚持秒数, 超过走正常判定
+# ---- 顶部 boss 名字条兜底(辅助证据, 不是找怪的判据) ----
+# 场景: 云游戏里中键丢包 -> 只按一次就以为"锁上了", 而 has_target 读的是锁定金圈,
+# 于是金圈不来、红血条又被技能特效/串流压缩盖住(has_health_bar 还要求恰好 1 块),
+# 连续 6 秒读不到就 reset_to_false 脱战, 角色站桩被打死。
+# 这条兜底只看"顶部 boss 名字条还在不在": 有名字条 = 这一场没打完, 只用来阻止提前脱战,
+# 不参与进战/找怪, 也不会让角色主动开打。
+# 默认关闭(2026-12-26 按用户要求改为开关): 「设置→云游戏→战斗判定→顶部Boss文字兜底」。
+BOSS_BANNER_BOX = (1269 / 3840, 40 / 2160, 2533 / 3840, 152 / 2160)
+# boss 名字是浅色低饱和文字; 阈值按占框像素比给, 纯场景/天空基本为 0。
+# 换算下来约等于「框里出现 3 个汉字以上」的文字量, 低于它(单个 kr 水印之类)不算。
+BOSS_BANNER_TEXT_RATIO = 0.010
+# 检图节流: 只在临界点附近才会走到, 2 秒一次足够, 也避免逐帧算掩膜。
+BOSS_BANNER_INTERVAL = 2.0
+# 上限: 只有名字条一项证据时最多续命这么久, 之后照常脱战 —— 防止某个常驻 UI
+# 文字把战斗判据永远撑住(表现为怪死了也不去拾取)。
+BOSS_BANNER_MAX_HOLD = 20.0
 
 
 class CombatCheck(BaseWWTask):
@@ -242,6 +258,8 @@ class CombatCheck(BaseWWTask):
         self._cloud_health_lost_at = 0
         self._no_enemy_since = 0
         self._cloud_check_false_since = 0
+        self._boss_banner_hit = False
+        self._boss_banner_since = 0
         self.last_in_realm_not_combat = 0
         self.has_lavitator = False
         self.can_break = False
@@ -515,6 +533,14 @@ class CombatCheck(BaseWWTask):
                 return self.scene.set_in_combat()
             has_health = self.check_health_bar()
             if has_health:
+                self._no_enemy_since = 0
+                self._target_retried_this_episode = False
+                self.target_lost_give_up = False
+            elif self.boss_banner_present():
+                # 顶部名字条还挂着, 但红色血条这一帧没读到: 串流压缩把血条切成两段、
+                # 大招特效盖住、或者中键丢包根本没锁上。按"还有敌人"处理, 别让
+                # 6 秒无敌人窗口把还在打的场判成脱战(角色站桩被打死)。
+                has_health = True
                 self._no_enemy_since = 0
                 self._target_retried_this_episode = False
                 self.target_lost_give_up = False
@@ -916,6 +942,76 @@ class CombatCheck(BaseWWTask):
 
     def check_health_bar(self):
         return self.has_health_bar() or self.is_boss()
+
+    def boss_banner_text_ratio(self):
+        """顶部 boss 名字条里浅色文字占框的比例; 读不到帧返回 None。
+
+        只算"这条框里有没有字", 不做语义 OCR: 云串流压缩下名字笔画会糊,
+        逐帧 OCR 又贵又不稳; 而"中央顶部这条框里出现浅色低饱和文字"本身
+        已经足够稀罕 —— 非 boss 战时这里是天空或场景。
+        """
+        frame = getattr(self, 'frame', None)
+        if frame is None or getattr(frame, 'size', 0) == 0:
+            return None
+        box = self.box_of_screen(*BOSS_BANNER_BOX, hcenter=True, vcenter=True)
+        crop = box.crop_frame(frame)
+        if crop is None or getattr(crop, 'size', 0) == 0 or getattr(crop, 'ndim', 0) != 3:
+            return None
+        if crop.shape[1] > 960:
+            scale = 960 / crop.shape[1]
+            crop = cv2.resize(crop, (960, max(1, int(crop.shape[0] * scale))))
+        pixels = crop.astype(np.int16)
+        max_channel = pixels.max(axis=2)
+        min_channel = pixels.min(axis=2)
+        mask = (max_channel >= 185) & ((max_channel - min_channel) <= 45)
+        return float(np.count_nonzero(mask)) / mask.size
+
+    def boss_banner_enabled(self):
+        """「云游戏→顶部Boss文字兜底」开关; 读不到一律按关闭处理。
+
+        默认关闭(用户 2026-12-26 决定): 这条判据只当辅助, 想用的人在
+        「设置→云游戏→战斗判定」自己打开; 关着时完全退回旧判据。
+        """
+        try:
+            from ok import og
+            executor = getattr(og, 'executor', None)
+            global_config = getattr(executor, 'global_config', None) if executor is not None else None
+            if global_config is None:
+                return False
+            cloud = global_config.get_config('云游戏') or {}
+            if isinstance(cloud, dict):
+                return bool(cloud.get('顶部Boss文字兜底', False))
+        except Exception as exc:
+            logger.debug(f'boss banner config read failed: {exc}')
+        return False
+
+    def boss_banner_present(self):
+        """顶部 boss 名字条还在 -> 这一场没打完。
+
+        只作辅助证据: 不参与找怪、不会让角色主动开打, 只用来阻止"中键丢包 +
+        血条被盖住"导致的提前脱战。带节流和最长续命时间, 防止某个常驻 UI
+        文字把战斗判据永远撑住。默认关闭, 由「顶部Boss文字兜底」开关控制。
+        """
+        if not self.boss_banner_enabled():
+            return False
+        if not (self.is_browser() or self.is_adb()):
+            return False
+        now = time.time()
+        if now - getattr(self, '_boss_banner_checked_at', 0.0) < BOSS_BANNER_INTERVAL:
+            return getattr(self, '_boss_banner_hit', False)
+        self._boss_banner_checked_at = now
+        ratio = self.boss_banner_text_ratio()
+        hit = ratio is not None and ratio >= BOSS_BANNER_TEXT_RATIO
+        if hit:
+            since = getattr(self, '_boss_banner_since', 0.0) or now
+            self._boss_banner_since = since
+            if now - since > BOSS_BANNER_MAX_HOLD:
+                logger.info(f'boss banner held too long ({now - since:.1f}s), give up')
+                hit = False
+        if hit != getattr(self, '_boss_banner_hit', False):
+            logger.info(f'boss banner {"found" if hit else "gone"} ratio={ratio}')
+        self._boss_banner_hit = hit
+        return hit
 
     def keep_boss_text_white(self):
         cropped = self.boss_lv_box.crop_frame(self.frame)

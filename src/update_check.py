@@ -48,7 +48,7 @@ DOWNLOADS = (
 )
 
 # 定制版当前版本。发布新版本时改这里（与 git tag / releases/<tag>.md 保持一致）。
-CURRENT_VERSION = 'v1.10.24'
+CURRENT_VERSION = 'v1.10.25'
 
 CACHE_TTL_SECONDS = 30 * 60
 REQUEST_TIMEOUT_SECONDS = 15
