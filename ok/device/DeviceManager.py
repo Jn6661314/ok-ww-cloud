@@ -135,6 +135,8 @@ class DeviceManager:
         self._cloud_device_selected = False
         # 已经最大化过的投屏窗口(hwnd), 避免反复抢用户窗口。
         self._phone_mirror_maximized_hwnd = 0
+        # 云游戏窗口(浏览器): 不最大化、不裁工具条, 见 set_stream_window 的 cloud 参数。
+        self.phone_mirror_cloud = False
         # MuMu 网桥模式 adb 自动发现的结果缓存 {模拟器名: (serial or None, 时间戳)}。
         # 没有缓存时每次设备刷新都会 arp + 逐 IP 端口探测, 把设备列表拖慢几十秒。
         self._bridge_cache = {}
@@ -303,7 +305,7 @@ class DeviceManager:
     #   1. 远控软件不处理窗口消息(PostMessage 打到它窗口上不会转发), 必须用 Pynput;
     #   2. 窗口客户区必须是 16:9 且画面铺满, 否则坐标换算和识图会整体偏移。
     # ------------------------------------------------------------------
-    def set_stream_window(self, title, force_pynput=True, phone=False):
+    def set_stream_window(self, title, force_pynput=True, phone=False, cloud=False):
         """把窗口标题匹配 ``title`` 的远控/串流窗口当作 windows 设备。
 
         Args:
@@ -314,6 +316,10 @@ class DeviceManager:
             phone: True 表示窗口里是**安卓手机**画面(NectarLink 手机投屏)。抓屏与输入
                    仍走 windows 链路(抓窗口 + 真实键鼠点击, 由投屏软件转到手机), 但设备
                    会打上 ``phone_mirror`` 标记, 让任务侧按安卓端处理(编队识别/切人等)。
+            cloud: True 表示窗口是**浏览器里的云游戏**(如云·鸣潮 + 安卓 UA)。与 NectarLink
+                   的区别是画面比例与尺寸由网页自己决定: 不能把窗口最大化(最大化后网页
+                   视口不变, 抓到的帧是大窗口、游戏画面只占左上角), 也不该按投屏软件
+                   的"手机画面矩形"去裁工具条。
 
         Returns:
             bool: 是否成功切换。
@@ -337,6 +343,8 @@ class DeviceManager:
         self.stream_window_mode = True
         # 手机投屏: 窗口里是安卓手机画面, 任务侧要按安卓端处理。
         self.phone_mirror_mode = bool(phone)
+        # 云游戏(浏览器窗口): 不做窗口最大化, 画面就是整块网页。
+        self.phone_mirror_cloud = bool(phone) and bool(cloud)
         if phone:
             # 配置热更新重新打开投屏: 之前的云游戏选择已经作废, 允许刷新把
             # preferred 从残留的 browser 纠正回投屏设备。
@@ -427,6 +435,7 @@ class DeviceManager:
         # 清掉远控/手机投屏窗口标记; 内置引擎状态单独保留, 由上层按模式处理。
         self.stream_window_mode = False
         self.phone_mirror_mode = False
+        self.phone_mirror_cloud = False
         self._stream_window_backup = None
         logger.info('stream window mode disabled, restored default PC client config')
         return True
@@ -533,6 +542,30 @@ class DeviceManager:
             return True
         except Exception as e:
             logger.warning(f'投屏窗口最大化失败(不影响使用): {e}')
+            return False
+
+    def strip_cloud_window_title_bar(self):
+        """(保留给支持的窗口)去掉原生标题栏/边框, 让客户区就是整块窗口。
+
+        注意: 浏览器(Edge/Chrome --app)的标题栏是 Chromium **客户端装饰**,
+        不在窗口样式里, SetWindowLong 动不了它 —— 云游戏窗口那条标题栏由抓屏层
+        按几何裁掉(``PhoneMirrorCaptureMethod.cloud_window``), 这里只处理带原生
+        标题栏的窗口。失败不影响继续用。
+        """
+        window = self.hwnd_window
+        hwnd = getattr(window, 'hwnd', 0)
+        if not hwnd or getattr(self, '_cloud_title_bar_hidden_hwnd', 0) == hwnd:
+            return True
+        try:
+            from ok.util.window import hide_title_bar
+            ok = hide_title_bar(hwnd)
+            if ok:
+                self._cloud_title_bar_hidden_hwnd = hwnd
+                window.do_update_window_size()
+                logger.info(f'云游戏窗口已去掉标题栏: 客户区 {window.width}x{window.height}')
+            return ok
+        except Exception as e:
+            logger.warning(f'云游戏窗口去标题栏失败(不影响使用): {e}')
             return False
 
     def refresh(self):
@@ -1550,7 +1583,13 @@ class DeviceManager:
                         self.refresh_desktop_phone_mirror_hwnd()
                         # 最大化后 NectarLink 不再自动改窗口尺寸, 画面尺寸稳定,
                         # 归一化后的帧尺寸也就恒定(模板不用反复重载)。
-                        self.maximize_phone_mirror_window()
+                        # 云游戏(浏览器)例外: 最大化只把浏览器窗口拉满, 网页视口仍是
+                        # 启动时的大小, 抓到的帧会变成"大窗口 + 左上角一小块游戏画面",
+                        # 模板与坐标换算全部失效, 所以这里跳过。
+                        if not getattr(self, 'phone_mirror_cloud', False):
+                            self.maximize_phone_mirror_window()
+                        # 云游戏窗口: 标题栏是浏览器自己画的(Chromium 客户端装饰),
+                        # 去不掉也不该去; 抓屏层按几何把这条裁掉(cloud_window)。
                 else:
                     # 远控窗口一般带标题栏(甚至可能有黑边), 传一个 16:9 参考尺寸后
                     # find_hwnd 会先在窗口内部找 16:9 的画面区域, HwndWindow 也会按
@@ -1564,6 +1603,11 @@ class DeviceManager:
                                  hwnd_class=self.windows_capture_config.get('hwnd_class'),
                                  top_hwnd_class=self.windows_capture_config.get('top_hwnd_class'))
             self.use_windows_capture()
+            if getattr(self, 'phone_mirror_cloud', False) and getattr(
+                    self.capture_method, 'cloud_window', None) is not None:
+                # 投屏抓屏层: 帧里那条浏览器标题栏按几何裁掉(见
+                # PhoneMirrorCaptureMethod._cloud_picture_rect)。
+                self.capture_method.cloud_window = True
             if getattr(self, 'phone_mirror_engine_mode', False) and PhoneMirrorInteraction is not None:
                 # 内置引擎: 点击直接发给手机, 不用真实鼠标, 也不需要窗口在前台。
                 if not isinstance(self.interaction, PhoneMirrorInteraction):

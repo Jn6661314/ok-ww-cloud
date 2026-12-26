@@ -238,6 +238,35 @@ def find_overlay_hwnds(main, top_hwnd_class):
     return expand_clickable_hwnds(sort_hwnds_top_to_bottom(overlays + [main]), main.hwnd, top_hwnd_class)
 
 
+def hide_title_bar(hwnd):
+    """去掉窗口的标题栏/边框, 让客户区就是整块窗口。
+
+    云游戏(浏览器)窗口需要这样做: 抓屏抓到的是**整个窗口**(含标题栏),
+    带着标题栏的帧比例和画面区都对不上, 模板匹配会整体偏移。
+    去掉标题栏后客户区 == 窗口, 帧就是网页本身。
+    """
+    try:
+        current_style = win32gui.GetWindowLong(hwnd, win32con.GWL_STYLE)
+        if not current_style & win32con.WS_CAPTION:
+            return True
+        new_style = current_style & ~(win32con.WS_CAPTION | win32con.WS_THICKFRAME
+                                      | win32con.WS_BORDER | win32con.WS_DLGFRAME)
+        win32gui.SetWindowLong(hwnd, win32con.GWL_STYLE, new_style)
+        win32gui.SetWindowPos(hwnd, None, 0, 0, 0, 0,
+                              win32con.SWP_FRAMECHANGED | win32con.SWP_NOMOVE
+                              | win32con.SWP_NOSIZE | win32con.SWP_SHOWWINDOW)
+        time.sleep(0.05)
+        updated_style = win32gui.GetWindowLong(hwnd, win32con.GWL_STYLE)
+        if not updated_style & win32con.WS_CAPTION:
+            logger.info(f"Title bar hidden for window '{hwnd}'.")
+            return True
+        logger.info(f"Failed to hide title bar for window '{hwnd}'.")
+        return False
+    except Exception as e:
+        logger.warning(f"Error hiding title bar for window '{hwnd}': {e}")
+        return False
+
+
 def show_title_bar(hwnd):
     try:
         current_style = win32gui.GetWindowLong(hwnd, win32con.GWL_STYLE)

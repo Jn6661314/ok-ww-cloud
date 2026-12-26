@@ -490,7 +490,7 @@ android_config_option = ConfigOption('MuMu 安卓 Config', {
        '远控串流Enable': {'group': '远程串流'},
        'Preset': {'type': 'drop_down',
                   'options': ['Manual', 'Moonlight', 'UU远程', 'ToDesk', '向日葵', 'Parsec',
-                              'NectarLink 手机投屏'], 'group': '远程串流'},
+                              'NectarLink 手机投屏', '云鸣潮 安卓UA'], 'group': '远程串流'},
        'Window Title': {'group': '远程串流'},
        'Force Pynput': {'group': '远程串流'},
    },
@@ -516,7 +516,7 @@ android_config_option = ConfigOption('MuMu 安卓 Config', {
        '下载手机端': '点击打开网盘, 下载 NectarLink 的 Android 客户端',
        '手机端下载地址': '手机端客户端的下载地址(网盘分享, 含提取码)',
        '远控串流Enable': '开启后设备下拉里只列出标题匹配的远控/串流窗口, 鸣潮 PC 客户端不再出现; 改完立即生效, 不用重启, 关掉会自动恢复 PC 客户端。要求被控电脑游戏全屏 16:9、远控窗口客户区也 16:9 且画面铺满',
-       'Preset': '选软件后用内置窗口标题预设。Moonlight 匹配串流窗口「<主机名> - Moonlight」; 选「NectarLink 手机投屏」时窗口里是安卓画面, 编队识别按安卓端处理; Manual 时用下面的 Window Title',
+       'Preset': '选软件后用内置窗口标题预设。Moonlight 匹配串流窗口「<主机名> - Moonlight」; 选「NectarLink 手机投屏」时窗口里是安卓画面, 编队识别按安卓端处理; 选「云鸣潮 安卓UA」时窗口是云·鸣潮网页云游戏的手机端画面(用安卓 UA 打开), 同样按安卓端处理; Manual 时用下面的 Window Title',
        'Window Title': '窗口标题关键字(正则, 忽略大小写), 如 UU远程 或 ToDesk|SunloginClient|Parsec',
        'Force Pynput': '远控软件基本不处理窗口消息(PostMessage), 必须用真实键鼠事件, 保持开启',
    }, show_at_tab=True, icon='monitor')

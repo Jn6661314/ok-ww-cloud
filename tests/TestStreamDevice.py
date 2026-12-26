@@ -59,6 +59,15 @@ class ConfigTest(unittest.TestCase):
     def test_my_app_still_globals(self):
         self.assertEqual(config.config['my_app'], ['src.globals', 'Globals'])
 
+    def test_preset_dropdown_lists_cloud_phone(self):
+        # 预设必须真的出现在配置下拉里, 否则用户根本选不到这条路。
+        option = next(o for o in config.config['global_configs']
+                      if o.name == stream_window.STREAM_CONFIG_NAME)
+        options = option.config_type['Preset']['options']
+        self.assertIn('云鸣潮 安卓UA', options)
+        self.assertIn('NectarLink 手机投屏', options)
+        self.assertIn('云鸣潮 安卓UA', option.config_description['Preset'])
+
 
 class SettingsTest(unittest.TestCase):
 
@@ -117,6 +126,29 @@ class ApplyTest(unittest.TestCase):
         config = self._global_config(True, '', preset='NectarLink 手机投屏')
         self.assertTrue(stream_window.apply_stream_window(config, manager))
         self.assertTrue(manager.set_stream_window.call_args.kwargs['phone'])
+
+    def test_cloud_android_ua_preset_marks_phone(self):
+        # 云·鸣潮 + 安卓 UA: 网页云游戏出的是手机端画面, 同样走安卓分支。
+        manager = Mock()
+        manager.set_stream_window.return_value = True
+        config = self._global_config(True, '', preset='云鸣潮 安卓UA')
+        self.assertTrue(stream_window.apply_stream_window(config, manager))
+        self.assertTrue(manager.set_stream_window.call_args.kwargs['phone'])
+        # 标题正则要能命中浏览器窗口标题「云·鸣潮 - Wuthering Waves」。
+        title = manager.set_stream_window.call_args.args[0]
+        self.assertEqual(title, stream_window.preset_title('云鸣潮 安卓UA'))
+        self.assertIsNotNone(re.compile(title, re.I).search('云·鸣潮 - Wuthering Waves'))
+
+    def test_non_phone_presets_stay_pc(self):
+        # 回归: 变成集合判断后, 普通远控预设绝不能被误判成手机。
+        for preset in ('Manual', 'Moonlight', 'UU远程', 'ToDesk', '向日葵', 'Parsec', '', None):
+            self.assertFalse(stream_window.is_phone_mirror(preset), preset)
+
+    def test_phone_presets_are_exactly_the_two(self):
+        self.assertTrue(stream_window.is_phone_mirror('NectarLink 手机投屏'))
+        self.assertTrue(stream_window.is_phone_mirror('云鸣潮 安卓UA'))
+        self.assertEqual(stream_window.PHONE_MIRROR_PRESETS,
+                         {'NectarLink 手机投屏', '云鸣潮 安卓UA'})
 
     def test_without_device_manager(self):
         self.assertFalse(stream_window.apply_stream_window(self._global_config(True, 'UU远程'), None))

@@ -45,16 +45,36 @@ TITLE_PRESETS = {
     # NectarLink 的手机投屏窗口标题是「<设备名> · NectarLink」
     # (见 desktop/app/qml/MirrorWindow.qml 的 title 属性)。
     'NectarLink 手机投屏': NECTARLINK_WINDOW_PATTERN.pattern,
+    # 云·鸣潮网页云游戏的窗口标题是「云·鸣潮 - Wuthering Waves」。
+    # 用安卓 UA 打开时网页渲染的是**手机端**画面(虚拟摇杆/触控技能键),
+    # 等于一台不用真手机的投屏设备, 所以同样按安卓端处理。
+    '云鸣潮 安卓UA': r'云\s*[·・.]?\s*鸣潮|Cloud\s*[·・.]?\s*Wuthering',
 }
 
-# 手机投屏(NectarLink)预设名。这个模式下窗口代表的是**手机**而不是被控电脑,
+# 手机投屏预设名。这些模式下窗口代表的是**手机**而不是被控电脑,
 # 因此设备要按安卓端处理(编队识别/切人键位/大世界判定都走安卓分支)。
 PHONE_MIRROR_PRESET = 'NectarLink 手机投屏'
+# 云·鸣潮 + 安卓 UA: 网页云游戏出来的就是手机端画面, 与真机投屏同一个分支。
+CLOUD_PHONE_PRESET = '云鸣潮 安卓UA'
+# 云游戏预设: 窗口是**浏览器**, 画面比例/尺寸由网页自己决定。
+# 三个差别必须单独处理, 否则整条链路会错:
+#   1. 不能像 NectarLink 那样把窗口最大化 —— 浏览器最大化后网页视口仍旧是
+#      启动时设定的 800x427, 抓到的帧是 2560x1600 的大窗口(游戏画面只占左上角),
+#      所有模板/坐标换算全部失效;
+#   2. 画面区不是"窗口里的手机画面矩形", 就是整块网页, 不需要裁工具条;
+#   3. 窗口尺寸由浏览器窗口决定, 用户拖一下就会变, 不做尺寸强制。
+CLOUD_PHONE_PRESETS = frozenset({CLOUD_PHONE_PRESET})
+PHONE_MIRROR_PRESETS = frozenset({PHONE_MIRROR_PRESET, CLOUD_PHONE_PRESET})
 
 
 def is_phone_mirror(preset) -> bool:
     """该预设是否为「手机投屏」(窗口里是安卓手机画面)。"""
-    return str(preset or '').strip() == PHONE_MIRROR_PRESET
+    return str(preset or '').strip() in PHONE_MIRROR_PRESETS
+
+
+def is_cloud_phone(preset) -> bool:
+    """该预设是否为「云游戏 + 安卓 UA」(窗口是浏览器, 不是投屏软件)。"""
+    return str(preset or '').strip() in CLOUD_PHONE_PRESETS
 
 
 def preset_title(preset) -> str:
@@ -106,6 +126,18 @@ def stream_window_phone_mode(global_config):
         return False
 
 
+def stream_window_cloud_mode(global_config):
+    """当前预设是否为「云游戏(浏览器窗口)」; 供 DeviceManager 跳过窗口最大化。"""
+    if global_config is None:
+        return False
+    try:
+        option = global_config.get_config(STREAM_CONFIG_NAME)
+        return is_cloud_phone(option.get('Preset'))
+    except Exception as e:
+        logger.debug(f'read stream window cloud mode failed: {e}')
+        return False
+
+
 def apply_stream_window(global_config=None, device_manager=None, title=None, phone=None):
     """把远控/串流窗口切换成当前设备; 未启用或配置不全时返回 False。
 
@@ -132,6 +164,7 @@ def apply_stream_window(global_config=None, device_manager=None, title=None, pho
         title = config_title
     if phone is None:
         phone = stream_window_phone_mode(global_config)
+    cloud = stream_window_cloud_mode(global_config)
     if device_manager is None:
         logger.warning('远控/串流窗口: 取不到 device_manager, 跳过。')
         return False
@@ -142,16 +175,23 @@ def apply_stream_window(global_config=None, device_manager=None, title=None, pho
     # 未填标题也启用: 进入"列出所有窗口"模式, 让用户在设备下拉里手动选远控窗口,
     # 而不是静默退回默认 PC 客户端(那样下拉里根本看不到远控窗口)。
     try:
-        ok = setter(title or None, force_pynput=force_pynput, phone=phone)
+        ok = setter(title or None, force_pynput=force_pynput, phone=phone, cloud=cloud)
     except TypeError:
-        # 旧版 DeviceManager 没有 phone 参数(框架未升级时), 退回普通远控模式。
-        ok = setter(title or None, force_pynput=force_pynput)
+        try:
+            # 框架没有 cloud 参数(未升级时): 云游戏窗口会退回"最大化"处理。
+            ok = setter(title or None, force_pynput=force_pynput, phone=phone)
+        except TypeError:
+            # 旧版 DeviceManager 没有 phone 参数(框架未升级时), 退回普通远控模式。
+            ok = setter(title or None, force_pynput=force_pynput)
     if not ok:
         return False
     if phone:
-        logger.info('远控/串流窗口模式已启用: NectarLink 手机投屏(安卓端)。'
-                    '画面抓自投屏窗口, 点击会由 NectarLink 转到手机屏幕; '
-                    '编队识别与切人按安卓端处理。请确认投屏窗口里是鸣潮画面。')
+        logger.info('远控/串流窗口模式已启用: 手机画面(安卓端, 真机投屏或云鸣潮安卓 UA)。'
+                    '画面抓自该窗口, 键位按触点点出去; '
+                    '编队识别与切人按安卓端处理。请确认窗口里是鸣潮手机端画面。')
+        if cloud:
+            logger.info('云游戏窗口(浏览器): 不做窗口最大化、不裁工具条, '
+                        '请把浏览器窗口比例保持在手机画面比例(约 1.875:1)。')
         return True
     if title:
         logger.info(f'远控/串流窗口模式已启用: 标题匹配 "{title}", 输入方式 '
