@@ -754,6 +754,50 @@ class BaseCombatTask(CombatCheck):
         self.log_info('手机投屏: 大招动画开始，暂停普攻/切人')
         return self.phone_mirror_wait_liberation_end()
 
+    def phone_mirror_button_state(self, key):
+        """投屏按钮现在是不是"亮着可用"——返回 (state, info)。
+
+        为什么不用模板分数: 实测同一个技能图标, 就绪时 0.99, 进了冷却遮罩只剩
+        0.507 并偏 8 dev px, 任何固定阈值都会在两种状态里错一种; 而"整体被压暗"
+        这件事本身稳定得多(同状态噪声 <= 0.02), 见 src/android_skill_state.py。
+        """
+        from src import android_skill_state as sks
+        if not _is_phone_mirror(self):
+            return sks.UNKNOWN, {'reason': '不是手机投屏'}
+        try:
+            from src import phone_mirror_keymap as km
+            point = km.lookup(key)
+        except Exception as e:
+            return sks.UNKNOWN, {'reason': f'读键位失败 {e}'}
+        if point is None:
+            return sks.UNKNOWN, {'reason': f'键位 {key} 没校准'}
+        frame = None
+        executor = getattr(self, 'executor', None)
+        if executor is not None:
+            try:
+                frame = executor.nullable_frame()
+            except Exception:
+                frame = None
+        if frame is None:
+            frame = getattr(self, 'frame', None)
+        if frame is None:
+            return sks.UNKNOWN, {'reason': '没有画面'}
+        trackers = getattr(self, '_pm_button_trackers', None)
+        if trackers is None:
+            trackers = {}
+            self._pm_button_trackers = trackers
+        tracker = trackers.get(key)
+        if tracker is None:
+            tracker = sks.SkillStateTracker(name=str(key))
+            trackers[key] = tracker
+        state, info = tracker.observe(frame, point)
+        if state != getattr(self, '_pm_button_last_state', {}).get(key):
+            self._pm_button_last_state = dict(getattr(self, '_pm_button_last_state', {}) or {},
+                                              **{key: state})
+            self.log_info(f'手机投屏: 按钮 {key} '
+                          f'{sks.describe(state, info)}')
+        return state, info
+
     def phone_mirror_press_liberation(self, key=None, press_gap=1.2):
         """投屏下按一次大招；按键不阻塞，动画监测交给主循环。
 
@@ -763,8 +807,23 @@ class BaseCombatTask(CombatCheck):
         now = time.time()
         if now - getattr(self, '_pm_lib_last_press', 0.0) < press_gap:
             return False
-        self._pm_lib_last_press = now
         key = key or self.get_liberation_key() or 'r'
+        # 按钮明显暗着(冷却/能量没满)就别点: 实测这两种状态在画面上是同一回事
+        # —— 一层半透明黑把整块压暗。省下的点击换成"再等一轮", 不会漏放:
+        # 状态一旦回到就绪, 下一轮(3.5s)就会点出去。连跳 6 次强制点一次,
+        # 万一判据在这个画面上不成立, 也不会变成整局不放。
+        try:
+            state, info = self.phone_mirror_button_state(key)
+            from src import android_skill_state as sks
+            if state == sks.COOLDOWN and getattr(self, '_pm_lib_skip_streak', 0) < 6:
+                self._pm_lib_skip_streak = getattr(self, '_pm_lib_skip_streak', 0) + 1
+                self.log_debug(f'手机投屏: 大招键 {key} 现在暗着, 这轮先不点 '
+                               f'({sks.describe(state, info)})')
+                return False
+            self._pm_lib_skip_streak = 0
+        except Exception as e:
+            self.log_debug(f'手机投屏: 大招按钮状态判定失败, 按盲点继续 {e}')
+        self._pm_lib_last_press = now
         if self.send_key(key) is False:
             self.log_warning(f'手机投屏: 大招键 {key} 未校准, 已跳过')
             return False
@@ -824,25 +883,11 @@ class BaseCombatTask(CombatCheck):
             self.switch_healer()
         self.info['Combat Count'] = self.info.get('Combat Count', 0) + 1
         try:
-            while self.in_combat():
-                logger.debug(f'combat_once loop {self.chars}')
-                current_char = self.get_current_char()
-                if current_char is None:
-                    # 角色对象还没就绪(安卓端偶发 load_chars 尚未标记当前角色),
-                    # 重新加载一次再试, 不要直接 .perform() 抛 AttributeError 打断战斗。
-                    self.log_warning('combat_once: no current char, reload chars and retry')
-                    self.load_chars()
-                    self.sleep(0.1)
-                    continue
-                if _is_phone_mirror(self):
-                    self.phone_mirror_try_liberation()
-                current_char.perform()
-            # v3.8.19: 复活弹窗交给刷声骸任务处理, 别在战斗里误判成脱战。
-            revive_popup = 'revive_confirm_hcenter_vcenter'
-            if self.find_one(revive_popup, threshold=0.8) and not self.in_team()[0]:
-                self.next_frame()
-                if self.find_one(revive_popup, threshold=0.8) and not self.in_team()[0]:
-                    self.raise_not_in_combat('combat_once ended with revive popup')
+            # 战斗期间才给浏览器按键连发(修"掉包")，见 src/browser_key_repeat.py。
+            # 只包住真正的战斗循环: 等待/收尾阶段的按键仍单发, 免得切人键连切两人。
+            from src import browser_key_repeat
+            with browser_key_repeat.combat_scope():
+                self._combat_loop()
         except CharDeadException as e:
             raise e
         except NotInCombatException as e:
@@ -852,6 +897,28 @@ class BaseCombatTask(CombatCheck):
             self.switch_healer()
         self.wait_in_team_and_world(time_out=10, raise_if_not_found=False)
         return result
+
+    def _combat_loop(self):
+        """战斗主循环（原 combat_once 的内层 while，拆出来便于包按键连发作用域）。"""
+        while self.in_combat():
+            logger.debug(f'combat_once loop {self.chars}')
+            current_char = self.get_current_char()
+            if current_char is None:
+                # 角色对象还没就绪(安卓端偶发 load_chars 尚未标记当前角色),
+                # 重新加载一次再试, 不要直接 .perform() 抛 AttributeError 打断战斗。
+                self.log_warning('combat_once: no current char, reload chars and retry')
+                self.load_chars()
+                self.sleep(0.1)
+                continue
+            if _is_phone_mirror(self):
+                self.phone_mirror_try_liberation()
+            current_char.perform()
+        # v3.8.19: 复活弹窗交给刷声骸任务处理, 别在战斗里误判成脱战。
+        revive_popup = 'revive_confirm_hcenter_vcenter'
+        if self.find_one(revive_popup, threshold=0.8) and not self.in_team()[0]:
+            self.next_frame()
+            if self.find_one(revive_popup, threshold=0.8) and not self.in_team()[0]:
+                self.raise_not_in_combat('combat_once ended with revive popup')
 
     def run_in_circle_to_find_echo(self, circle_count=3):
         """通过绕圈移动来尝试拾取声骸。
@@ -1179,8 +1246,25 @@ class BaseCombatTask(CombatCheck):
                         # 手游队伍栏头像会随出战角色换位置, 固定键切过去常常是别人,
                         # 之后就会拿错角色的连招轴打 —— 用户看到的"乱打"。
                         avatar_tries += 1
-                        self._android_current_index = switch_to.index
                         last_click = now
+                        # 点出去 != 游戏收到了。触点没命中/被特效顶掉时这一下是静默
+                        # 失败的, 以前点完就把 _android_current_index 改成目标角色,
+                        # 下面 is_adb() 分支又无条件采信这个下标, 于是"没切过去"
+                        # 也照样报成功 —— 后面用错角色的连招轴打怪。
+                        # 现在改成"点完再识别一次确认", 时间窗写法见
+                        # BaseWWTask.android_confirm_switch。
+                        verdict = self.android_confirm_switch(switch_to.index, timeout=1.2)
+                        if verdict is False:
+                            logger.warning(
+                                f'switch_next_char: 点头像没切到 {switch_to}, 不推进下标'
+                                f'(仍是 {getattr(self, "_android_current_index", 0)}), 重试')
+                            self.sleep(0.15)
+                            continue
+                        if verdict is None:
+                            self.log_debug(
+                                f'switch_next_char: 切人动画期间队伍栏未刷新, 先按已切到 '
+                                f'{switch_to} 处理, 随后由 in_team 复核')
+                        self._android_current_index = switch_to.index
                         self.sleep(0.05)
                         continue
                     if self.is_adb():
@@ -1200,6 +1284,13 @@ class BaseCombatTask(CombatCheck):
                             logger.warning(
                                 f'switch_next_char(android): 切人键 {switch_key} 没发出去, '
                                 f'不推进当前角色下标(仍是 {getattr(self, "_android_current_index", 0)})')
+                            continue
+                        # 发出去也要验: 键位映射是按编队推导的, 两个键可能落在同一个
+                        # 头像上, 发成功不等于切成功。验不过就换另一颗键, 不推进下标。
+                        if self.android_confirm_switch(switch_to.index, timeout=0.9) is False:
+                            logger.warning(
+                                f'switch_next_char(android): 切人键 {switch_key} 按下后队伍栏仍是 '
+                                f'{self.android_current_char_name()}, 换另一颗键重试')
                             continue
                         self._android_current_index = switch_to.index
                         self.log_debug(f'switch_next_char(android): key {switch_key}, '

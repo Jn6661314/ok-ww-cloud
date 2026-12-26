@@ -1,6 +1,7 @@
 import time
 
 from ok import TriggerTask, Logger, TaskDisabledException
+from src import browser_key_repeat
 from src.char.CharFactory import char_names
 from src.scene.WWScene import WWScene
 from src.task.BaseCombatTask import BaseCombatTask, NotInCombatException, CharDeadException
@@ -98,6 +99,16 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
         if not self.use_liberation and not self.in_world():  # 仅大世界生效
             self.use_liberation = True
         combat_start = time.time()
+        ret = self._auto_combat_loop(combat_start)
+        if ret:
+            self.combat_end()
+            self.switch_healer()
+        return ret
+
+    @browser_key_repeat.combat_scoped
+    def _auto_combat_loop(self, combat_start):
+        """自动战斗主循环（战斗作用域内，浏览器按键按配置连发）。"""
+        ret = False
         switched_to_healer = False
         try:
             while self.in_combat():
@@ -141,9 +152,6 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
             logger.exception(f'auto_combat_task_failed: {e}')
             self.reset_auto_combat('auto combat failed')
             return False
-        if ret:
-            self.combat_end()
-            self.switch_healer()
         return ret
 
     def realm_perform(self):

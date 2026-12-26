@@ -7,6 +7,17 @@ from ok.util.logger import Logger
 
 logger = Logger.get_logger(__name__)
 
+
+def _key_repeat_plan():
+    """战斗期间按配置把一次按键拆成几下。取不到策略模块时退回单发。"""
+    try:
+        from src import browser_key_repeat
+        return browser_key_repeat.plan()
+    except Exception as exc:  # 策略层出问题不该让按键失效
+        logger.debug(f'browser key repeat unavailable: {exc}')
+        return 1, 0.0
+
+
 class BrowserInteraction(BaseInteraction):
     # 云游戏页面真实锁定指针时, SDK 会把单次 mousemove 的位移钳到 ±127px;
     # 超过的差值不会补上, 于是点击会一路偏移。按住"每步不超过 100px"分步派发,
@@ -86,10 +97,16 @@ class BrowserInteraction(BaseInteraction):
 
     def send_key(self, key, down_time=0.02):
         mapped_key = self._map_key(key)
-        logger.debug(f'BrowserInteraction send_key {key}')
+        count, gap = _key_repeat_plan()
+        logger.debug(f'BrowserInteraction send_key {key} x{count}')
 
         async def _act():
-            await self.capture.page.keyboard.press(mapped_key, delay=down_time * 1000)
+            for index in range(count):
+                await self.capture.page.keyboard.press(mapped_key, delay=down_time * 1000)
+                if index < count - 1 and gap:
+                    # 两次之间留缝: CDP 连着发同一条 keyDown/keyUp, 页面侧的事件循环
+                    # 可能把它们合并成一次, 合了就等于没重复。
+                    await asyncio.sleep(gap)
 
         self._run_action(_act())
 

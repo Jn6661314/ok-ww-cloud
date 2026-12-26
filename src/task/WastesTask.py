@@ -21,6 +21,7 @@ from dataclasses import replace
 import cv2
 
 from ok import Logger
+from src import browser_key_repeat
 from src.coco_battle import coco_battle_enabled, note_coco_battle_disabled
 from src.endgame.axis_catalog import MODE_WASTES, build_catalog
 from src.endgame.characters import DUAL_MODES, ELEMENT_ZH, ROVER, ROVER_FORM_ZH, member_zh, team_zh
@@ -702,6 +703,7 @@ class WastesTask(WWOneTimeTask, BaseCombatTask):
             self.sleep(0.4)
         return None
 
+    @browser_key_repeat.combat_scoped
     def combat_loop(self):
         started = time.time()
         while time.time() - started < COMBAT_TIME_OUT:
