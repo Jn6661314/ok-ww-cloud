@@ -8,10 +8,13 @@
 * :mod:`kuro_map_data` —— 库街区公开地图接口的点位抓取与本地缓存。
 * :mod:`game_map` —— 库街区点位 -> 游戏大地图点击像素（P1，实机验证过的换算）。
 * :mod:`map_click` —— 开图 / 钉缩放 / 定位箭头 / 平移 / 点击的执行层（P2，实机验收）。
+* :mod:`teleport` —— 信标（传送锚点）数据与「最近信标」（P3-③）。
+* :mod:`route` —— 「走过去还是先传送到信标再走」的路线规划与执行（P3-④）。
 
 P0 只做「读数」和「数据」，不碰游戏输入、不注册任务，任何一步失败都不影响现有功能。
 P1 补上「知道坐标怎么落到大地图哪个像素」，同样不注册任务。
 P2 补上「在真实缩放与视口下把这个像素点准」，仍然不注册任务。
+P3 补上「传送到信标」与「按总路长挑信标」，同样不注册任务。
 """
 
 from .hud_layout import (
@@ -64,6 +67,18 @@ from .teleport import (
     nearest_beacon,
     parse_layer,
     probe_cache_dirs,
+)
+from .route import (
+    LANDING_TOLERANCE,
+    TELEPORT_GAIN,
+    WALK_THRESHOLD,
+    RoutePlan,
+    RouteResult,
+    go as go_route,
+    pick_point,
+    plan_route,
+    run_route,
+    search_points,
 )
 
 try:  # 取点执行层要 cv2；缺了只少 P2 能力，不影响 P0/P1
@@ -148,6 +163,16 @@ __all__ = [
     'nearest_beacon',
     'parse_layer',
     'probe_cache_dirs',
+    'LANDING_TOLERANCE',
+    'TELEPORT_GAIN',
+    'WALK_THRESHOLD',
+    'RoutePlan',
+    'RouteResult',
+    'go_route',
+    'pick_point',
+    'plan_route',
+    'run_route',
+    'search_points',
     'MAX_OUT_PIXELS_PER_UNIT',
     'MAX_IN_PIXELS_PER_UNIT',
     'COORD_READOUT_BOX',

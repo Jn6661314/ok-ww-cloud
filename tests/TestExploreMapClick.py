@@ -289,6 +289,39 @@ class TestMapClickerLoop(unittest.TestCase):
         self.assertIsNone(result)
         self.assertEqual(task.clicks, [])
 
+    def test_cross_map_target_needs_many_pans_and_still_lands(self):
+        """跨图目标（P3-④ 实测 9414 单位）要 10 步平移，旧的 4 步上限到不了。"""
+        task = FakeTask()
+        clicker = MapClicker(task)
+        units = 3400.0 / MAX_OUT_PIXELS_PER_UNIT     # 目标是 3400px 外 → 380px/步 需 9 步
+        result = clicker.click_world((0.0, 0.0), (units, 0.0))
+        self.assertIsNotNone(result)
+        self.assertGreaterEqual(len(result.pans), 8)
+        self.assertAlmostEqual(result.px, SAFE_BOX[2], delta=3.0)
+        self.assertEqual(len(task.clicks), 1)
+
+    def test_arrow_dragged_out_of_safe_box_still_located(self):
+        """箭头被拖到可点区外（贴屏幕边）时 still 要能找到，否则跨图平移会提前丢定位。"""
+        task = FakeTask(arrow=(1540.0, 450.0))
+        clicker = MapClicker(task)
+        view = clicker.locate()
+        self.assertIsNotNone(view)
+        self.assertAlmostEqual(view.ref_x, 1540.0, delta=8.0)
+
+    def test_stuck_pan_gives_up_instead_of_looping(self):
+        """地图已经拖不动（到边界）时立刻收手，不要白拖 12 次。"""
+        class StuckTask(FakeTask):
+            def swipe(self, from_x, from_y, to_x, to_y, **_kwargs):
+                self.swipes.append((from_x, from_y, to_x, to_y))
+                # 内容不动：模拟已经拖到地图边缘
+
+        task = StuckTask()
+        clicker = MapClicker(task)
+        result = clicker.click_world((0.0, 0.0), (4000.0, 0.0))
+        self.assertIsNone(result)
+        self.assertEqual(task.clicks, [])
+        self.assertLessEqual(len(task.swipes), 2)
+
     def test_no_arrow_means_no_click(self):
         task = FakeTask(arrow=(-100.0, -100.0))  # 画面里没有箭头
         clicker = MapClicker(task)
@@ -527,6 +560,26 @@ class TestAutoReadPlayer(unittest.TestCase):
         task = FakeTask()
         task.ocr = None
         self.assertIsNone(MapClicker(task).read_player())
+
+    def test_stable_reader_accepts_two_agreeing_reads(self):
+        task = FakeTask()
+        task.ocr_boxes = [_Box('11334,-3040,28')]
+        line = MapClicker(task).read_player_stable()
+        self.assertIsNotNone(line)
+        self.assertEqual((line.x, line.y), (11334, -3040))
+
+    def test_stable_reader_prefers_candidate_near_reference(self):
+        """同一帧里既有一整行、也有一行丢字的读数时，按参照点挑对的那个。"""
+        task = FakeTask()
+        task.ocr_boxes = [_Box('11334,-3040,28'), _Box('3040,28,2026')]
+        line = MapClicker(task).read_player_stable(reference=(11334.0, -3040.0))
+        self.assertIsNotNone(line)
+        self.assertEqual((line.x, line.y), (11334, -3040))
+
+    def test_stable_reader_none_without_ocr(self):
+        task = FakeTask()
+        task.ocr = None
+        self.assertIsNone(MapClicker(task).read_player_stable())
 
     def test_click_point_reads_then_opens_then_clicks(self):
         """全自动：读坐标 → 开图（本来关着）→ 钉缩放 → 点中，坐标由 OCR 提供。"""

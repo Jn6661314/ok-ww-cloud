@@ -34,7 +34,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass
-from typing import Optional, Tuple
+from typing import List, Optional, Tuple
 
 import cv2
 import numpy as np
@@ -159,22 +159,62 @@ def name_matches(expected: str, found: Optional[str]) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def to_bgr(frame: np.ndarray) -> np.ndarray:
-    """把一帧统一成 OpenCV 的 BGR。ok-ww 的帧是 RGB，``cv2.imread`` 是 BGR。
+def to_bgr(frame: np.ndarray, prefer_swap: Optional[bool] = None) -> np.ndarray:
+    """把一帧统一成 OpenCV 的 BGR（通道顺序不确定时按「亮黄箭头」投票）。
 
-    判据：箭头是纯黄，按 BGR 解释时黄色掩膜面积应明显大于按 RGB 解释——
-    反过来就说明送进来的是 RGB。
+    云游戏的帧有两条来源（WebRTC 流 / 截图），同一台机器上这两条给的通道顺序并不
+    一致：实测 ``next_frame()`` 有时是 RGB，此时画面整体偏橙、小地图上的黄箭头变成
+    青色，于是「世界里」被当成「大地图」——按 m 白按、拖拽全落空。所以判据不能再用
+    「全图黄像素数」（暖色场景里错误顺序反而更多），而只看**已知必须是亮黄的区域**：
+    先小地图（世界里必有箭头），再可点区（大地图里才有箭头）。
+
+    ``prefer_swap`` 是上一帧的结论，两种顺序都判不出来时用它（面板盖住箭头的帧）。
     """
+    return fix_order(frame, prefer_swap)[0]
+
+
+def fix_order(frame: np.ndarray,
+              prefer_swap: Optional[bool] = None) -> Tuple[np.ndarray, bool]:
+    """同 :func:`to_bgr`，但把「这一帧是否换过通道」一起返回给调用方缓存。"""
     array = np.asarray(frame)
     if array.ndim != 3 or array.shape[2] < 3:
         raise ValueError(f'不是三通道图像：{array.shape!r}')
     if array.shape[2] > 3:
         array = array[:, :, :3]
-    as_bgr = _yellow_area(array)
-    as_rgb = _yellow_area(array[:, :, ::-1])
-    if as_rgb > as_bgr:
-        return np.ascontiguousarray(array[:, :, ::-1])
-    return np.ascontiguousarray(array)
+    direct = _arrow_score(array)
+    swapped_array = np.ascontiguousarray(array[:, :, ::-1])
+    swapped = _arrow_score(swapped_array)
+    if swapped > direct:
+        return swapped_array, True
+    if direct > swapped:
+        return np.ascontiguousarray(array), False
+    if prefer_swap:
+        return swapped_array, True
+    return np.ascontiguousarray(array), False
+
+
+def _has_arrow(bgr: np.ndarray, box: Tuple[float, float, float, float]) -> bool:
+    """``box`` 里有没有亮黄箭头（先裁再找，别为一个小角落算全图 HSV）。"""
+    if bgr is None:
+        return False
+    height, width = bgr.shape[:2]
+    x0, y0, x1, y1 = [int(round(value)) for value in box]
+    x0, y0 = max(0, x0), max(0, y0)
+    x1, y1 = min(width, x1), min(height, y1)
+    if x1 - x0 < 8 or y1 - y0 < 8:
+        return False
+    crop = bgr[y0:y1, x0:x1]
+    return find_player_arrow(crop, (0, 0, crop.shape[1], crop.shape[0])) is not None
+
+
+def _arrow_score(bgr: np.ndarray) -> int:
+    """通道顺序投票：小地图箭头（世界里必有）权重 2，可点区箭头（地图里才有）权重 1。"""
+    score = 0
+    if _has_arrow(bgr, MINIMAP_BOX):
+        score += 2
+    if _has_arrow(bgr, SAFE_BOX):
+        score += 1
+    return score
 
 
 def _yellow_area(bgr: np.ndarray) -> int:
@@ -182,6 +222,36 @@ def _yellow_area(bgr: np.ndarray) -> int:
     mask = cv2.inRange(hsv, _ARROW_HSV_LOW, _ARROW_HSV_HIGH)
     mask[:, int(bgr.shape[1] * 0.93):] = 0  # 右侧滑杆/面板不参与
     return int((mask > 0).sum())
+
+
+def find_arrow_candidates(bgr: np.ndarray,
+                         region: Tuple[float, float, float, float] = SAFE_BOX,
+                         *, trim_right: bool = True) -> List[Tuple[float, float, float]]:
+    """``region`` 里所有像玩家箭头的黄色块的 ``(x, y, area)``，按面积从大到小。
+
+    ``trim_right`` 会切掉最右侧 7%（缩放滑杆/侧栏）：那里偶尔有亮色图标。但箭头本身
+    被拖到贴右边时也在那一带，跨图平移要放宽，所以留了个开关。
+    """
+    if bgr is None:
+        return []
+    hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+    mask = cv2.inRange(hsv, _ARROW_HSV_LOW, _ARROW_HSV_HIGH)
+    if trim_right:
+        mask[:, int(bgr.shape[1] * 0.93):] = 0
+    x0, y0, x1, y1 = region
+    keep = np.zeros_like(mask)
+    keep[int(y0):int(y1), int(x0):int(x1)] = 255
+    mask = cv2.bitwise_and(mask, keep)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    count, _labels, stats, centroids = cv2.connectedComponentsWithStats(mask, 8)
+    found = []
+    for index in range(1, count):
+        area = int(stats[index][4])
+        if area < 60:
+            continue
+        found.append((float(centroids[index][0]), float(centroids[index][1]), float(area)))
+    found.sort(key=lambda item: item[2], reverse=True)
+    return found
 
 
 def find_player_arrow(bgr: np.ndarray,
@@ -192,27 +262,10 @@ def find_player_arrow(bgr: np.ndarray,
     大地图上的玩家位置——实测会算出偏移 560px 的假目标，然后在世界里乱滑。
     箭头是不对称图形，质心与「玩家真实位置」差 1~2px，实测可接受。
     """
-    if bgr is None:
+    candidates = find_arrow_candidates(bgr, region)
+    if not candidates:
         return None
-    hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
-    mask = cv2.inRange(hsv, _ARROW_HSV_LOW, _ARROW_HSV_HIGH)
-    mask[:, int(bgr.shape[1] * 0.93):] = 0
-    x0, y0, x1, y1 = region
-    keep = np.zeros_like(mask)
-    keep[int(y0):int(y1), int(x0):int(x1)] = 255
-    mask = cv2.bitwise_and(mask, keep)
-    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
-    count, _labels, stats, centroids = cv2.connectedComponentsWithStats(mask, 8)
-    best = None
-    for index in range(1, count):
-        area = int(stats[index][4])
-        if area < 60:
-            continue
-        if best is None or area > best[0]:
-            best = (area, float(centroids[index][0]), float(centroids[index][1]))
-    if best is None:
-        return None
-    return best[1], best[2], float(best[0])
+    return candidates[0]
 
 
 def find_zoom_handle(bgr: np.ndarray, track: Tuple[int, int, int, int] = ZOOM_TRACK) -> Optional[float]:
@@ -420,6 +473,7 @@ class MapClicker:
         self.center = (MAP_CENTER[0] * factor, MAP_CENTER[1] * factor)
         self.log = log or (lambda message: None)
         self._ref: Optional[Tuple[float, float]] = None
+        self._swap: Optional[bool] = None  # 上一帧的通道顺序结论，供判不出的帧沿用
 
     # -- 基础 ---------------------------------------------------------------
 
@@ -427,7 +481,9 @@ class MapClicker:
         frame = self.task.next_frame()
         if frame is None:
             return None
-        return to_bgr(frame)
+        bgr, swapped = fix_order(frame, self._swap)
+        self._swap = swapped
+        return bgr
 
     def zoom_track(self) -> Tuple[int, int, int, int]:
         """按当前视口缩放后的缩放轨道。"""
@@ -562,9 +618,28 @@ class MapClicker:
         return handle
 
     def locate(self) -> Optional[MapView]:
-        """识别箭头，建立当前帧的换算视图（比例固定为钉住的那一档）。"""
+        """识别箭头，建立当前帧的换算视图（比例固定为钉住的那一档）。
+
+        先按可点区找；找不到再放宽到整帧，挑离上次位置（``_ref``）最近的那个黄块。
+        为什么要放宽：跨图平移时玩家箭头会被一路拖出可点区、贴着屏幕边，只在
+        ``SAFE_BOX`` 里找就会读成「箭头丢了」，于是每步只能靠推算，越推越偏
+        （P3-④ 实测：箭头一过 1450px，位移就从 380 掉到 130、72、44…最后原地打转）。
+        """
         frame = self.grab()
-        arrow = find_player_arrow(frame, self.safe_box) if frame is not None else None
+        if frame is None:
+            return None
+        arrow = find_player_arrow(frame, self.safe_box)
+        if arrow is None and find_zoom_handle(frame, self.zoom_track()) is not None:
+            # 只有大地图这一帧才放宽搜索：世界里左上角小地图那个黄箭头不能当玩家位置。
+            height, width = frame.shape[:2]
+            wide = (0.0, 0.0, float(width), float(height))
+            candidates = find_arrow_candidates(frame, wide, trim_right=False)
+            if candidates and self._ref is not None:
+                rx, ry = self._ref
+                arrow = min(candidates,
+                            key=lambda item: (item[0] - rx) ** 2 + (item[1] - ry) ** 2)
+            elif candidates:
+                arrow = candidates[0]      # 还没有参照点：取最大那块（地图里就是箭头）
         if arrow is None:
             return None
         self._ref = (arrow[0], arrow[1])
@@ -639,8 +714,44 @@ class MapClicker:
         self.log('玩家坐标 %s（候选 %d 个）' % (line, len(found)))
         return line
 
+    def read_player_stable(self, tries: int = 3, reference: Optional[Tuple[float, float]] = None,
+                           tolerance: float = 20.0) -> Optional[CoordinateLine]:
+        """连读两次、两次一致才认——单次读数会整段丢数字。
+
+        P3-④ 实测：某次把 ``11334,-3040,28`` 读成 ``3040, 28, 2026``（首段整块丢了），
+        参照点又正好在右边，于是按这个假坐标算出一条 1429 单位的「近路」，把地图
+        推到内容外边、卡在虚空里。这种错不会抛异常，只会静默算错，所以宁可多读一次：
+        两次相差超过 ``tolerance`` 就重试，``tries`` 轮都不稳定就返回 ``None``
+        （上层据此不动输入，而不是按假坐标乱拖）。
+        """
+        reads: List[CoordinateLine] = []
+        for attempt in range(max(1, tries)):
+            found = self._read_coordinate_candidates(tries=1)
+            if found:
+                if reference is not None:
+                    near = [item for item in found
+                            if math.hypot(item.x - reference[0], item.y - reference[1]) <= 20000.0]
+                    found = near or found
+                pick = (min(found, key=lambda item: math.hypot(item.x - reference[0],
+                                                               item.y - reference[1]))
+                        if reference is not None else found[0])
+                reads.append(pick)
+                if len(reads) >= 2:
+                    a, b = reads[-2], reads[-1]
+                    if math.hypot(a.x - b.x, a.y - b.y) <= tolerance:
+                        self.log('玩家坐标 %s（两次读数一致）' % (b,))
+                        return b
+            if attempt + 1 < tries:
+                self.task.sleep(0.5)
+        if reads:
+            self.log('玩家坐标读数前后不一致（%s），不敢按它算路线'
+                     % ' / '.join(str(item) for item in reads))
+        else:
+            self.log('读不到左下角玩家坐标')
+        return None
+
     def click_point(self, target: Tuple[float, float], expect: Optional[str] = None,
-                    max_pans: int = 4) -> Optional[MapClickResult]:
+                    max_pans: int = 12) -> Optional[MapClickResult]:
         """全自动取点：先读玩家坐标 → 开大图 → 钉缩放 → 点到 ``target``。
 
         玩家坐标要在开图**之前**读：大地图上左下角那行坐标是隐藏的。所以先把地图/
@@ -648,7 +759,8 @@ class MapClicker:
         OCR 丢了负号也不会把地图平移方向算反。
         """
         self.close()
-        player = self.read_player(reference=target)
+        stable = getattr(self, 'read_player_stable', None)
+        player = stable(reference=target) if callable(stable) else self.read_player(reference=target)
         if player is None:
             return None
         if not self.open():
@@ -796,11 +908,16 @@ class MapClicker:
     # -- 主流程 -------------------------------------------------------------
 
     def click_world(self, player: Tuple[float, float], target: Tuple[float, float],
-                    max_pans: int = 4, expect: Optional[str] = None) -> Optional[MapClickResult]:
+                    max_pans: int = 12, expect: Optional[str] = None) -> Optional[MapClickResult]:
         """在已打开的大地图上，把 ``target``（游戏坐标）点进屏幕并点一下。
 
         调用方负责先 ``open()`` + ``pin_zoom_out()``；这里滚动重定位直到目标落进
         可点区域，然后点击。返回实际点击的像素与中间拖动量。
+
+        平移上限按「最远缩放下的跨图距离」给：钉到底时比例是 0.474 px/单位，一步最多
+        :data:`MAX_PAN_STEP` = 380px，所以 12 步能覆盖 ~9600 单位——P3-④ 实测「传
+        3200,1700」这类跨图目标需要 10 步（3800px），旧的 4 步上限只够 3200 单位，
+        会在半路上就放弃（真机上表现为「传送到 小型信标 失败」）。
 
         ``expect`` 给了点位名就做落点自检（见 :meth:`verify_panel`）：未探索迷雾里
         没有图标，点下去只会弹「自定义标记」，这种假成功靠坐标是分辨不出来的。
@@ -832,12 +949,25 @@ class MapClicker:
                                       panel_title=title, verified=verified)
             dx, dy = pan_to_reach(px, py, self.safe_box, MAX_PAN_STEP * self.factor,
                                   MIN_PAN_STEP * self.factor)
+            before = (px, py)
             self.log(f'目标在 {px:.0f},{py:.0f}，先平移 {dx:.0f},{dy:.0f}')
             self.pan(dx, dy)
             pans.append((dx, dy))
             fresh = self.locate()
-            if fresh is not None:
-                view = fresh
+            if fresh is None:
+                # 箭头被平移到画面外之后 locate() 会失手；pan() 已按 1:1 同步了 _ref，
+                # 拿它当推算视图继续走——这里要是当成「地图没动」，跨图平移就永远走不完。
+                if self._ref is None:
+                    self.log('箭头丢了，也不知道地图被拖了多远，放弃点击')
+                    return None
+                view = MapView(self._ref[0], self._ref[1], self.pixels_per_unit)
+                continue
+            view = fresh
+            npx, npy = view.to_screen(target[0], target[1], player[0], player[1])
+            if abs(npx - before[0]) < 1.0 and abs(npy - before[1]) < 1.0:
+                self.log(f'平移 {dx:.0f},{dy:.0f} 后地图没动（{before[0]:.0f},{before[1]:.0f}'
+                         f' → {npx:.0f},{npy:.0f}），多半已经到地图边界，放弃点击')
+                return None
 
         px, py = view.to_screen(target[0], target[1], player[0], player[1])
         self.log(f'平移 {len(pans)} 次后目标仍在 {px:.0f},{py:.0f}，放弃点击')
