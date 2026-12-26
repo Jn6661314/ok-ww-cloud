@@ -62,6 +62,26 @@ _ALLOWED_HOSTS = {
     'pan.baidu.com': 'baidu',
 }
 
+# 分享标识长度下限。百度 `/s/<id>` 正常 23 位，15 位的截断地址会直接 404——
+# v1.10.7~v1.10.23 的 release 正文里就是这个截断链接（2026-12-26 实测
+# https://pan.baidu.com/s/1hdb_xhYkJqwOLQ → 404），用户点「百度网盘」打不开。
+# 长度不对就回落到内置永久链接，宁可少一个入口，也不给一个打不开的地址。
+MIN_SHARE_ID = {'quark': 8, 'baidu': 20}
+
+
+def share_id(url):
+    """取分享链接里 `/s/` 后面的标识；解析不出返回空串。"""
+    try:
+        path = urllib.parse.urlparse(str(url)).path or ''
+    except ValueError:
+        return ''
+    return path.rstrip('/').rsplit('/', 1)[-1]
+
+
+def share_url_ok(kind, url):
+    """这个分享链接的标识长度像不像真的（截断的地址一律判否）。"""
+    return len(share_id(url)) >= MIN_SHARE_ID.get(kind, 1)
+
 
 class UpdateCheckError(Exception):
     """检查更新失败（网络、API、解析错误）。消息可直接展示给用户。"""
@@ -130,8 +150,9 @@ def extract_download_urls(body):
         # 百度可能有 pwd 查询参数，urlparse 的 netloc 不含它，正好。
         host = host.split(':')[0]
         kind = _ALLOWED_HOSTS.get(host)
-        if kind and kind not in found:
+        if kind and kind not in found and share_url_ok(kind, url):
             found[kind] = url
+        # 标识长度不对（例如复制时被截断）就不采用，下面会回落到内置永久链接。
     return found.get('quark', FALLBACK_QUARK_URL), found.get('baidu', FALLBACK_BAIDU_URL)
 
 

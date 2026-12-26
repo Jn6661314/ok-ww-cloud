@@ -99,17 +99,19 @@ class VersionCompareTest(unittest.TestCase):
 
 class DownloadUrlTest(unittest.TestCase):
     def test_extracts_whitelisted_hosts_only(self):
-        body = ('下载：https://pan.quark.cn/s/abc123 备用 https://pan.baidu.com/s/def456?pwd=9r4l\n'
+        body = ('下载：https://pan.quark.cn/s/655d16c907b6 '
+                '备用 https://pan.baidu.com/s/1faot6HdV_PhcGAKEdNrohQ?pwd=9r4l\n'
                 '恶意站点 https://evil.example.com/x 不该被采用')
         quark, baidu = u.extract_download_urls(body)
-        self.assertEqual(quark, 'https://pan.quark.cn/s/abc123')
-        self.assertEqual(baidu, 'https://pan.baidu.com/s/def456?pwd=9r4l')
+        self.assertEqual(quark, 'https://pan.quark.cn/s/655d16c907b6')
+        self.assertEqual(baidu, 'https://pan.baidu.com/s/1faot6HdV_PhcGAKEdNrohQ?pwd=9r4l')
 
     def test_trailing_punctuation_stripped(self):
-        body = '夸克: https://pan.quark.cn/s/abc。  百度: https://pan.baidu.com/s/x；'
+        body = ('夸克: https://pan.quark.cn/s/655d16c907b6。  '
+                '百度: https://pan.baidu.com/s/1faot6HdV_PhcGAKEdNrohQ；')
         quark, baidu = u.extract_download_urls(body)
-        self.assertEqual(quark, 'https://pan.quark.cn/s/abc')
-        self.assertEqual(baidu, 'https://pan.baidu.com/s/x')
+        self.assertEqual(quark, 'https://pan.quark.cn/s/655d16c907b6')
+        self.assertEqual(baidu, 'https://pan.baidu.com/s/1faot6HdV_PhcGAKEdNrohQ')
 
     def test_missing_urls_fall_back(self):
         quark, baidu = u.extract_download_urls('没有任何链接')
@@ -118,6 +120,36 @@ class DownloadUrlTest(unittest.TestCase):
 
     def test_empty_body_falls_back(self):
         self.assertEqual(u.extract_download_urls(None)[0], u.FALLBACK_QUARK_URL)
+
+
+class ShareIdGuardTest(unittest.TestCase):
+    """截断的分享地址不能进卡片：百度 15 位的链接实测 404。"""
+
+    def test_share_id_parsing(self):
+        self.assertEqual(u.share_id('https://pan.baidu.com/s/1faot6HdV_PhcGAKEdNrohQ?pwd=9r4l'),
+                         '1faot6HdV_PhcGAKEdNrohQ')
+        self.assertEqual(u.share_id('https://pan.quark.cn/s/655d16c907b6'), '655d16c907b6')
+        self.assertEqual(u.share_id('https://pan.baidu.com'), '')
+
+    def test_truncated_baidu_link_falls_back(self):
+        # v1.10.7~v1.10.23 正文里就是这一条，点开 404
+        body = '百度网盘：https://pan.baidu.com/s/1hdb_xhYkJqwOLQ （提取码 `khfh`）'
+        self.assertNotEqual(u.extract_download_urls(body)[1], 'https://pan.baidu.com/s/1hdb_xhYkJqwOLQ')
+        self.assertEqual(u.extract_download_urls(body)[1], u.FALLBACK_BAIDU_URL)
+
+    def test_too_short_quark_link_falls_back(self):
+        body = '夸克：https://pan.quark.cn/s/abc'
+        self.assertEqual(u.extract_download_urls(body)[0], u.FALLBACK_QUARK_URL)
+
+    def test_valid_links_pass(self):
+        self.assertTrue(u.share_url_ok('baidu', 'https://pan.baidu.com/s/1faot6HdV_PhcGAKEdNrohQ?pwd=9r4l'))
+        self.assertTrue(u.share_url_ok('quark', 'https://pan.quark.cn/s/655d16c907b6'))
+        self.assertFalse(u.share_url_ok('baidu', 'https://pan.baidu.com/s/1hdb_xhYkJqwOLQ'))
+
+    def test_fallback_links_themselves_are_valid(self):
+        # 兜底链接必须自洽，否则回落之后仍然是坏链接
+        self.assertTrue(u.share_url_ok('baidu', u.FALLBACK_BAIDU_URL))
+        self.assertTrue(u.share_url_ok('quark', u.FALLBACK_QUARK_URL))
 
 
 class ParseReleaseTest(unittest.TestCase):
@@ -129,10 +161,10 @@ class ParseReleaseTest(unittest.TestCase):
         self.assertEqual(info.quark_url, u.FALLBACK_QUARK_URL)
 
     def test_urls_from_body(self):
-        body = 'https://pan.quark.cn/s/newquark  https://pan.baidu.com/s/newbaidu?pwd=1234'
+        body = 'https://pan.quark.cn/s/655d16c907b6  https://pan.baidu.com/s/11Kq2mNnPpQqRrSsTtUuVv?pwd=1234'
         info = u.parse_release(fake_release(body=body))
-        self.assertEqual(info.quark_url, 'https://pan.quark.cn/s/newquark')
-        self.assertEqual(info.baidu_url, 'https://pan.baidu.com/s/newbaidu?pwd=1234')
+        self.assertEqual(info.quark_url, 'https://pan.quark.cn/s/655d16c907b6')
+        self.assertEqual(info.baidu_url, 'https://pan.baidu.com/s/11Kq2mNnPpQqRrSsTtUuVv?pwd=1234')
 
     def test_rejects_draft_and_prerelease(self):
         with self.assertRaises(u.UpdateCheckError):
@@ -296,7 +328,7 @@ class MirrorFallbackTest(unittest.TestCase):
 
         index = {'format': 1, 'releases': [
             {'version': 'v1.9.3', 'body': '旧'},
-            {'version': 'v1.9.7', 'body': '新 https://pan.quark.cn/s/q1 https://pan.baidu.com/s/b1'},
+            {'version': 'v1.9.7', 'body': '新 https://pan.quark.cn/s/655d16c907b6 https://pan.baidu.com/s/11Kq2mNnPpQqRrSsTtUuVv'},
         ]}
         with patch.object(self.us, 'fetch_index', return_value=(index, 'https://cdn.jsdmirror.com/x')):
             release, error, from_cache = u.check(force=True, urlopen=opener,
@@ -304,8 +336,8 @@ class MirrorFallbackTest(unittest.TestCase):
         self.assertIsNone(error)
         self.assertFalse(from_cache)
         self.assertEqual(release.version, 'v1.9.7')
-        self.assertEqual(release.quark_url, 'https://pan.quark.cn/s/q1')
-        self.assertEqual(release.baidu_url, 'https://pan.baidu.com/s/b1')
+        self.assertEqual(release.quark_url, 'https://pan.quark.cn/s/655d16c907b6')
+        self.assertEqual(release.baidu_url, 'https://pan.baidu.com/s/11Kq2mNnPpQqRrSsTtUuVv')
         self.assertIn('v1.9.7', release.url)
         # 走索引拿到结果也写缓存
         self.assertTrue(Path(self.cache).is_file())
