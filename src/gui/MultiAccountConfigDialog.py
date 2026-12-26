@@ -18,6 +18,10 @@ class MultiAccountConfigDialog(Dialog):
         # Start/stop belongs to the task page, including scheduling and cancellation.
         self.editor.start_button.hide()
         self.editor.stop_button.hide()
+        # 保存入口也只留一个: 对话框底部已经有「保存并关闭」(validate 里调 save_accounts),
+        # 内嵌页脚的「保存配置」再留一个会让人分不清哪个生效——两个按钮写的是同一份
+        # MultiAccountConfig.json, 但一个会弹 toast、一个不弹, 看起来像"点了没保存"。
+        self.editor.save_button.hide()
         self.body.addWidget(self.editor)
 
     def _fit(self):
