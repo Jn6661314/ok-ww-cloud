@@ -6,8 +6,10 @@
 * :mod:`coordinate` —— 左下角坐标读数：切图、CTC 解码、文本解析。
 * :mod:`calibration` —— 游戏世界坐标 <-> 库街区地图像素的线性校准（含最小二乘求解）。
 * :mod:`kuro_map_data` —— 库街区公开地图接口的点位抓取与本地缓存。
+* :mod:`game_map` —— 库街区点位 -> 游戏大地图点击像素（P1，实机验证过的换算）。
 
 P0 只做「读数」和「数据」，不碰游戏输入、不注册任务，任何一步失败都不影响现有功能。
+P1 补上「知道坐标怎么落到大地图哪个像素」，同样不注册任务。
 """
 
 from .hud_layout import (
@@ -40,6 +42,16 @@ from .kuro_map_data import (
     load_points,
     load_region_names,
 )
+from .game_map import (
+    KURO_PER_GAME_UNIT,
+    REFERENCE_PIXELS_PER_UNIT,
+    REFERENCE_SIZE,
+    MapView,
+    game_to_kuro,
+    kuro_to_game,
+    scaled_scale,
+    solve_scale,
+)
 
 __all__ = [
     'Box',
@@ -68,4 +80,12 @@ __all__ = [
     'load_meta',
     'load_points',
     'load_region_names',
+    'KURO_PER_GAME_UNIT',
+    'REFERENCE_PIXELS_PER_UNIT',
+    'REFERENCE_SIZE',
+    'MapView',
+    'game_to_kuro',
+    'kuro_to_game',
+    'scaled_scale',
+    'solve_scale',
 ]
