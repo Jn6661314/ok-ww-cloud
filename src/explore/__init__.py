@@ -7,9 +7,11 @@
 * :mod:`calibration` —— 游戏世界坐标 <-> 库街区地图像素的线性校准（含最小二乘求解）。
 * :mod:`kuro_map_data` —— 库街区公开地图接口的点位抓取与本地缓存。
 * :mod:`game_map` —— 库街区点位 -> 游戏大地图点击像素（P1，实机验证过的换算）。
+* :mod:`map_click` —— 开图 / 钉缩放 / 定位箭头 / 平移 / 点击的执行层（P2，实机验收）。
 
 P0 只做「读数」和「数据」，不碰游戏输入、不注册任务，任何一步失败都不影响现有功能。
 P1 补上「知道坐标怎么落到大地图哪个像素」，同样不注册任务。
+P2 补上「在真实缩放与视口下把这个像素点准」，仍然不注册任务。
 """
 
 from .hud_layout import (
@@ -53,6 +55,27 @@ from .game_map import (
     solve_scale,
 )
 
+try:  # 取点执行层要 cv2；缺了只少 P2 能力，不影响 P0/P1
+    from .map_click import (
+        MAX_OUT_PIXELS_PER_UNIT,
+        SAFE_BOX,
+        MapClickResult,
+        MapClicker,
+        find_player_arrow,
+        find_zoom_handle,
+        in_safe_box,
+        pan_to_reach,
+    )
+except Exception:  # pragma: no cover - 环境缺 cv2 时静默降级
+    MAX_OUT_PIXELS_PER_UNIT = None
+    SAFE_BOX = None
+    MapClickResult = None
+    MapClicker = None
+    find_player_arrow = None
+    find_zoom_handle = None
+    in_safe_box = None
+    pan_to_reach = None
+
 __all__ = [
     'Box',
     'CTC_HEIGHT',
@@ -88,4 +111,12 @@ __all__ = [
     'kuro_to_game',
     'scaled_scale',
     'solve_scale',
+    'MAX_OUT_PIXELS_PER_UNIT',
+    'SAFE_BOX',
+    'MapClickResult',
+    'MapClicker',
+    'find_player_arrow',
+    'find_zoom_handle',
+    'in_safe_box',
+    'pan_to_reach',
 ]
