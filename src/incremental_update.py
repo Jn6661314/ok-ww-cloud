@@ -110,6 +110,45 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
+def sha256_file_lf(path):
+    """把 CRLF 归一化成 LF 后算 SHA256（流式，跨块边界安全）。"""
+    path = Path(path)
+    if not path.is_file():
+        return None
+    digest = hashlib.sha256()
+    carry = b''
+    with open(path, 'rb') as file:
+        while True:
+            chunk = file.read(1 << 20)
+            if not chunk:
+                break
+            data = carry + chunk
+            if data.endswith(b'\r'):
+                carry = b'\r'
+                data = data[:-1]
+            else:
+                carry = b''
+            digest.update(data.replace(b'\r\n', b'\n'))
+    if carry:
+        digest.update(carry)
+    return digest.hexdigest()
+
+
+def local_matches(root, rel, sha256):
+    """本地文件内容是否等于清单哈希（容忍 Windows 包的 CRLF 换行）。
+
+    清单按仓库 blob（LF）算；绿色包在 Windows 上解出来的文本是 CRLF，
+    只比原始哈希会把用户没改过的文件全当成"变了"，一次更新得重下整个清单。
+    所以原哈希不中时再用 LF 归一化哈希比一次。
+    """
+    path = Path(root) / rel
+    if not path.is_file():
+        return False
+    if sha256_file(path) == sha256:
+        return True
+    return sha256_file_lf(path) == sha256
+
+
 def build_manifest_from_dir(root, version, commit=''):
     """扫描目录生成清单（测试 / 本地校验用）。
 
@@ -188,7 +227,8 @@ def plan_update(target, root, old=None):
     返回 ``{'download': [...], 'delete': [...]}``，两项都是相对路径的有序列表。
 
     规则：
-    * 目标清单里每个文件，本地哈希不同（或不存在）→ 下载；
+    * 目标清单里每个文件，本地哈希不同（或不存在）→ 下载；只差 CRLF/LF 换行视为相同，
+      免得 Windows 绿色包的用户把自己没改过的文件全重下一遍；
     * 用户数据（configs/ 等 + USER_DATA_FILES）跳过下载与删除；
     * 运行环境文件（RUNTIME_FILES）本地不一致 → 抛错，提示整包；
     * 旧清单里有、目标清单里没有的文件，且本地哈希仍等于旧清单（用户没改过）→ 删除；
@@ -202,7 +242,7 @@ def plan_update(target, root, old=None):
     # 运行环境一致性：不一致就不能增量。
     for rel in RUNTIME_FILES:
         want = (target_files.get(rel) or {}).get('sha256')
-        if want and _local_sha(root, rel) != want:
+        if want and not local_matches(root, rel, want):
             raise ManifestError(
                 f'运行环境文件 {rel} 变了，在线增量更新补不了，请下载完整安装包')
 
@@ -210,7 +250,7 @@ def plan_update(target, root, old=None):
     for rel, info in sorted(target_files.items()):
         if _is_user_data(rel):
             continue
-        if _local_sha(root, rel) == info['sha256']:
+        if local_matches(root, rel, info['sha256']):
             continue
         download.append(rel)
 
@@ -219,7 +259,7 @@ def plan_update(target, root, old=None):
         if rel in target_files or _is_user_data(rel):
             continue
         # 只删用户没改过（本地哈希仍等于旧清单）的文件
-        if _local_sha(root, rel) == info.get('sha256'):
+        if local_matches(root, rel, info.get('sha256')):
             delete.append(rel)
 
     return {'download': download, 'delete': delete}

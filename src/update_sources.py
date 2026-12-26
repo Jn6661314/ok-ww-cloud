@@ -7,9 +7,11 @@
 * apply_update_helper.py —— 独立进程，等主程序退出后换文件、失败回滚、重启。
 
 多源顺序（都是同一个 GitHub 仓库的不同入口）：
-  raw.githubusercontent → cdn.jsdelivr → fastly.jsdelivr → gh-proxy → ghproxy.net
-前两个是官方源 / 正规 CDN；后两个是国内 GitHub 中转镜像（免登录、免令牌，
+  raw.githubusercontent → jsDelivr 四节点 + jsdmirror（国内 jsDelivr 镜像）
+  → gh-proxy 三节点 → ghproxy.net
+前几项是官方源 / 正规 CDN；后几项是国内 GitHub 中转镜像（免登录、免令牌，
 代理的是同一个 GitHub 仓库，所以维护者只需推 GitHub，镜像自动同步）。
+国内直连 raw 常被墙或限速，中转镜像就是为这些用户兜底：任一入口可取到内容即可。
 默认按上面顺序试，但会记住实测延迟：国内访问 raw 慢时会自动改用更快的
 CDN / 中转镜像，失败源还会临时降权。每个文件都按 manifest 里的 SHA256 校验，
 中转镜像只管能不能下到正确内容。下载过程支持字节级进度回调。
@@ -42,20 +44,35 @@ MANIFEST_FORMAT = 1
 INDEX_FORMAT = 1
 
 # 按 commit 取文件；同一份内容多个入口，按顺序试。
-# 全部指向主仓：官方 raw → 两个 jsDelivr CDN → 两个国内中转镜像。
+# 全部指向主仓：官方 raw → jsDelivr 四节点 + 国内 jsDelivr 镜像 → 国内 GitHub 中转。
+# 2026-12-26 实测（同一 commit 同一文件）：下列入口都返 200 且与官方 raw 字节一致；
+# statically / githack / gitmirror / kkgithub / ghfast.top / ghproxy.cc / ghp.ci /
+# moeyy / gh.llkk.cc 当时 DNS 失败或超时，故未收录（不可用的源只会拖慢每个文件的首次尝试）。
+_RAW_TPL = 'https://raw.githubusercontent.com/{repo}/{commit}/{path}'
+_RAW_TPL_REF = 'https://raw.githubusercontent.com/{repo}/{ref}/{path}'
 FILE_SOURCES = (
-    'https://raw.githubusercontent.com/{repo}/{commit}/{path}',
+    _RAW_TPL,
     'https://cdn.jsdelivr.net/gh/{repo}@{commit}/{path}',
     'https://fastly.jsdelivr.net/gh/{repo}@{commit}/{path}',
-    'https://gh-proxy.com/https://raw.githubusercontent.com/{repo}/{commit}/{path}',
-    'https://ghproxy.net/https://raw.githubusercontent.com/{repo}/{commit}/{path}',
+    'https://gcore.jsdelivr.net/gh/{repo}@{commit}/{path}',
+    'https://testingcf.jsdelivr.net/gh/{repo}@{commit}/{path}',
+    'https://cdn.jsdmirror.com/gh/{repo}@{commit}/{path}',
+    'https://gh-proxy.com/' + _RAW_TPL,
+    'https://hk.gh-proxy.com/' + _RAW_TPL,
+    'https://edgeone.gh-proxy.com/' + _RAW_TPL,
+    'https://ghproxy.net/' + _RAW_TPL,
 )
 INDEX_SOURCES = (
-    'https://raw.githubusercontent.com/{repo}/{ref}/{path}',
+    _RAW_TPL_REF,
     'https://cdn.jsdelivr.net/gh/{repo}@{ref}/{path}',
     'https://fastly.jsdelivr.net/gh/{repo}@{ref}/{path}',
-    'https://gh-proxy.com/https://raw.githubusercontent.com/{repo}/{ref}/{path}',
-    'https://ghproxy.net/https://raw.githubusercontent.com/{repo}/{ref}/{path}',
+    'https://gcore.jsdelivr.net/gh/{repo}@{ref}/{path}',
+    'https://testingcf.jsdelivr.net/gh/{repo}@{ref}/{path}',
+    'https://cdn.jsdmirror.com/gh/{repo}@{ref}/{path}',
+    'https://gh-proxy.com/' + _RAW_TPL_REF,
+    'https://hk.gh-proxy.com/' + _RAW_TPL_REF,
+    'https://edgeone.gh-proxy.com/' + _RAW_TPL_REF,
+    'https://ghproxy.net/' + _RAW_TPL_REF,
 )
 USER_AGENT = 'ok-ww-cloud-incremental-updater'
 TIMEOUT = 20
@@ -64,6 +81,14 @@ SOURCE_PENALTY = 600  # 连不上的源 10 分钟内排到最后
 DOWNLOAD_WORKERS = 6
 
 NETWORK_ERRORS = (OSError, urllib.error.URLError, TimeoutError)
+
+# 这几个是带缓存的 CDN：按分支取（releases.json）时会缓存最长 12 小时，
+# 实测新版本推送后 releases.json 能少一条。所以取索引时让"不缓存"的入口排前面，
+# 但它们对按 commit 取的文件（内容不可变）依然是又快又稳的首选。
+CACHED_HOSTS = frozenset({
+    'cdn.jsdelivr.net', 'fastly.jsdelivr.net', 'gcore.jsdelivr.net',
+    'testingcf.jsdelivr.net', 'cdn.jsdmirror.com',
+})
 
 _failed_hosts = {}
 _failed_lock = threading.Lock()
@@ -89,22 +114,28 @@ def _reason(error):
     return str(error) or type(error).__name__
 
 
-def _ordered(urls):
+def _ordered(urls, fresh_first=False):
     """按"连不上 -> 实测延迟 -> 原顺序"排序。
 
     默认顺序仍是官方 raw → CDN → 国内中转；一旦某个源实测更慢（或连不上），
     后续请求自动换到快的入口。这样国内访问慢时不必让用户手动改配置。
+
+    ``fresh_first=True`` 用于取**可变**文件（releases.json 按分支取）：把带缓存的
+    CDN 排到不缓存的中转后面，避免新版本被 CDN 缓存挡住最长 12 小时。
     """
     now = time.monotonic()
     with _failed_lock:
         down = {h for h, at in _failed_hosts.items() if now - at < SOURCE_PENALTY}
     with _latency_lock:
         latency = dict(_source_latency)
-    return [url for _index, url in sorted(
-        enumerate(urls),
-        key=lambda pair: (int(_host(pair[1]) in down),
-                          latency.get(_host(pair[1]), 1.0 + pair[0] * 0.01),
-                          pair[0]))]
+
+    def sort_key(pair):
+        index, url = pair
+        host = _host(url)
+        stale_cache = 1 if (fresh_first and host in CACHED_HOSTS) else 0
+        return (int(host in down), stale_cache, latency.get(host, 1.0 + index * 0.01), index)
+
+    return [url for _index, url in sorted(enumerate(urls), key=sort_key)]
 
 
 def _note_latency(url, seconds):
@@ -132,10 +163,10 @@ def _open(url, urlopen, timeout, accept=None):
     return opener(request, timeout=timeout)
 
 
-def fetch_first(urls, parse, urlopen=None, timeout=META_TIMEOUT):
+def fetch_first(urls, parse, urlopen=None, timeout=META_TIMEOUT, fresh_first=False):
     """挨个试入口，返回第一个取到且 parse 通过的 (结果, url)。都不行抛 UpdateSourceError。"""
     errors = []
-    for url in _ordered(urls):
+    for url in _ordered(urls, fresh_first=fresh_first):
         started = time.monotonic()
         try:
             with _open(url, urlopen, timeout) as response:
@@ -156,9 +187,13 @@ def fetch_first(urls, parse, urlopen=None, timeout=META_TIMEOUT):
 
 
 def fetch_index(repo=INDEX_REPO, urlopen=None):
-    """取更新仓 main 分支的 releases.json（版本索引）。"""
+    """取更新仓 main 分支的 releases.json（版本索引）。
+
+    这是唯一"按分支取"的可变文件，所以走 fresh_first：优先不缓存的入口，
+    免得新版本被 jsDelivr 的 12 小时缓存挡住（发版脚本同时会调 purge 刷 CDN）。
+    """
     urls = [t.format(repo=repo, ref=INDEX_BRANCH, path=INDEX_FILE) for t in INDEX_SOURCES]
-    return fetch_first(urls, _parse_index, urlopen=urlopen)
+    return fetch_first(urls, _parse_index, urlopen=urlopen, fresh_first=True)
 
 
 def _parse_index(data):

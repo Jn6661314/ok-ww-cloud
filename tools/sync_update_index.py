@@ -6,10 +6,10 @@
   releases.json              —— 版本列表 + 每个版本的 manifest 引用
   manifests/<版本>.json      —— 每个版本的 update-manifest.json
 
-客户端按 raw → jsDelivr → fastly → gh-proxy → ghproxy.net 顺序读这些文件；
-其中 gh-proxy / ghproxy.net 是国内中转镜像，代理的都是本 GitHub 仓库，
-所以维护者只需推 GitHub，镜像自动同步、不需要任何令牌。清单按提交号引用，
-绕开 jsDelivr 对分支内容的 12 小时缓存。
+客户端按 raw → jsDelivr 四节点 + jsdmirror → gh-proxy 三节点 → ghproxy.net 顺序读这些文件；
+后几项是国内中转镜像，代理的都是本 GitHub 仓库，所以维护者只需推 GitHub，
+镜像自动同步、不需要任何令牌。清单按提交号引用，绕开 jsDelivr 对分支内容的 12 小时缓存；
+releases.json 本身按分支取，推送后会顺手调 jsDelivr 的 purge 让 CDN 立即刷新。
 
 用法:
   python tools/sync_update_index.py --build-only --manifest dist/update-manifest.json
@@ -174,6 +174,25 @@ def push_targets(git_dir, token):
     return {'GitHub': ok}
 
 
+def purge_cdn(version=''):
+    """推送后请 jsDelivr 立刻作废 releases.json 的缓存（尽力而为，失败不影响发版）。
+
+    jsDelivr 按分支取文件会缓存最长 12 小时，不刷的话国内用户在 CDN 入口上
+    要等半天才能看到新版本；gh-proxy 系中转不缓存，客户端也优先走它们。
+    """
+    targets = [f'https://purge.jsdelivr.net/gh/{REPO}@{INDEX_BRANCH}/{INDEX_FILE}']
+    if version:
+        targets.append(f'https://purge.jsdelivr.net/gh/{REPO}@{INDEX_BRANCH}/manifests/{version}.json')
+    for url in targets:
+        try:
+            req = urllib.request.Request(url, headers={'User-Agent': 'ok-ww-cloud-index-builder'})
+            with urllib.request.urlopen(req, timeout=60, context=CTX) as resp:
+                data = json.loads(resp.read() or b'{}')
+            print(f"  [purge] {url.split('/gh/')[-1]} -> {data.get('status') or 'ok'}")
+        except Exception as error:  # 网络问题不该让发版失败
+            print(f'  [purge] 跳过 {url}: {error}', file=sys.stderr)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--manifest', help='当版 update-manifest.json 路径')
@@ -252,6 +271,8 @@ def main():
         print(f"  [{'OK' if ok else 'FAIL'}] push {source} {INDEX_BRANCH}")
     if not all(results.values()):
         sys.exit(1)
+    newest = max(versions, key=iu.version_key) if versions else ''
+    purge_cdn(newest)
 
 
 if __name__ == '__main__':

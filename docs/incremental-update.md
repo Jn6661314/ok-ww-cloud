@@ -19,7 +19,7 @@
 | 文件 | 职责 |
 | --- | --- |
 | `src/incremental_update.py` | 生成/校验清单、比对本地文件得出下载/删除计划、路径安全、用户数据保护 |
-| `src/update_sources.py` | 多源下载（raw → jsDelivr → fastly → gh-proxy → ghproxy.net）、失败源降权、SHA256 校验、写 plan.json、启动助手 |
+| `src/update_sources.py` | 多源下载（raw → jsDelivr 四节点 + jsdmirror → gh-proxy 三节点 → ghproxy.net）、失败源降权、按延迟换源、SHA256 校验、写 plan.json、启动助手 |
 | `src/apply_update_helper.py` | 独立进程：等主程序退出 → 换文件 → 失败回滚 → 按原命令重启 |
 | `src/gui/CustomUpdateCard.py` | UI：探测增量可用性、下载、提示重启、失败回退网盘 |
 | `tools/release_manifest.py` | 发版时对一个 commit 生成 update-manifest.json |
@@ -69,20 +69,49 @@
 ## 多源与国内镜像
 
 全部指向**同一个 GitHub 仓库** `Jn6661314/ok-ww-cloud`，只是入口不同。
-按顺序试，逐文件按 SHA256 校验，内容不对就换下一个源：
+按顺序试，逐文件按 SHA256 校验，内容不对就换下一个源（2026-12-26 实测全部可用）：
 
 ```
-https://raw.githubusercontent.com/Jn6661314/ok-ww-cloud/<commit>/<path>          # 官方源
-https://cdn.jsdelivr.net/gh/Jn6661314/ok-ww-cloud@<commit>/<path>               # jsDelivr CDN
-https://fastly.jsdelivr.net/gh/Jn6661314/ok-ww-cloud@<commit>/<path>            # jsDelivr 备用节点
-https://gh-proxy.com/https://raw.githubusercontent.com/Jn6661314/ok-ww-cloud/<commit>/<path>    # 国内中转
-https://ghproxy.net/https://raw.githubusercontent.com/Jn6661314/ok-ww-cloud/<commit>/<path>     # 国内中转备用
+raw.githubusercontent.com/<commit>/<path>                 # 官方源
+cdn.jsdelivr.net / fastly.jsdelivr.net                    # jsDelivr CDN（国际节点）
+gcore.jsdelivr.net / testingcf.jsdelivr.net               # jsDelivr 备用节点
+cdn.jsdmirror.com                                         # jsDelivr 国内镜像（字节一致）
+gh-proxy.com / hk.gh-proxy.com / edgeone.gh-proxy.com      # 国内 GitHub 中转（三节点）
+ghproxy.net                                               # 国内 GitHub 中转备用
 ```
 
-前两个是官方源 / 正规 CDN；后两个是国内 GitHub 中转镜像，**免登录、免令牌**，
-代理的就是上面这个仓库。因此维护者只需推 GitHub，镜像会自动同步。
-连不上的域名 10 分钟内排到最后（`SOURCE_PENALTY`），避免每个文件都先等它超时。
-中转镜像只影响下载速度与可用性，内容一律按 manifest 的 SHA256 校验，返回错误内容会被丢弃。
+- 中转镜像**免登录、免令牌**，代理的就是同一个仓库；维护者只需推 GitHub，镜像自动同步。
+- 连不上的域名 10 分钟内排到最后（`SOURCE_PENALTY`），并按实测延迟自动换快的入口。
+- 中转不改内容：每个文件都按 manifest 的 SHA256 校验，返回错误内容直接丢弃换源。
+- 未收录：statically / githack / gitmirror / kkgithub / ghfast.top / ghproxy.cc / ghp.ci /
+  moeyy / gh.llkk.cc —— 实测 DNS 失败或超时，留着只会拖慢每个文件的首次尝试。
+
+### 版本索引的缓存
+
+`releases.json` 是唯一"按分支取"的可变文件。jsDelivr 系对分支内容有 12 小时缓存
+（实测新版本推送后 CDN 上的索引少一条），所以：
+
+- 客户端取索引时把**带缓存的 CDN 排到不缓存的中转后面**（`fresh_first`），按 commit 取的
+  manifest / 文件不受影响，仍可优先用 CDN；
+- `tools/sync_update_index.py` 推完索引会顺带调 jsDelivr 的 purge，让 CDN 立刻刷新。
+
+### 「检查更新」也走镜像
+
+`src/update_check.py` 里 `API_SOURCES = 官方 api.github.com → gh-proxy 三节点`；
+全部挂了再退回**更新索引仓**（`releases.json` 本身有国内镜像），用索引里的版本号 + 正文兜底。
+所以连不上 GitHub 的用户既能收到新版本提示，也能点增量更新。
+
+### 换行符：清单必须等于仓库内容
+
+绿色包在 Windows 上解出来的文本是 CRLF，而 GitHub / CDN / 中转给的都是仓库原始 blob（LF）。
+两边都做了处理：
+
+- **发版**：`tools/release_manifest.py` 直接按 commit 的原始 blob 算哈希（不再用
+  `git archive`——`core.autocrlf=true` 时 archive 会转成 CRLF，实测 v1.10.23 老清单
+  622/797 个文件与仓库内容不一致，导致增量更新每个文本文件都过不了校验）；
+- **更新时**：`plan_update` 的本地比对容忍 CRLF（原哈希不中再比一次 LF 归一化哈希），
+  这样 Windows 用户不会把自己没改过的文件全重下一遍。
+
 
 ## 发版流程（维护者）
 

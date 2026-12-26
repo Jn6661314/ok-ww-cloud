@@ -3,6 +3,10 @@
 设计要点
 --------
 * 只读取公开 GitHub Releases API（Jn6661314/ok-ww-cloud），不下载、不执行任何远端内容。
+* 国内直连 ``api.github.com`` 常被墙/超时，所以版本检查也是多入口：
+  官方 API → gh-proxy 系国内中转（同源同内容，免登录免令牌）。
+  全部 API 入口都挂了，再退回**更新索引仓** ``releases.json``（那份文件本身也有
+  国内镜像，见 ``src/update_sources.py``），这样连不上 GitHub 也能测到新版本号。
 * 远端 release 里的一切文本（标题、正文、链接）都只当作**数据**展示，绝不作为指令执行；
   网盘链接只从正文里按白名单域名提取，提取不到就用内置常量。
 * 当前版本用 ``CURRENT_VERSION``（定制版号，如 v1.9.5），与框架基线 ``config.py::version``
@@ -23,6 +27,16 @@ from dataclasses import dataclass, asdict
 from pathlib import Path
 
 API_URL = 'https://api.github.com/repos/Jn6661314/ok-ww-cloud/releases/latest'
+# 版本检查的入口顺序：官方 API → 国内中转（原样代理 api.github.com，内容一致）。
+# 2026-12-26 实测：三个 gh-proxy 节点对 /releases/latest 都返 200 且 tag 一致；
+# ghproxy.net 对 api.github.com 返 403（只代理 raw），故不收录。
+API_SOURCES = (
+    API_URL,
+    'https://gh-proxy.com/' + API_URL,
+    'https://hk.gh-proxy.com/' + API_URL,
+    'https://edgeone.gh-proxy.com/' + API_URL,
+)
+RELEASES_PAGE = 'https://github.com/Jn6661314/ok-ww-cloud/releases/tag/{version}'
 USER_AGENT = 'ok-ww-cloud-update-check'
 
 # 内置兜底：release 正文里解析不到时使用（这两个分享链接是长期的，传新文件不换链接）。
@@ -143,26 +157,100 @@ def parse_release(data):
     )
 
 
-def fetch_latest(api_url=API_URL, urlopen=None, timeout=REQUEST_TIMEOUT_SECONDS):
-    """请求 GitHub releases/latest 并解析。``urlopen`` 可注入用于测试。"""
+def release_from_index(data):
+    """把更新索引 `releases.json` 解析成 ReleaseInfo（API 入口全挂时的兜底）。
+
+    索引里每条含 version / body / published_at / prerelease，取版本号最大的一条。
+    索引只有正文和版本号，没有 release 标题 → 标题用版本号。
+    """
+    if not isinstance(data, dict):
+        raise UpdateCheckError('更新索引格式不正确')
+    releases = data.get('releases')
+    if not isinstance(releases, list) or not releases:
+        raise UpdateCheckError('更新索引里没有版本记录')
+    best = None
+    best_key = None
+    for item in releases:
+        if not isinstance(item, dict) or item.get('prerelease'):
+            continue
+        version = str(item.get('version') or '').strip()
+        key = version_key(version)
+        if key is None:
+            continue
+        if best_key is None or key > best_key:
+            best, best_key = item, key
+    if best is None:
+        raise UpdateCheckError('更新索引里没有可用的版本号')
+    version = str(best.get('version')).strip()
+    body = str(best.get('body') or '')
+    quark, baidu = extract_download_urls(body)
+    return ReleaseInfo(
+        version=version,
+        title=version,
+        notes=body,
+        url=RELEASES_PAGE.format(version=version),
+        published_at=str(best.get('published_at') or ''),
+        quark_url=quark,
+        baidu_url=baidu,
+    )
+
+
+def fetch_from_index(urlopen=None):
+    """从更新索引仓（有国内镜像）读最新版本号，绕开被墙的 api.github.com。"""
+    try:
+        from src import update_sources  # 延迟导入：不让下载器的依赖拖进轻量检查模块
+    except ImportError as error:  # 纯单文件调用场景
+        raise UpdateCheckError(f'索引模块不可用：{error}') from error
+    try:
+        index, _source = update_sources.fetch_index(urlopen=urlopen)
+    except Exception as error:  # UpdateSourceError 或其它取数失败
+        raise UpdateCheckError(f'更新索引不可用：{error}') from error
+    return release_from_index(index)
+
+
+def fetch_latest(api_url=None, urlopen=None, timeout=REQUEST_TIMEOUT_SECONDS, urls=None):
+    """按 官方 API → 国内中转 的顺序取 releases/latest 并解析。
+
+    ``urlopen`` 可注入用于测试；``api_url`` 显式给出时只试这一个入口（便于排查）。
+    """
+    if urls is None:
+        urls = [api_url] if api_url else list(API_SOURCES)
     opener = urlopen or urllib.request.urlopen
-    request = urllib.request.Request(api_url, headers={
-        'User-Agent': USER_AGENT,
-        'Accept': 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28',
-    })
+    errors = []
+    for url in urls:
+        request = urllib.request.Request(url, headers={
+            'User-Agent': USER_AGENT,
+            'Accept': 'application/vnd.github+json',
+            'X-GitHub-Api-Version': '2022-11-28',
+        })
+        try:
+            with opener(request, timeout=timeout) as response:
+                payload = response.read().decode('utf-8')
+        except urllib.error.HTTPError as error:
+            errors.append(f'{_host_of(url)} HTTP {error.code}')
+            continue
+        except (urllib.error.URLError, OSError, TimeoutError) as error:
+            errors.append(f'{_host_of(url)} {error}')
+            continue
+        try:
+            data = json.loads(payload)
+        except (ValueError, UnicodeDecodeError):
+            errors.append(f'{_host_of(url)} 返回的内容无法解析')
+            continue
+        try:
+            return parse_release(data)
+        except UpdateCheckError as error:
+            errors.append(f'{_host_of(url)} {error}')
+            continue
+    raise UpdateCheckError('无法连接 GitHub（{} 个入口都失败）：{}'.format(
+        len(urls), '；'.join(errors) or '原因未知'))
+
+
+def _host_of(url):
     try:
-        with opener(request, timeout=timeout) as response:
-            payload = response.read().decode('utf-8')
-    except urllib.error.HTTPError as error:
-        raise UpdateCheckError(f'GitHub 返回 HTTP {error.code}') from error
-    except (urllib.error.URLError, OSError, TimeoutError) as error:
-        raise UpdateCheckError(f'无法连接 GitHub：{error}') from error
-    try:
-        data = json.loads(payload)
-    except (ValueError, UnicodeDecodeError) as error:
-        raise UpdateCheckError('GitHub 返回的内容无法解析') from error
-    return parse_release(data)
+        return urllib.parse.urlsplit(str(url)).netloc or str(url)
+    except ValueError:
+        return str(url)
 
 
 def cache_path():
@@ -203,8 +291,8 @@ def save_cached(release, path=None, now=None):
         return None
 
 
-def check(force=False, api_url=API_URL, urlopen=None, path=None, now=None, current=None):
-    """完整检查流程：优先用缓存，失败或未命中再请求 GitHub。
+def check(force=False, api_url=None, urlopen=None, path=None, now=None, current=None):
+    """完整检查流程：优先用缓存，失败或未命中再请求 GitHub（API → 中转 → 更新索引）。
 
     返回 ``(release_or_None, error_message_or_None, from_cache: bool)``。
     """
@@ -213,11 +301,16 @@ def check(force=False, api_url=API_URL, urlopen=None, path=None, now=None, curre
         return cached, None, True
     try:
         release = fetch_latest(api_url=api_url, urlopen=urlopen)
-    except UpdateCheckError as error:
-        # 网络失败但有缓存时仍展示缓存，只是附带错误提示。
-        if cached is not None:
-            return cached, str(error), True
-        return None, str(error), False
+    except UpdateCheckError as api_error:
+        # API（含中转）全挂：再试更新索引仓，它自己也有国内镜像。
+        try:
+            release = fetch_from_index(urlopen=urlopen)
+        except UpdateCheckError as index_error:
+            message = f'{api_error}；{index_error}'
+            # 网络失败但有缓存时仍展示缓存，只是附带错误提示。
+            if cached is not None:
+                return cached, message, True
+            return None, message, False
     save_cached(release, path=path, now=now)
     return release, None, False
 

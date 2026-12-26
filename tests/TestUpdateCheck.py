@@ -238,5 +238,109 @@ class FetchAndCacheTest(unittest.TestCase):
         self.assertFalse(u.has_update(None, 'v1.9.3'))
 
 
+class MirrorFallbackTest(unittest.TestCase):
+    """国内镜像：API 被墙时走中转，全挂再退回更新索引仓。"""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.cache = str(Path(self.temp.name) / 'update_check.json')
+        from src import update_sources as us
+        self.us = us
+        us._failed_hosts.clear()
+        us._source_latency.clear()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_api_sources_start_with_official_and_include_mirrors(self):
+        self.assertEqual(u.API_SOURCES[0], u.API_URL)
+        self.assertGreaterEqual(len(u.API_SOURCES), 3)
+        for url in u.API_SOURCES[1:]:
+            self.assertIn('https://api.github.com/repos/', url)
+            self.assertTrue(url.startswith('https://'))
+
+    def test_fetch_latest_falls_back_to_mirror(self):
+        seen = []
+
+        def opener(request, timeout=None):
+            seen.append(request.full_url)
+            if request.full_url == u.API_URL:
+                raise OSError('blocked')
+            return FakeResponse(fake_release('v1.9.9'))
+
+        info = u.fetch_latest(urlopen=opener)
+        self.assertEqual(info.version, 'v1.9.9')
+        self.assertEqual(seen[0], u.API_URL)
+        self.assertEqual(seen[1], u.API_SOURCES[1])
+
+    def test_fetch_latest_skips_unparsable_mirror(self):
+        def opener(request, timeout=None):
+            if request.full_url == u.API_URL:
+                return FakeResponse('<html>502</html>')
+            return FakeResponse(fake_release('v1.9.8'))
+
+        self.assertEqual(u.fetch_latest(urlopen=opener).version, 'v1.9.8')
+
+    def test_all_api_fail_reports_every_entry(self):
+        def opener(request, timeout=None):
+            raise OSError('blocked')
+
+        with self.assertRaises(u.UpdateCheckError) as ctx:
+            u.fetch_latest(urlopen=opener)
+        self.assertIn('无法连接', str(ctx.exception))
+        self.assertEqual(str(ctx.exception).count('blocked'), len(u.API_SOURCES))
+
+    def test_check_falls_back_to_update_index(self):
+        def opener(request, timeout=None):
+            raise OSError('github blocked')
+
+        index = {'format': 1, 'releases': [
+            {'version': 'v1.9.3', 'body': '旧'},
+            {'version': 'v1.9.7', 'body': '新 https://pan.quark.cn/s/q1 https://pan.baidu.com/s/b1'},
+        ]}
+        with patch.object(self.us, 'fetch_index', return_value=(index, 'https://cdn.jsdmirror.com/x')):
+            release, error, from_cache = u.check(force=True, urlopen=opener,
+                                                 path=self.cache, now=1000)
+        self.assertIsNone(error)
+        self.assertFalse(from_cache)
+        self.assertEqual(release.version, 'v1.9.7')
+        self.assertEqual(release.quark_url, 'https://pan.quark.cn/s/q1')
+        self.assertEqual(release.baidu_url, 'https://pan.baidu.com/s/b1')
+        self.assertIn('v1.9.7', release.url)
+        # 走索引拿到结果也写缓存
+        self.assertTrue(Path(self.cache).is_file())
+
+    def test_check_reports_both_api_and_index_failure(self):
+        def opener(request, timeout=None):
+            raise OSError('github blocked')
+
+        def broken_index(urlopen=None):
+            raise self.us.UpdateSourceError('所有索引镜像都失败')
+
+        with patch.object(self.us, 'fetch_index', side_effect=broken_index):
+            release, error, from_cache = u.check(force=True, urlopen=opener,
+                                                 path=self.cache, now=1000)
+        self.assertIsNone(release)
+        self.assertFalse(from_cache)
+        self.assertIn('无法连接', error)
+        self.assertIn('更新索引不可用', error)
+
+    def test_release_from_index_picks_newest_non_prerelease(self):
+        info = u.release_from_index({'format': 1, 'releases': [
+            {'version': 'v1.10.2', 'body': '稳定版'},
+            {'version': 'v1.10.10', 'body': '更新的稳定版'},
+            {'version': 'v1.11.0', 'body': '预览', 'prerelease': True},
+        ]})
+        self.assertEqual(info.version, 'v1.10.10')
+        self.assertEqual(info.title, 'v1.10.10')
+        self.assertEqual(info.notes, '更新的稳定版')
+
+    def test_release_from_index_rejects_empty(self):
+        with self.assertRaises(u.UpdateCheckError):
+            u.release_from_index({'format': 1, 'releases': []})
+        with self.assertRaises(u.UpdateCheckError):
+            u.release_from_index('oops')
+
+
 if __name__ == '__main__':
     unittest.main()

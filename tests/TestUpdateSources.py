@@ -91,11 +91,28 @@ class SourceTemplatesTest(unittest.TestCase):
             self.assertTrue(url.startswith('https://'))
 
     def test_cn_mirrors_proxy_same_raw_repo(self):
-        # 两个国内中转都代理 raw.githubusercontent.com 的同一仓库，不是独立源。
+        # 国内中转都代理 raw.githubusercontent.com 的同一仓库，不是独立源。
         cn = [t for t in us.FILE_SOURCES if 'gh-proxy.com' in t or 'ghproxy.net' in t]
-        self.assertEqual(len(cn), 2)
+        self.assertGreaterEqual(len(cn), 3)
         for tpl in cn:
             self.assertIn('raw.githubusercontent.com/{repo}', tpl)
+
+    def test_cn_mirror_coverage(self):
+        """国内可达入口要覆盖三类：jsDelivr 多节点 / jsdmirror / gh-proxy 多节点。"""
+        joined = '\n'.join(us.FILE_SOURCES + us.INDEX_SOURCES)
+        for host in ('cdn.jsdelivr.net', 'fastly.jsdelivr.net', 'gcore.jsdelivr.net',
+                     'testingcf.jsdelivr.net', 'cdn.jsdmirror.com', 'gh-proxy.com',
+                     'hk.gh-proxy.com', 'edgeone.gh-proxy.com', 'ghproxy.net'):
+            self.assertIn(host, joined)
+        # 文件和索引的入口数必须一致，否则某一类内容在国内会少几条路。
+        self.assertEqual(len(us.FILE_SOURCES), len(us.INDEX_SOURCES))
+
+    def test_every_source_has_unique_host(self):
+        """同域名只留一条：重复源只会让首次尝试变慢，不会多一条活路。"""
+        for templates in (us.FILE_SOURCES, us.INDEX_SOURCES):
+            hosts = [us._host(t.format(repo='a/b', commit='c' * 40, ref='main', path='x'))
+                     for t in templates]
+            self.assertEqual(len(hosts), len(set(hosts)), hosts)
 
     def test_no_legacy_cnb_or_atomgit(self):
         for templates in (us.FILE_SOURCES, us.INDEX_SOURCES):
@@ -178,6 +195,29 @@ class DownloadFileTest(unittest.TestCase):
         us._source_latency[us._host(urls[2])] = 0.01
         us._source_latency[us._host(urls[0])] = 9.0
         self.assertEqual(us._ordered(urls)[0], urls[2])
+
+    def test_index_order_puts_uncached_mirrors_first(self):
+        """releases.json 按分支取，会缓存 12 小时：CDN 入口必须排在不缓存的中转后面。"""
+        urls = [t.format(repo=us.INDEX_REPO, ref='main', path='releases.json')
+                for t in us.INDEX_SOURCES]
+        # 即使 CDN 实测最快，也不能排在第一位（否则新版本会被缓存挡住）
+        for tpl in us.CACHED_HOSTS:
+            for url in urls:
+                if us._host(url) == tpl:
+                    us._source_latency[tpl] = 0.001
+        ordered = us._ordered(urls, fresh_first=True)
+        self.assertNotIn(us._host(ordered[0]), us.CACHED_HOSTS)
+        # 不要求 freshness 时（按 commit 取不可变文件），仍按延迟优先
+        self.assertIn(us._host(us._ordered(urls)[0]), us.CACHED_HOSTS)
+
+    def test_fetch_index_uses_fresh_order(self):
+        slow_cdn = 'https://cdn.jsdelivr.net/gh/{}/main/releases.json'.format(us.INDEX_REPO)
+        live = 'https://gh-proxy.com/https://raw.githubusercontent.com/{}/main/releases.json'.format(us.INDEX_REPO)
+        # CDN 先被记成又快又通，只要它进了缓存型名单就不该被优先取
+        us._source_latency[us._host(slow_cdn)] = 0.001
+        routes = {live: json.dumps({'format': 1, 'releases': []})}
+        data, used = us.fetch_index(urlopen=make_opener(routes))
+        self.assertEqual(used, live)
 
     def test_bad_content_rejected_then_other_source(self):
         good = b'correct'

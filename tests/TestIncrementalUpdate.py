@@ -115,6 +115,26 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(plan['download'], ['src/changed.py', 'src/new.py'])
         self.assertEqual(plan['delete'], [])
 
+    def test_crlf_install_is_not_treated_as_changed(self):
+        """Windows 包解出来是 CRLF，清单按 LF 算：内容没改就不该重下。"""
+        path = self.root / 'src' / 'crlf.py'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b'line1\r\nline2\r\n')
+        target = self._manifest({
+            'src/crlf.py': {'sha256': iu.sha256_bytes(b'line1\nline2\n'), 'size': 12},
+            'src/real.py': {'sha256': iu.sha256_bytes(b'real\n'), 'size': 5},
+        })
+        plan = iu.plan_update(target, self.root)
+        self.assertEqual(plan['download'], ['src/real.py'])
+
+    def test_crlf_normalisation_streams_across_chunks(self):
+        """跨 1MiB 边界的 \\r\\n 也要正确归一化，二进制其它字节保持不变。"""
+        path = self.root / 'big.txt'
+        body = b'a' * ((1 << 20) - 1) + b'\r\n' + b'b\r\nc'
+        path.write_bytes(body)
+        self.assertEqual(iu.sha256_file_lf(path),
+                         iu.sha256_bytes(body.replace(b'\r\n', b'\n')))
+
     def test_delete_only_untouched_old_files(self):
         write(self.root, 'src/gone.py', 'old')       # 与旧清单一致 → 删
         write(self.root, 'src/user_edited.py', 'my edit')  # 用户改过 → 留

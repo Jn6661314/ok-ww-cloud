@@ -49,6 +49,42 @@ class ReleaseManifestTest(unittest.TestCase):
         self.assertGreater(iu.version_key('v1.9.10'), iu.version_key('v1.9.3'))
         self.assertEqual(iu.version_key('garbage'), ())
 
+    def test_manifest_uses_git_blob_instead_of_crlf_worktree(self):
+        """清单必须等于 GitHub 上的 blob（LF），不能取 Windows 工作区/archive 的 CRLF。
+
+        实测 v1.10.23 老清单 622/797 个文件与仓库内容不一致，增量更新每个文本文件
+        都过不了 SHA256 校验。
+        """
+        import importlib.util
+        import hashlib
+        spec = importlib.util.spec_from_file_location(
+            'rm', Path(__file__).resolve().parent.parent / 'tools' / 'release_manifest.py')
+        rm = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rm)
+        rm.ROOT = self.repo  # 让工具在临时仓里工作
+
+        commit = self._commit({'src/a.py': 'print(1)\nprint(2)\n', 'config.py': 'x\ny\n'})
+        # 再补一个含 \r\n 的二进制文件，验证换行归一化不会误判二进制
+        binary = self.repo / 'assets'
+        binary.mkdir(exist_ok=True)
+        (binary / 'b.bin').write_bytes(b'\x00\r\n\xff\r\n')
+        subprocess.run(['git', '-C', str(self.repo), 'add', '-A'], check=True)
+        subprocess.run(['git', '-C', str(self.repo), 'commit', '-qm', 'bin'], check=True)
+        commit = subprocess.run(['git', '-C', str(self.repo), 'rev-parse', 'HEAD'],
+                                capture_output=True, text=True, check=True).stdout.strip()
+
+        manifest = rm.build_manifest(commit, 'v1.9.6')
+        entry = manifest['files']['src/a.py']
+        blob = subprocess.run(['git', '-C', str(self.repo), 'cat-file', 'blob', f'{commit}:src/a.py'],
+                              capture_output=True, check=True).stdout
+        self.assertNotIn(b'\r\n', blob)  # 仓库里存的是 LF
+        self.assertEqual(entry['sha256'], hashlib.sha256(blob).hexdigest())
+        self.assertEqual(entry['size'], len(blob))
+        self.assertEqual(entry['size'], len('print(1)\nprint(2)\n'))
+
+        # 工作区同样是 CRLF，但内容没改 → 不该报"有未提交改动"
+        self.assertEqual(rm.worktree_diff_count(manifest), 0)
+
     def test_build_manifest_filters_dev_files(self):
         commit = self._commit({
             'src/main.py': 'print(1)',
@@ -112,6 +148,44 @@ class BuildIndexTest(unittest.TestCase):
         spec.loader.exec_module(sync)
         with self.assertRaises(ValueError):
             sync.build_index([], set(), 'not-a-commit')
+
+    def test_purge_cdn_hits_index_and_manifest_and_swallows_errors(self):
+        """推送后要刷 jsDelivr 缓存；网络失败绝不能把发版搞挂。"""
+        import importlib.util
+        from unittest.mock import patch
+        spec = importlib.util.spec_from_file_location(
+            'sync', Path(__file__).resolve().parent.parent / 'tools' / 'sync_update_index.py')
+        sync = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sync)
+
+        seen = []
+
+        class OkResponse:
+            def read(self):
+                return b'{"status": "finished"}'
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def fake_urlopen(req, timeout=None, context=None):
+            seen.append(req.full_url)
+            return OkResponse()
+
+        with patch('urllib.request.urlopen', fake_urlopen):
+            sync.purge_cdn('v1.9.5')
+        self.assertEqual(len(seen), 2)
+        self.assertIn('purge.jsdelivr.net', seen[0])
+        self.assertIn('releases.json', seen[0])
+        self.assertIn('manifests/v1.9.5.json', seen[1])
+
+        def boom(*args, **kwargs):
+            raise OSError('offline')
+
+        with patch('urllib.request.urlopen', boom):
+            sync.purge_cdn('v1.9.5')  # 不抛异常即通过
 
 
 if __name__ == '__main__':
