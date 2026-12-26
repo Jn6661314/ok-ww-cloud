@@ -28,6 +28,7 @@ RELEASES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 
 # git tag -> (release 标题, 目标 commit)
 PLAN = [
+    ('v1.10.24', 'v1.10.24 · 战斗期间浏览器按键可配置连发（修「按键掉包」）+ 修好网盘分享链接被截断导致的 404（客户端拦截断地址、发版前实网检查）/ Repeat browser key presses during combat to fix dropped inputs, and fix the 404 from truncated cloud-drive share links (client-side guard + pre-release live link check)', 'HEAD'),
     ('v1.10.23', 'v1.10.23 · 插件合并版：随包收录社区插件《命运博弈》(方块对决自动对局) + 《云鸣潮视角锁》并入本体三档指针锁并支持运行中切档（鸣谢 Ryshcyn）/ Plugin merge: bundle the community "Cube Duel auto-play" plugin and fold the Cloud pointer-lock plugin into the built-in three-tier lock with live switching (credits: Ryshcyn)', 'HEAD'),
     ('v1.10.22', 'v1.10.22 · 培养页真正翻到底（拖动幅度 76%、9 轮预算、页面不再变化才判定到底）/ Make the cultivation page scroll all the way down: 76% drag distance, 9 scroll rounds, stop only when the page stops changing', 'HEAD'),
     ('v1.10.21', 'v1.10.21 · 修复刷共鸣者材料列表翻不动（云游戏滚轮按格拆分 + 拖动兜底），同时带上云鸣潮自动重启卡死修复 / Fix the cultivation material list not scrolling on cloud play (per-notch wheel dispatch + drag fallback), together with the cloud auto-restart hang fix', 'HEAD'),

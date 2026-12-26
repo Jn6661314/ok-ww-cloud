@@ -283,6 +283,9 @@ RELATIVE_FILES = [
     'src/gui/UserDataTab.py',
     'src/user_data_transfer.py',
     'src/cloud_input.py',
+    # 战斗期间浏览器按键连发（修 CDP 按键被吞/掉包）：次数与间隔走「云游戏」配置，
+    # 只在 BaseCombatTask / AutoCombatTask / WastesTask 的战斗循环内生效。
+    'src/browser_key_repeat.py',
     'src/char/CustomCharLoader.py',
     'src/char/CharFactory.py',
     # ---- 官方 v4.0.1 合入（基线 v3.8.35 → v4.0.1）----
