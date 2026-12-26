@@ -89,6 +89,16 @@ class TestParseCoordinate(unittest.TestCase):
     def test_raw_is_kept_for_logs(self):
         self.assertEqual('x 1, 2', parse_coordinate_line('x 1, 2').raw)
 
+    def test_real_readout_with_stream_overlay(self):
+        # 实机（云鸣潮 1600x900）左下角原文：三个值 + 紧贴右侧的串流水印。
+        # 只取前两个当平面坐标，第三个是高度，日期时间必须被排除。
+        line = parse_coordinate_line('12031, -2926, -570 2026-12-26 13:06:15-18 HD')
+        self.assertEqual((12031, -2926), (line.x, line.y))
+
+    def test_third_value_not_confused_with_y(self):
+        self.assertEqual((12031, -2926), (parse_coordinate_line('12031,-2926,-570').x,
+                                          parse_coordinate_line('12031,-2926,-570').y))
+
 
 class TestDecodeCtc(unittest.TestCase):
 
