@@ -55,6 +55,16 @@ from .game_map import (
     scaled_scale,
     solve_scale,
 )
+from .teleport import (
+    BEACON_NAMES,
+    Beacon,
+    dedupe,
+    load_beacons,
+    nearest,
+    nearest_beacon,
+    parse_layer,
+    probe_cache_dirs,
+)
 
 try:  # 取点执行层要 cv2；缺了只少 P2 能力，不影响 P0/P1
     from .map_click import (
@@ -130,6 +140,14 @@ __all__ = [
     'kuro_to_game',
     'scaled_scale',
     'solve_scale',
+    'BEACON_NAMES',
+    'Beacon',
+    'dedupe',
+    'load_beacons',
+    'nearest',
+    'nearest_beacon',
+    'parse_layer',
+    'probe_cache_dirs',
     'MAX_OUT_PIXELS_PER_UNIT',
     'MAX_IN_PIXELS_PER_UNIT',
     'COORD_READOUT_BOX',

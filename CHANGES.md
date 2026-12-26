@@ -9,6 +9,15 @@
 
 ---
 
+## 2026-12-26 v1.10.23（待发）：探索 P3-③ 信标数据 + 快速旅行传送
+
+- **传送点数据自带**：新增 `src/explore/teleport.py`，从库街区点位缓存里筛出 `小型信标`/`中枢信标`（默认读 `configs/explore/kuro`，找不到回退探针缓存目录），当前数据共 **343 个信标 / 9 个层级**。`level` 字段有 `-2/1`、`-3/78` 这种非整数写法，改了安全解析不再崩；`nearest()` / `nearest_beacon()` 按玩家坐标就近排。
+- **一键传送**：`MapClicker.teleport_beacon()` = 关干净地图/面板 → 读玩家坐标 → 开图 → 定缩放 → 点信标图标 → 核对面板标题 → 点「快速旅行」→ 轮询等世界坐标出现。新增 `travel_button()` / `travel()` / `wait_world_coordinate()`，`TRAVEL_OK_DISTANCE=120` 用于判定落点是否可信（离谱则重读坐标取最近解，最多 3 次）。
+- **四个实机踩出来的坑（都已修）**：① 详情面板弹着时 `map_open()` 会误判成「在世界」→ 新增纯像素 `panel_open()`（面板底色是平涂浅灰：均值 ≥150 且标准差 ≤30；世界里同区域均值最高 122、std 20~53，只看亮度会被亮石板地面骗）；② `close()` 顺序反了（先按 `m` 会把面板那次地图又打开）→ 改成先收面板再按 `m`；③ `ocr(target_height=)` 是「只缩不放」，900 高帧传 96 会把 34px 坐标条压成 3.6px 全读空 → 改成自己 `cv2.resize ×4 + CLAHE` 且必须回 3 通道（onnxocr 按 `h,w,c` 解包，灰度图直接抛 `not enough values to unpack`）；④ 浅灰小字压亮地面时负号和逗号会被 OCR 读混（`11335-3040,28` / `11335,3040,28`）→ 新增 `parse_coordinate_candidates()` 列出所有解，用参照点（目标点位或信标坐标）挑最近的那个。
+- 实机验收（云鸣潮 1600×900）：`before 11335,-3040,28` → 点中枢信标 `panel_title="中枢信标" verified=true` → 点「快速旅行」→ `after 11334,-3040,28`，距信标 **3.6 单位**。
+- 已知限制：近处信标（约 130 单位内）大地图上可能不渲染图标，点了不弹面板，这时会自动判失败而不是瞎传送；未探索迷雾区同理。
+- 回归：新增 `tests/TestExploreTeleport.py` 13 项（层级解析、就近排序、去重、多文件加载、坏 JSON 跳过），`TestExploreMapClick` 扩到 67 项（面板像素判据、close 顺序、快速旅行按键、加载等待超时、坐标候选还原），`TestExploreGameMap` 14 项复核通过。细节见 `docs/explore-p3.md`。
+
 ## 2026-12-26 v1.10.23（待发）：模板目录里的杂项文件不再拖垮所有任务
 
 - **任意任务都报 `Invalid template filename`（根因修复）**：用户反馈装了定制版后「启动任何任务都报错」。报错内容是 `Invalid template filename 'phone_target_lock.png'; expected <original_name>_<width>x<height>_<x>_<y>.png`，根因是 `assets/templates/` 里留了旧版本残留素材（v1.10.3 起这个文件已迁到 `assets/phone_ui/`，但老用户的目录没被清干净）。框架 `_template_files()` 以前对目录里**每一个**文件名都做裁剪模板命名校验并直接抛 `TemplateFormatError`，一个不合规文件就让整个 feature 系统加载失败——登录、对话、战斗、拾取、多账号日常全崩，日志还只报「连续 3 次相同错误，无法自动恢复」。

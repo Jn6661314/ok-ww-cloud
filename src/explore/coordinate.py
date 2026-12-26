@@ -110,6 +110,61 @@ def parse_coordinate_triple(text: str) -> Optional[CoordinateLine]:
     return parse_coordinate_line(text)
 
 
+def parse_coordinate_candidates(text: str) -> list:
+    """宽松解析：把一行读数拆成**所有可能的带符号解**，按可信度从高到低排。
+
+    实机（浅灰小字压亮石板）OCR 经常把逗号读成 ``-`` 或者干脆吞掉分隔符，例如
+
+    * ``11335-3040,28``   ← 第一个 ``-`` 其实是 y 的负号，逗号被读成 ``-``
+    * ``11335,3040,28``   ← y 的负号整段丢失
+    * ``11335-304028``    ← 逗号和负号全糊在一起
+
+    这些串单看都能对上好几个坐标（差一个符号就差上万单位），所以这里不猜，直接把
+    「x 正负 × y 正负」几种可能全列出来，交给调用方用参照点（上一个坐标 / 目标信标）
+    挑最近的那个。返回的是 :class:`CoordinateLine` 列表，空的表示读不出可用于判断的
+    数字。
+    """
+    if not text:
+        return []
+    cleaned = (text.replace('：', ', ').replace(':', ', ')
+                   .replace('；', ', ').replace(';', ', ')
+                   .replace('，', ', ').replace('、', ', '))
+    nums = re.findall(r'\d{1,7}', cleaned)
+    if len(nums) < 2:
+        return []
+    # 第一个数字是 x，第二个是 y；z 只在明显是高度（1~4 位且不是年份）时取
+    x_mag, y_mag = int(nums[0]), int(nums[1])
+    z_mag = int(nums[2]) if len(nums) > 2 else None
+    if abs(x_mag) > MAX_ABS_COORDINATE or abs(y_mag) > MAX_ABS_COORDINATE:
+        return []
+    if _looks_like_date(x_mag, y_mag):
+        return []
+    if z_mag is not None and (abs(z_mag) > MAX_ABS_COORDINATE or _looks_like_date(z_mag, y_mag)):
+        z_mag = None
+
+    # 文本里紧贴在数字前的 '-' 视为负号提示：优先给「按提示还原」的解
+    def hinted(magnitude: int, position: int) -> bool:
+        head = cleaned[:position].rstrip()
+        return head.endswith('-')
+
+    start_y = cleaned.find(str(y_mag))
+    y_negative_hint = start_y > 0 and hinted(y_mag, start_y)
+
+    out = []
+    for x_sign in (1, -1):
+        for y_sign in (1, -1):
+            line = CoordinateLine(x_sign * x_mag, y_sign * y_mag, text.strip(), z_mag)
+            # 排序权重：越符合负号提示越靠前
+            weight = 0
+            if y_negative_hint and y_sign < 0:
+                weight -= 2
+            if not y_negative_hint and y_sign > 0:
+                weight -= 1
+            out.append((weight, line))
+    out.sort(key=lambda item: item[0])
+    return [line for _weight, line in out]
+
+
 @dataclass(frozen=True)
 class CtcResult:
     """CTC 解码结果。``confidence`` 是保留帧上的平均最大概率，可用来挡住乱码。"""

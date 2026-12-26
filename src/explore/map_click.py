@@ -31,6 +31,7 @@ P1 只解决了换算公式，剩下的问题是**缩放和视口**：地图不�
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass
 from typing import Optional, Tuple
@@ -38,7 +39,7 @@ from typing import Optional, Tuple
 import cv2
 import numpy as np
 
-from .coordinate import CoordinateLine, parse_coordinate_triple
+from .coordinate import CoordinateLine, parse_coordinate_candidates, parse_coordinate_triple
 from .game_map import REFERENCE_SIZE, MapView
 
 # ---------------------------------------------------------------------------
@@ -109,8 +110,31 @@ PANEL_TITLE_BOX = (0.695, 0.03, 0.985, 0.085)
 #: 右侧紧跟 ``2026-12-26 15:47:03+8 HD``，所以框到日期左边就停。
 COORD_READOUT_BOX = (20, 866, 240, 900)
 
+#: 读坐标时轮流试的几个框：行首的 ``1`` 偶尔会被吃掉，框松一点/紧一点各读一次，
+#: 命中率明显比死磕一个框高（实测同一帧里换框能从读空变成读到）。
+COORD_READOUT_BOXES = (
+    COORD_READOUT_BOX,
+    (10, 862, 300, 902),
+    (26, 868, 258, 898),
+)
+
 #: 点位详情面板右上角的关闭位（实测点这里能收掉面板）。
 PANEL_CLOSE_POINT = (1505, 48)
+
+#: 详情面板底部的「快速旅行」按钮（像素框 + 点击点），信标面板才有。
+TRAVEL_BUTTON_BOX = (1110, 810, 1555, 868)
+TRAVEL_BUTTON_POINT = (1332, 838)
+
+#: 详情面板的空白底色区（面板打开时这里是整片平涂浅灰/白，实测均值 176~183、
+#: 标准差 4~27；世界里同一块是地面/屋顶，实测均值最高 122 但标准差 20~53）。
+#: 判据要求「够亮 **且** 够平」，只看亮度会被亮石板地面骗到。
+PANEL_BODY_BOX = (1150, 600, 1550, 800)
+PANEL_BODY_MIN_MEAN = 150.0
+PANEL_BODY_MAX_STD = 30.0
+
+#: 快速旅行落地后，与信标坐标的距离在这个范围内就算到了（信标占地约 30~40 单位，
+#: 加上 HUD 取整，实测落点差 8~15 单位）。
+TELEPORT_OK_DISTANCE = 120.0
 
 #: 比对点位名时忽略的标点/空白（OCR 常把 · 认成 . 或丢掉）
 _NAME_NOISE = re.compile(r'[\s·・.,:;!?\-—_~\'"“”‘’()（）\[\]【】、。，：；！？/\\]+')
@@ -223,19 +247,47 @@ def find_zoom_handle(bgr: np.ndarray, track: Tuple[int, int, int, int] = ZOOM_TR
 # ---------------------------------------------------------------------------
 
 
-def read_coordinate(task, box: Tuple[float, float, float, float]) -> Optional[CoordinateLine]:
+def read_text_in(task, box: Tuple[float, float, float, float], **ocr_kwargs) -> Optional[str]:
+    """OCR 一个区域并返回拼好的原始文本（不做坐标解析）。"""
+    ocr = getattr(task, 'ocr', None)
+    if not callable(ocr):
+        return None
+    x0, y0, x1, y1 = box
+    kwargs = {'x': x0, 'y': y0, 'to_x': x1, 'to_y': y1, 'match': None}
+    kwargs.update(ocr_kwargs)
+    try:
+        boxes = ocr(**kwargs)
+    except TypeError:
+        try:
+            boxes = ocr(x0, y0, x1, y1)
+        except Exception:  # noqa: BLE001 - 读坐标失败不该把调用方带崩
+            return None
+    except Exception:  # noqa: BLE001
+        return None
+    texts = [str(getattr(item, 'name', '') or '') for item in (boxes or [])]
+    text = ' '.join(part.strip() for part in texts if part.strip()).strip()
+    return text or None
+
+
+def read_coordinate(task, box: Tuple[float, float, float, float], **ocr_kwargs) -> Optional[CoordinateLine]:
     """用 ``task.ocr`` 读一个区域并解析成坐标；没有 OCR 或读不出来返回 ``None``。
 
     只调一次 OCR（云游戏里 OCR 是主要耗时），拿回的文本拼起来交给
     :func:`~src.explore.coordinate.parse_coordinate_triple`：它会挡掉同一行右侧的
     时间戳 ``2026-12-26 15:47:03+8``。
+
+    ``ocr_kwargs`` 透传给 ``task.ocr``（``use_grayscale`` / ``target_height`` /
+    ``frame_processor`` 等）——那行坐标是浅灰小字，压在亮石板或雪地上几乎读不出，
+    放大 + 灰度 + 提对比能明显提高命中率。
     """
     ocr = getattr(task, 'ocr', None)
     if not callable(ocr):
         return None
     x0, y0, x1, y1 = box
+    kwargs = {'x': x0, 'y': y0, 'to_x': x1, 'to_y': y1, 'match': None}
+    kwargs.update(ocr_kwargs)
     try:
-        boxes = ocr(x=x0, y=y0, to_x=x1, to_y=y1, match=None)
+        boxes = ocr(**kwargs)
     except TypeError:
         try:
             boxes = ocr(x0, y0, x1, y1)
@@ -246,6 +298,32 @@ def read_coordinate(task, box: Tuple[float, float, float, float]) -> Optional[Co
     texts = [str(getattr(item, 'name', '') or '') for item in (boxes or [])]
     text = ' '.join(part.strip() for part in texts if part.strip()).strip()
     return parse_coordinate_triple(text)
+
+
+def _boost_contrast(image):
+    """给 OCR 前做局部提对比 + 真放大（坐标行是浅灰小字，亮底上几乎看不见）。
+
+    两个坑：
+    1. 必须回 3 通道：``onnxocr`` 的检测器按 ``h, w, c`` 解包，灰度图会直接抛
+       ``ValueError: not enough values to unpack``（实测踩过）。
+    2. **不要用 ``ocr(target_height=...)`` 放大**：框架里那个缩放是按整帧高度算的
+       （``scale = target_height / frame_height``，且只会缩小），34px 高的坐标条会被
+       压成 3px，OCR 什么都读不到。要放大只能自己 ``cv2.resize``。
+    """
+    if cv2 is None:
+        return image
+    gray = image if image.ndim == 2 else cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    clahe = cv2.createCLAHE(clipLimit=4.0, tileGridSize=(4, 4))
+    enhanced = clahe.apply(gray)
+    big = cv2.resize(enhanced, None, fx=4.0, fy=4.0, interpolation=cv2.INTER_CUBIC)
+    return cv2.cvtColor(big, cv2.COLOR_GRAY2BGR)
+
+
+#: 读坐标时依次尝试的 OCR 配置：先默认（省时），不行再上提对比 + 4× 放大。
+_COORD_OCR_VARIANTS = (
+    {},
+    {'frame_processor': _boost_contrast},
+)
 def pan_to_reach(
     px: float,
     py: float,
@@ -361,12 +439,37 @@ class MapClicker:
         x0, y0, x1, y1 = MINIMAP_BOX
         return (x0 * self.factor, y0 * self.factor, x1 * self.factor, y1 * self.factor)
 
-    def map_open(self, frame=None) -> bool:
-        """当前帧是不是大地图。
+    def panel_open(self, frame=None) -> bool:
+        """点位详情面板（右侧抽屉）是不是开着。
 
-        判据：左上角没有小地图箭头（世界里必有），并且要么可点区里有玩家箭头，
-        要么右侧缩放滑杆在。单独用滑杆不够——世界里右侧技能/图标也是白的，实测
-        会在世界里误判成「地图已开」，然后对着世界画面滑屏。
+        判据：面板底色是一整片平涂的浅灰（1600×900 下 ``1150..1550 x 600..800``
+        均值 176~183、标准差 4~27）；世界里同一块是地面/屋顶，亮度能到 122 但
+        标准差 20~53。所以要求「够亮 **且** 够平」，纯像素统计，不花 OCR。
+        """
+        if frame is None:
+            frame = self.grab()
+        if frame is None:
+            return False
+        bgr = frame
+        if bgr.ndim == 3 and bgr.shape[2] == 4:
+            bgr = bgr[:, :, :3]
+        height, width = bgr.shape[:2]
+        x0, y0, x1, y1 = self.scaled_box(PANEL_BODY_BOX)
+        x0 = max(0, int(x0)); y0 = max(0, int(y0))
+        x1 = min(width, int(x1)); y1 = min(height, int(y1))
+        if x1 - x0 < 2 or y1 - y0 < 2:
+            return False
+        patch = bgr[y0:y1, x0:x1].astype(np.float32)
+        return (float(patch.mean()) >= PANEL_BODY_MIN_MEAN
+                and float(patch.std()) <= PANEL_BODY_MAX_STD)
+
+    def map_open(self, frame=None) -> bool:
+        """当前帧是不是大地图（含详情面板弹着的情况）。
+
+        判据：左上角没有小地图箭头（世界里必有），并且要么是可点区里有玩家箭头，
+        要么右侧缩放滑杆在，要么详情面板开着——面板会盖住右侧滑杆、还会把地图
+        推偏，只看滑杆/箭头会把「面板弹着的地图」误判成世界，然后按 m 白白把图
+        关掉。
         """
         if frame is None:
             frame = self.grab()
@@ -374,6 +477,8 @@ class MapClicker:
             return False
         if find_player_arrow(frame, self.minimap_box()) is not None:
             return False
+        if self.panel_open(frame):
+            return True
         if find_player_arrow(frame, self.safe_box) is not None:
             return True
         return find_zoom_handle(frame, self.zoom_track()) is not None
@@ -391,26 +496,28 @@ class MapClicker:
         self.log('大地图打不开，放弃取点')
         return False
 
-    def close(self, settle: float = 1.2, retries: int = 2) -> bool:
+    def close(self, settle: float = 1.2, retries: int = 3) -> bool:
         """确保大地图是**关闭**的（回到世界），返回是否成功。
 
-        **点位详情面板开着时 ``m`` 无效**（实测：面板弹着按 m 一点反应都没有），
-        所以按 m 之后如果还在图上，就点面板右上角的关闭位再按一次。
+        **点位详情面板开着时 ``m`` 无效**（实测：面板弹着按 m 一点反应都没有）。
+        所以先看面板：面板开着就点它右上角的关闭位收面板，地图还开着再按 ``m``。
+        顺序反过来会白按一次 m——m 是开关，面板收掉后那一次 m 正好把地图也关掉
+        又开回来。
         """
         for _ in range(retries):
             if not self.map_open():
                 return True
-            self.task.send_key('m')
-            self.task.sleep(settle)
+            if self.panel_open():
+                x, y = PANEL_CLOSE_POINT
+                self.task.click(int(round(x * self.factor)), int(round(y * self.factor)))
+                self.task.sleep(0.8)
+            if self.map_open():
+                self.task.send_key('m')
+                self.task.sleep(settle)
             if not self.map_open():
                 return True
-            x, y = PANEL_CLOSE_POINT
-            self.task.click(int(round(x * self.factor)), int(round(y * self.factor)))
-            self.task.sleep(0.8)
-        closed = not self.map_open()
-        if not closed:
-            self.log('大地图关不掉（面板没收起？）')
-        return closed
+        self.log('大地图关不掉（面板没收起？）')
+        return False
 
     def pin_zoom_out(self, attempts: int = 6) -> Optional[float]:
         """滚轮缩到最底，返回此时的手柄 y。
@@ -494,13 +601,42 @@ class MapClicker:
         x0, y0, x1, y1 = pixels
         return (x0 / self.width, y0 / self.height, x1 / self.width, y1 / self.height)
 
-    def read_player(self) -> Optional[CoordinateLine]:
-        """OCR 读左下角那行坐标（``x,y,z``）。必须在**世界里**读——大图上那行会隐藏。"""
-        line = read_coordinate(self.task, self.ocr_box(self.readout_box()))
-        if line is None:
+    def _read_coordinate_candidates(self, tries: int = 2) -> list:
+        """把所有 OCR 变体读到的候选坐标汇总（含符号歧义的几种解）。"""
+        boxes = [self.ocr_box(box) for box in COORD_READOUT_BOXES]
+        found = []
+        for attempt in range(max(1, tries)):
+            for variant in _COORD_OCR_VARIANTS:
+                for box in boxes:
+                    text = read_text_in(self.task, box, **variant)
+                    if not text:
+                        continue
+                    found.extend(parse_coordinate_candidates(text))
+                if found:
+                    return found
+            if attempt + 1 < tries:
+                self.task.sleep(0.5)
+        return found
+
+    def read_player(self, tries: int = 2, reference: Optional[Tuple[float, float]] = None
+                    ) -> Optional[CoordinateLine]:
+        """OCR 读左下角那行坐标（``x,y,z``）。必须在**世界里**读——大图上那行会隐藏。
+
+        那行字是浅灰小字压在地面/石板上：单次 OCR 经常整行读空，或者把符号/逗号读
+        混（实测读到 ``11335-3040,28``，真值 ``11335,-3040,28``）。所以按「框 ×
+        预处理」逐个试，并把符号歧义的几种解一起交给 ``reference`` 挑最近的
+        ——传了参照点（上一个坐标、目标信标）就不会被一个丢掉的负号带偏一万单位。
+        """
+        found = self._read_coordinate_candidates(tries=tries)
+        if not found:
             self.log('读不到左下角玩家坐标')
+            return None
+        if reference is None:
+            line = found[0]
         else:
-            self.log('玩家坐标 %s' % line)
+            line = min(found, key=lambda item: math.hypot(item.x - reference[0],
+                                                          item.y - reference[1]))
+        self.log('玩家坐标 %s（候选 %d 个）' % (line, len(found)))
         return line
 
     def click_point(self, target: Tuple[float, float], expect: Optional[str] = None,
@@ -508,10 +644,11 @@ class MapClicker:
         """全自动取点：先读玩家坐标 → 开大图 → 钉缩放 → 点到 ``target``。
 
         玩家坐标要在开图**之前**读：大地图上左下角那行坐标是隐藏的。所以先把地图/
-        详情面板收干净再读，读不到就干脆不动输入。
+        详情面板收干净再读，读不到就干脆不动输入。读坐标时拿 ``target`` 当参照点，
+        OCR 丢了负号也不会把地图平移方向算反。
         """
         self.close()
-        player = self.read_player()
+        player = self.read_player(reference=target)
         if player is None:
             return None
         if not self.open():
@@ -519,6 +656,110 @@ class MapClicker:
         self.pin_zoom_out()
         return self.click_world((float(player.x), float(player.y)), target,
                                 max_pans=max_pans, expect=expect)
+
+    def scaled_point(self, point: Tuple[float, float]) -> Tuple[float, float]:
+        """参考布局下的点 → 当前视口的像素点。"""
+        return (point[0] * self.factor, point[1] * self.factor)
+
+    def scaled_box(self, box: Tuple[float, float, float, float]) -> Tuple[float, float, float, float]:
+        """参考布局下的像素框 → 当前视口的像素框。"""
+        return tuple(value * self.factor for value in box)  # type: ignore[return-value]
+
+    def read_text(self, pixel_box: Tuple[float, float, float, float]) -> Optional[str]:
+        """OCR 一个像素框并返回拼好的文本（内部转成 0~1 相对框）。"""
+        ocr = getattr(self.task, 'ocr', None)
+        if not callable(ocr):
+            return None
+        x0, y0, x1, y1 = self.ocr_box(pixel_box)
+        try:
+            boxes = ocr(x=x0, y=y0, to_x=x1, to_y=y1, match=None)
+        except TypeError:
+            try:
+                boxes = ocr(x0, y0, x1, y1)
+            except Exception:  # noqa: BLE001
+                return None
+        except Exception:  # noqa: BLE001
+            return None
+        texts = [str(getattr(item, 'name', '') or '') for item in (boxes or [])]
+        text = ' '.join(part.strip() for part in texts if part.strip()).strip()
+        return text or None
+
+    def travel_button(self) -> Optional[str]:
+        """详情面板底部「快速旅行」按钮上的文字；没有按钮时返回 ``None``。"""
+        return self.read_text(self.scaled_box(TRAVEL_BUTTON_BOX))
+
+    def travel(self, timeout: float = 25.0, step: float = 2.0) -> bool:
+        """点「快速旅行」传送到当前面板指向的信标，返回是否真的离开了地图。
+
+        传完游戏会先播一段加载（实测 8~15s），所以不能点完就看一眼——要轮询等
+        大地图真的收掉。「地图没了」才算发车成功，位置对不对交给调用方再读一次
+        坐标确认。
+        """
+        if not self.map_open():
+            self.log('不在大地图上，不能快速旅行')
+            return False
+        text = self.travel_button()
+        if not text or '旅行' not in text:
+            self.log('面板上没有「快速旅行」按钮（读到 %r）' % (text,))
+            return False
+        x, y = self.scaled_point(TRAVEL_BUTTON_POINT)
+        self.task.click(int(round(x)), int(round(y)))
+        waited = 0.0
+        while waited <= timeout:
+            self.task.sleep(step)
+            waited += step
+            if not self.map_open():
+                return True
+        self.log('点了快速旅行，%.0f 秒后还停在地图上' % timeout)
+        return False
+
+    def wait_world_coordinate(self, timeout: float = 20.0, step: float = 2.0,
+                              reference: Optional[Tuple[float, float]] = None
+                              ) -> Optional[CoordinateLine]:
+        """等加载结束并读出坐标；超时返回 ``None``。"""
+        waited = 0.0
+        while waited <= timeout:
+            if not self.map_open():
+                line = self.read_player(reference=reference)
+                if line is not None:
+                    return line
+            self.task.sleep(step)
+            waited += step
+        return None
+
+    def teleport_beacon(self, beacon, expect: Optional[str] = None) -> Optional[float]:
+        """传送到一个信标：点信标 → 核对面板 → 快速旅行 → 读坐标确认。
+
+        返回落地后与信标坐标的距离（游戏单位）；任何一步不成立返回 ``None``。
+        比自己走过去省事，也是后面「跑图任务」的传送骨架。
+        """
+        name = expect or getattr(beacon, 'name', None)
+        target = (float(beacon.x), float(beacon.y))
+        result = self.click_point(target, expect=name)
+        if result is None:
+            return None
+        if result.verified is False:
+            self.log('面板不是「%s」，不传送' % (name,))
+            return None
+        if not self.travel():
+            return None
+        line = self.wait_world_coordinate(reference=target)
+        if line is None:
+            self.log('传送后读不到坐标，无法确认落点')
+            return None
+        best = math.hypot(line.x - target[0], line.y - target[1])
+        # 单次 OCR 会漏字（实测把 11334 读成 1334），落点差得离谱就重读几次取最近的
+        for _ in range(3):
+            if best <= TELEPORT_OK_DISTANCE:
+                break
+            again = self.wait_world_coordinate(timeout=6.0, step=1.5)
+            if again is None:
+                break
+            distance = math.hypot(again.x - target[0], again.y - target[1])
+            if distance < best:
+                best, line = distance, again
+        self.log('落地 %s，距信标 %.0f 单位' % (line, best))
+        return best
 
     def read_panel_title(self, box: Tuple[float, float, float, float] = PANEL_TITLE_BOX) -> Optional[str]:
         """识别点位详情面板的标题；环境没有 OCR 或识别失败时返回 ``None``。"""

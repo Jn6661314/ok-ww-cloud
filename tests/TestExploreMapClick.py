@@ -11,7 +11,7 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-from src.explore.coordinate import parse_coordinate_triple
+from src.explore.coordinate import parse_coordinate_candidates, parse_coordinate_triple
 from src.explore.game_map import MapView
 from src.explore.map_click import (
     MAX_IN_PIXELS_PER_UNIT,
@@ -178,12 +178,14 @@ class FakeTask:
     的帧会被当成世界画面直接放弃取点（世界里小地图的亮黄箭头不能当真）。
     """
 
-    def __init__(self, arrow=(800.0, 450.0), width=W, height=H, map_visible=True):
+    def __init__(self, arrow=(800.0, 450.0), width=W, height=H, map_visible=True, travel_loads=0):
         self.arrow = list(arrow)
         self.width = width
         self.height = height
         self.map_visible = map_visible
         self.panel_open = False
+        self.travel_loads = travel_loads     # 传送后要加载几次 sleep 才回到世界
+        self._load_polls = 0
         self.clicks = []
         self.scrolls = []
         self.swipes = []
@@ -205,6 +207,11 @@ class FakeTask:
         else:
             # 世界里：左上角小地图有个亮黄箭头，它不是大地图上的玩家位置
             _draw_arrow(img, 100 * self.s, 100 * self.s)
+        if self.panel_open:
+            # 详情面板：右侧整块平涂浅灰（真机 1600×900 下均值 ~183）
+            s = self.s
+            x0, y0, x1, y1 = [int(v * s) for v in (1085, 0, self.width / s, self.height / s)]
+            img[y0:min(y1, self.height), x0:min(x1, self.width)] = (185, 184, 183)
         return img
 
     def next_frame(self):
@@ -219,6 +226,13 @@ class FakeTask:
         # 详情面板右上角的关闭位：点它就收面板（面板开着时 m 是无效的）
         if self.panel_open and abs(x - 1505 * self.s) < 12 and abs(y - 48 * self.s) < 12:
             self.panel_open = False
+        # 面板底部的「快速旅行」：点了就传走，加载完大地图自动关掉
+        if self.map_visible and abs(x - 1332 * self.s) < 20 and abs(y - 838 * self.s) < 20:
+            if self.travel_loads:
+                self._load_polls = self.travel_loads     # 先播加载，稍后才回世界
+            else:
+                self.map_visible = False
+                self.panel_open = False
 
     def scroll(self, x, y, count):
         self.scrolls.append((x, y, count))
@@ -234,6 +248,11 @@ class FakeTask:
             self.map_visible = not self.map_visible
 
     def sleep(self, _seconds):
+        if self._load_polls > 0:                     # 加载中：睡够才回到世界
+            self._load_polls -= 1
+            if self._load_polls == 0:
+                self.map_visible = False
+                self.panel_open = False
         return None
 
 
@@ -445,13 +464,13 @@ class TestMapOpenGuard(unittest.TestCase):
         self.assertEqual(task.keys, [])
 
     def test_close_dismisses_panel_that_blocks_m(self):
-        """实测：点位详情面板弹着时按 m 没反应，必须点面板右上角关闭位。"""
+        """实测：点位详情面板弹着时按 m 没反应，要先点面板右上角关闭位再按 m。"""
         task = FakeTask(map_visible=True)
         task.panel_open = True
         clicker = MapClicker(task)
         self.assertTrue(clicker.close())
         self.assertFalse(task.map_visible)
-        self.assertEqual(task.keys, ['m', 'm'])          # 第一次 m 被面板吃掉
+        self.assertEqual(task.keys, ['m'])               # 只按一次，且在收面板之后
         self.assertIn((1505, 48), task.clicks)
 
     def test_close_respects_viewport_scale(self):
@@ -528,6 +547,126 @@ class TestAutoReadPlayer(unittest.TestCase):
         self.assertEqual(task.keys, [])             # 读不到坐标就不动输入
 
 
+class TestTeleportOnMap(unittest.TestCase):
+    """信标面板 → 快速旅行 → 落地读坐标核对。"""
+
+    def _clicker(self, task, panel_text='快速旅行'):
+        clicker = MapClicker(task, width=task.width, height=task.height)
+        boxes = {'travel': [_Box(panel_text)] if panel_text else []}
+
+        def ocr(**kwargs):
+            # 坐标区（y≈0.96）给坐标，按钮区（y≈0.93 且 x>0.6）给按钮文案
+            y = kwargs.get('y', 0)
+            x = kwargs.get('x', 0)
+            if y > 0.95:
+                return [_Box('12035,-2937,-568')]
+            if x > 0.6:
+                return list(boxes['travel'])
+            return [_Box('遗恨的葬列·波莱莫斯')]
+
+        task.ocr = ocr
+        return clicker
+
+    def test_travel_clicks_button_and_leaves_map(self):
+        task = FakeTask(map_visible=True)
+        clicker = self._clicker(task)
+        self.assertTrue(clicker.travel(timeout=0))
+        self.assertIn((1332, 838), task.clicks)
+        self.assertFalse(task.map_visible)     # 传送后游戏自己关图
+
+    def test_travel_waits_for_loading(self):
+        """实测传送后有 8~15s 加载：点完立刻看还得在地图上，要轮询等。"""
+        task = FakeTask(map_visible=True, travel_loads=3)
+        clicker = self._clicker(task)
+        self.assertTrue(clicker.travel(timeout=20, step=2))
+        self.assertFalse(task.map_visible)
+
+    def test_travel_times_out_when_load_never_ends(self):
+        task = FakeTask(map_visible=True, travel_loads=99)
+        clicker = self._clicker(task)
+        self.assertFalse(clicker.travel(timeout=4, step=2))
+
+    def test_travel_refuses_without_button(self):
+        task = FakeTask(map_visible=True)
+        clicker = self._clicker(task, panel_text=None)
+        self.assertFalse(clicker.travel(timeout=0))
+        self.assertEqual(task.clicks, [])
+
+    def test_travel_refuses_outside_map(self):
+        task = FakeTask(map_visible=False)
+        clicker = self._clicker(task)
+        self.assertFalse(clicker.travel(timeout=0))
+
+    def test_travel_button_scales_with_viewport(self):
+        task = FakeTask(width=1280, height=720)
+        clicker = self._clicker(task)
+        clicker.travel(timeout=0)
+        self.assertIn((1066, 670), task.clicks)   # round(1332*0.8), round(838*0.8)
+
+
+class TestPanelAwareState(unittest.TestCase):
+    """面板弹着时的地图判定：面板=地图开着，收面板要先点关闭位再按 m。"""
+
+    def test_panel_detected_by_pixels(self):
+        task = FakeTask()
+        clicker = MapClicker(task)
+        self.assertFalse(clicker.panel_open())
+        task.panel_open = True
+        self.assertTrue(clicker.panel_open())
+
+    def test_panel_means_map_open(self):
+        task = FakeTask()
+        task.panel_open = True
+        task.arrow = [-9999.0, -9999.0]          # 箭头被面板推走/没渲染
+        self.assertTrue(MapClicker(task).map_open())
+
+    def test_close_clicks_panel_first_then_m(self):
+        task = FakeTask()
+        task.panel_open = True
+        clicker = MapClicker(task)
+        self.assertTrue(clicker.close(settle=0))
+        self.assertFalse(task.panel_open)
+        self.assertFalse(task.map_visible)
+        # m 必须在点掉面板之后才发（否则会把已经关掉的地图又开回来）
+        self.assertEqual(task.keys, ['m'])
+        self.assertIn((1505, 48), task.clicks)
+
+    def test_close_world_only_is_noop(self):
+        task = FakeTask(map_visible=False)
+        clicker = MapClicker(task)
+        self.assertTrue(clicker.close(settle=0))
+        self.assertEqual(task.keys, [])
+        self.assertEqual(task.clicks, [])
+
+
+class TestCoordinateCandidates(unittest.TestCase):
+    """OCR 把逗号/负号读混时，列出所有可能解，交给参照点挑最近的。"""
+
+    def test_dash_used_as_separator_keeps_negative_y(self):
+        cands = parse_coordinate_candidates('11335-3040,28 2026-12')
+        self.assertTrue(cands)
+        self.assertEqual(cands[0].x, 11335)
+        self.assertEqual(cands[0].y, -3040)
+
+    def test_lost_minus_still_produces_negative_candidate(self):
+        cands = parse_coordinate_candidates('11335,3040,28')
+        self.assertIn((11335, -3040), [(c.x, c.y) for c in cands])
+
+    def test_reference_picks_closest(self):
+        cands = parse_coordinate_candidates('11335,3040,28')
+        best = min(cands, key=lambda c: abs(c.x - 11332) + abs(c.y + 3037))
+        self.assertEqual((best.x, best.y), (11335, -3040))
+
+    def test_clean_triple_still_parsed(self):
+        cands = parse_coordinate_candidates('12035,-2937,-568')
+        self.assertTrue(cands)
+        self.assertEqual((cands[0].x, cands[0].y), (12035, -2937))
+
+    def test_garbage_is_empty(self):
+        self.assertEqual(parse_coordinate_candidates(''), [])
+        self.assertEqual(parse_coordinate_candidates('HD 2026'), [])
+
+
 class TestScaleConsistency(unittest.TestCase):
     """把 P2 的常数和 P1 的换算对齐：同一点位在两种比例下只差倍数。"""
 
@@ -543,3 +682,4 @@ class TestScaleConsistency(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
