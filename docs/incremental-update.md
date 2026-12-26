@@ -151,3 +151,24 @@ python tools/sync_update_index.py --manifest dist/update-manifest.json
 - 单元/离线测试：`TestIncrementalUpdate`、`TestUpdateSources`、`TestApplyUpdateHelper`、`TestReleaseTools`。
 - 下载器用注入的 `urlopen` 模拟多源，不实际联网；助手换文件/回滚用临时目录测试。
 - 按用户约定：**不做实机网络点击验证**，实际更新由用户确认。
+
+## 对外分享链接：发版前必须实测
+
+2026-12-26 的事故：v1.10.17~v1.10.23 的 release 正文把百度分享标识写成 15 位
+（真实是 23 位，丢了 `10rw0BFU` 前缀），用户点「百度网盘」直接 404，持续了 7 个版本。
+
+两道防线：
+
+1. **运行期**：`src/update_check.extract_download_urls` 用 `share_url_ok` 卡标识长度
+   （百度 <20 位、夸克 <8 位一律不采用），回落内置永久链接——截断地址不会进更新卡片。
+2. **发版期**：`tools/check_download_links.py` 实测 `releases/*.md` 与内置兜底的全部链接。
+   最新一版正文里的链接与内置兜底属于「必须可达」，挂了就退出码 1；历史版本失效只提示
+   （旧分享确实会过期）。`--strict-all` 可要求历史也必须活。
+
+```bash
+<python> tools/check_download_links.py            # 发版前跑一次
+```
+
+判定依赖真实响应：404/410 判死，200 且页面里有「提取码」或「保存到网盘」判活，
+网络异常一律 `unknown`（不判死，避免误报）。
+
