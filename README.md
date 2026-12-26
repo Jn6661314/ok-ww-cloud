@@ -103,6 +103,8 @@ Rust 业务内核 + Qt 界面，基线为 ok-ww-enhanced 与老版 ok-script）�
 | **队伍代码工坊离线快照** | <https://github.com/yamadafz/ok-ww-char-code> · <https://github.com/gangtaiyouxi-alt/ok-ww-char-code> | 社区公开快照，仅用于工坊数据离线回退；后者多出的 12 个配置已并入，`workshop_cache/WORKSHOP-NOTICES.md` 保留作者署名与许可条款 |
 | **coco-ww v2.0.0** | <https://github.com/wk321425/coco-ww> | 自动打本（逆境深塔/终焉矩阵/冥歌海墟）的配队规划层来源，AGPL-3.0（基于 ok-ww v3.8.0）；移植文件头已按 AGPL §5(a) 标注来源与修改日期。三个玩法的执行层均已融入现有底座（深塔经 [MaaWuwa-WSL2](https://github.com/venusmariga/MaaWuwa-WSL2) v0.2.0 同步，AGPL-3.0），不含 MaaFramework/WSL；仅静态/单元验证、未实机验证（海墟上下半换队识别未并入） |
 | **coco 队伍代码工坊快照** | <https://github.com/wk321425/coco-ww-char-code> | 从 coco v2.0.0 的 `configs/custom_teams/` 转出 31 支队伍的独立离线种子（`workshop_cache/coco_codes/` + `coco_index.json`），作者署名保留在各 `team.json`，原始清单缺作者/版本的 5 队填 `unknown`。其中 21 队持宏轴依赖的 `src.combat.MacroKit` / `AxisWatch` 已随包引入（AGPL-3.0，文件头标注来源），31 队轴脚本均可导入；仍未注册打本任务、未做实机验证 |
+| **Ryshcyn / ok-cube-duel（命运博弈）** | <https://github.com/Ryshcyn/ok-cube-duel> | 鸣潮「方块对决」自动对局插件，随包收录到 `ok_import/ok_cube_duel/`，原样分发（MIT）。DP 决策表、29 类骰子网络、活动字体数字库与 42 种场地规则均为该作者实现 |
+| **Ryshcyn / ok-cloud-pointer-lock（云鸣潮视角锁）** | <https://github.com/Ryshcyn/ok-cloud-pointer-lock> | 云鸣潮鼠标锁一键切档插件（MIT）。本仓库收录的是**适配版**：不注入 JS，只驱动本体的三档指针锁与运行中切档能力，细节见 [`docs/plugins.md`](docs/plugins.md) |
 
 - 本仓库遵循与上游一致的 **GNU Affero General Public License v3.0**，完整许可证见 [`LICENSE.txt`](LICENSE.txt)。
 - 本项目与 `ok-oldking` 官方无任何隶属关系，"角色代码/编队自定义轴/工坊"功能是从**上游自身历史版本**（删除提交 `d0a59291` 的父提交）恢复并适配新版 GUI，并非本仓库原创。

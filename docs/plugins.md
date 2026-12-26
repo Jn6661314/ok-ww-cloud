@@ -35,6 +35,13 @@
 
 启用后切档是即时的，不重载页面——云游戏重载等于重连加丢进度。
 
+## 鸣谢 / Credits
+
+- **Ryshcyn** —— 两个插件的作者，《命运博弈》的对局决策（离线精确 DP）、29 类骰子网络、活动字体数字识别、42 种场地规则，以及《云鸣潮视角锁》的可逆指针锁桥接思路，都是他做的。本仓库只做接线与适配，插件本身按 MIT 原样分发。
+  - https://github.com/Ryshcyn/ok-cube-duel
+  - https://github.com/Ryshcyn/ok-cloud-pointer-lock
+- **ok-ww / ok-script 上游（ok-oldking）** —— 插件体系（`ok_import` + `manifest.json` + 插件启停）本身就是上游提供的，没有它这两个插件装不进来。
+
 ## 与本体更新的关系
 
 插件目录整体由 `restore.py` 同步（`ok_import/ok_cube_duel/`、`ok_import/ok_cloud_pointer_lock/`
