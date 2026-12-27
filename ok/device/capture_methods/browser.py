@@ -408,6 +408,37 @@ _POINTER_LOCK_LABELS = {'real': '真实锁定', 'off': '绝对坐标', 'fake': '
 # 的缺省值; 真正生效还要「隐藏系统鼠标光标」开着(否则降级为绝对坐标, 见 _pointer_lock_mode)。
 _POINTER_LOCK_DEFAULT = 'real'
 
+# 「云页面触摸模式」: 有些云游戏(云·鸣潮)提供手机端页面, 只有按安卓 UA + 触摸设备打开时
+# 才绑 touch 事件; 桌面 UA 打开会走"鼠标 + 指针锁", 点到画面上只会被当成重新加锁。
+# 该模式在 goto 之前落好 UA / 触摸模拟 / 移动端视口, 页面加载时就按手机绑事件。
+_CLOUD_TOUCH_MODE_KEY = '云页面触摸模式'
+ANDROID_TOUCH_UA = ('Mozilla/5.0 (Linux; Android 14; 23127PN0CC Build/UKQ1.230804.001) '
+                    'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36')
+_MAX_TOUCH_POINTS = 5
+
+
+def touch_launch_options(width, height) -> dict:
+    """触摸模式下 launch_persistent_context 需要覆盖的参数。"""
+    return {
+        'user_agent': ANDROID_TOUCH_UA,
+        'viewport': {'width': width, 'height': height},
+        'device_scale_factor': 1,
+        'is_mobile': True,
+        'has_touch': True,
+    }
+
+
+def touch_emulation_commands(width, height) -> list:
+    """goto 之前必须发出的 CDP 命令; 顺序固定, 触摸要早于页面脚本执行。"""
+    return [
+        ('Emulation.setTouchEmulationEnabled', {'enabled': True,
+                                                'maxTouchPoints': _MAX_TOUCH_POINTS}),
+        # 关掉"用鼠标事件模拟触摸": 开着会让真实鼠标拖动也被合成成触摸, 调试时更迷惑。
+        ('Emulation.setEmitTouchEventsForMouse', {'enabled': False, 'configuration': 'mobile'}),
+        ('Emulation.setDeviceMetricsOverride', {'width': int(width), 'height': int(height),
+                                                'deviceScaleFactor': 1, 'mobile': True}),
+    ]
+
 
 class BrowserCaptureMethod(BaseCaptureMethod):
     """Run the target page in the installed Edge or Chrome, driven over the DevTools Protocol, and capture it.
@@ -629,8 +660,22 @@ class BrowserCaptureMethod(BaseCaptureMethod):
             self.hwnd = 0
             raise
 
+    async def _apply_touch_emulation(self, width, height) -> bool:
+        """导航前把页面切成安卓触摸设备; 失败只记日志(退回鼠标模式)。"""
+        try:
+            if getattr(self, '_touch_session', None) is None:
+                self._touch_session = await self.page.context.new_cdp_session(self.page)
+            for method, params in touch_emulation_commands(width, height):
+                await self._touch_session.send(method, params)
+            logger.info(f'cloud touch mode: android UA + touch emulation ({width}x{height})')
+            return True
+        except Exception as e:
+            logger.warning(f'cloud touch mode setup failed, keep mouse mode: {e}')
+            return False
+
     async def _launch_browser_async(self):
         self._loopback_origins = set()
+        self._touch_session = None
 
         width, height = self._size
 
@@ -654,7 +699,13 @@ class BrowserCaptureMethod(BaseCaptureMethod):
         # Named after the library that used to drive the browser; kept so existing sign-ins survive.
         user_data_dir = os.path.join('cache', 'playwright')
 
+        touch_mode = bool(self._cloud_options().get(_CLOUD_TOUCH_MODE_KEY, False))
         channels = self.config.get('channels', ['msedge', 'chrome'])
+        launch_kwargs = {'viewport': {'width': width, 'height': height},
+                         'device_scale_factor': 1}
+        if touch_mode:
+            # 安卓手机页面: UA 与触摸能力必须在启动参数里就给到, 页面首帧就按手机渲染。
+            launch_kwargs = touch_launch_options(width, height)
         for channel in channels:
             try:
                 logger.info(f'Attempting to launch browser channel: {channel}')
@@ -663,8 +714,7 @@ class BrowserCaptureMethod(BaseCaptureMethod):
                     channel=channel,
                     headless=False,
                     args=args,
-                    viewport={'width': width, 'height': height},
-                    device_scale_factor=1
+                    **launch_kwargs,
                 )
                 logger.info(f'Successfully launched {channel}')
                 break
@@ -714,6 +764,11 @@ class BrowserCaptureMethod(BaseCaptureMethod):
                 self.page = self.browser.pages[0]
             else:
                 self.page = await self.browser.new_page()
+
+            if touch_mode:
+                # 触摸模拟必须先于导航: 页面脚本一执行就决定绑 mouse 还是 touch 分支,
+                # 加载完再开触摸, 云游戏 SDK 仍按鼠标处理, 点画面完全没反应。
+                await self._apply_touch_emulation(width, height)
 
             if url:
                 # Seconds; 0 waits without limit.
