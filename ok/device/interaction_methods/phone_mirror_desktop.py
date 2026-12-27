@@ -89,20 +89,27 @@ class DesktopPhoneMirrorInteraction(PynputInteraction):
     is_phone_mirror_input = True
 
     def _frame_size(self):
-        """归一化后的帧尺寸 (宽, 高); 拿不到时返回 None。"""
-        getter = getattr(self.capture, 'picture_size', None)
-        picture = getter() if callable(getter) else None
-        target = getattr(self.capture, 'target_height', NORMALIZED_HEIGHT) or NORMALIZED_HEIGHT
-        if picture and picture[0] > 0 and picture[1] > 0:
-            return normalize_picture_size((picture[0], picture[1]), target)
-        # 画面区还没认出来时, 退回当前帧尺寸; get_frame 返回的是缓存帧,
-        # 不会真的再抓一次屏。
+        """画面区尺寸 (宽, 高); 拿不到时返回 None。
+
+        优先用当前帧的真实尺寸: OCR 框、模板匹配框都是在这张图上量的,
+        点按/拖动只能按同一把尺子换算。之前先取 ``picture_size`` 再按
+        ``target_height`` 归一化(等比缩放到 1080 高), 一旦窗口比例和
+        picture_size 对不上, y 就会被压扁 —— 实测 2026-12-27 云鸣潮:
+        点「讨伐强敌」落到下一格「战歌重奏」, 点列表行的「直接挑战」
+        全部落到面板底部之外, 连点三次都进不了队伍界面。
+        """
         getter = getattr(self.capture, 'get_frame', None)
         frame = getter() if callable(getter) else None
         if frame is not None:
             height, width = frame.shape[:2]
             if width > 0 and height > 0:
                 return (width, height)
+        # 还没有帧时退回画面区尺寸(窗口刚接上、第一次点按前)。
+        getter = getattr(self.capture, 'picture_size', None)
+        picture = getter() if callable(getter) else None
+        target = getattr(self.capture, 'target_height', NORMALIZED_HEIGHT) or NORMALIZED_HEIGHT
+        if picture and picture[0] > 0 and picture[1] > 0:
+            return normalize_picture_size((picture[0], picture[1]), target)
         return None
 
     def __init__(self, capture, hwnd_window):

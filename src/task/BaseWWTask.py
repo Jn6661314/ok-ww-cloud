@@ -163,6 +163,12 @@ BOOK_TAB_TEXTS = {
 BOOK_TEXT_SEARCH_BOX = (0.0, 0.04, 0.40, 0.96)
 # 左列最下面一格(「梦魇拔除」)所在区域: 只取左列, 不含右侧奖励列表。
 BOOK_LAST_CATEGORY_SEARCH_BOX = (0.05, 0.05, 0.31, 0.97)
+# 右侧奖励列表区域: 用来确认"点完分类, 列表真的换成这个分类了"。
+BOOK_LIST_SEARCH_BOX = (0.32, 0.08, 1.0, 0.98)
+# 点梦魇分类没换页时, 每失败一次把触点沿竖直方向抬高多少(占画面高比例)。
+# 手机投屏的抓帧含云窗口标题栏, OCR 框换算到点击坐标会整体偏低, 于是靠
+# "点一次→看列表是否真换成梦魇→没换就上移再点"自我收敛, 不靠精确标定。
+BOOK_TOUCH_Y_BIAS = 0.06
 # 二级分类(PC 端 open_boss_book 的 name) 对应的文字。
 BOOK_SUB_TAB_TEXTS = {
     'moni': ('模拟领域',),
@@ -3279,6 +3285,48 @@ class BaseWWTask(BaseTask):
             return None
         return max(boxes, key=lambda b: b.y)
 
+    def _touch_click_box(self, box, after_sleep=1.2):
+        """按 OCR 框点一下, 并把纵向偏置补回来。
+
+        云窗口抓帧比真实画面高一点(浏览器标题栏), OCR 框换算出的触点整体
+        偏低约 0.06 个画面高: 实测 2026-12-27 云鸣潮, 「产出梦魇声骸」框
+        算出 CSS y≈497, 而这一行实际在 ≈464; 「直接挑战」框算出 471, 实际
+        在 439。直接点框中心只会让那一行高亮/点空, 所以统一上抬一档。
+        """
+        cx = box.x + box.width / 2.0
+        cy = box.y + box.height / 2.0
+        try:
+            cy -= float(self.height_of_screen(BOOK_TOUCH_Y_BIAS))
+        except Exception as e:  # noqa: BLE001
+            self.log_debug(f'点 OCR 框取画面高度失败: {e}')
+        self.click(cx, cy, after_sleep=after_sleep)
+        return cx, cy
+
+    def _click_mengyan_category(self, box, attempts=5):
+        """点左列最后一格「梦魇拔除」, 没换页就重新识别、再点。
+
+        手机投屏下两个坑叠在一起:
+        1. 抓帧含云窗口标题栏, OCR 框换算出的触点整体偏低(见 _touch_click_box);
+        2. 刚滑完左列还有滚动惯性, 第一下点按常常只够"停住列表", 不真的切页。
+        所以每轮都重新 OCR 左列最后一格拿最新位置, 再点一次; 以右侧列表
+        有没有真的换成「梦魇」为准收敛, 不靠一次标定就点准。
+        """
+        for attempt in range(attempts):
+            if attempt:
+                self.log_info(self.tr('投屏：重新识别后再点梦魇分类') + f' ({attempt + 1}/{attempts})')
+                latest = self.find_last_book_category_box()
+                if latest is not None:
+                    box = latest
+                self.sleep(0.5)
+            self._touch_click_box(box, after_sleep=1.5)
+            ready = self.wait_until(
+                lambda: self.find_book_text(('梦魇',), box=BOOK_LIST_SEARCH_BOX),
+                time_out=5, settle_time=0.5)
+            if ready is not None:
+                return True
+        self.log_warning(self.tr('投屏：梦魔列表没刷出来, 仍继续尝试'))
+        return False
+
     def open_boss_book(self, name, after_sleep=2):
         self.log_info(self.tr('open_boss_book {name}').format(name=name))
         self.sleep(0.4)
@@ -3298,6 +3346,9 @@ class BaseWWTask(BaseTask):
                 if box is not None:
                     self.log_info(self.tr('投屏：OCR 点击分类 {name} {box}').format(
                         name=name, box=box))
+                    if name == 'mengyan':
+                        self._click_mengyan_category(box)
+                        return
                     self.click_box(box, after_sleep=after_sleep)
                     return
                 self.log_info(self.tr('投屏：OCR 没认出分类 {name}, 继续用模板/V 坐标兜底').format(name=name))
@@ -3840,7 +3891,7 @@ class BaseWWTask(BaseTask):
             target = boxes[index]
             self.log_info(self.tr('投屏：OCR 点第 {index} 个直接挑战 {box}').format(
                 index=index + 1, box=target))
-            self.click(target, after_sleep=1.2)
+            self._touch_click_box(target, after_sleep=1.2)
             if self.ocr_contains(TEAM_SCREEN_TEXTS) or self.find_book_text(
                     BOOK_SINGLE_CHALLENGE_TEXTS, box=BOOK_SINGLE_SEARCH_BOX) is not None:
                 return target
@@ -4152,3 +4203,4 @@ def binarize_for_matching(image, threshold=244):
     # cv2.THRESH_BINARY is the type of thresholding we want.
     _, binary_image = cv2.threshold(gray_image, threshold, 255, cv2.THRESH_BINARY)
     return binary_image
+

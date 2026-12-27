@@ -42,6 +42,8 @@ def make_task(is_touch=True):
     task.sleep = Mock()
     task.log_info = Mock()
     task.log_debug = Mock()
+    task.log_warning = Mock()
+    task.click = Mock()
     task.tr = lambda text: text
     task.box_of_screen = Mock(side_effect=lambda *a, **k: object())
     task.click_box = Mock()
@@ -137,13 +139,17 @@ class BookSubTabTest(unittest.TestCase):
         task.find_book_sub_tab = Mock(return_value=None)
         task.swipe_relative = Mock(return_value=True)
         # 第一次 wait_until(不滑动)认不到, 滑动后的重新识别才命中
-        task.wait_until = Mock(side_effect=[None, HIT])
+        task.wait_until = Mock(side_effect=[None, HIT] + [HIT] * 6)
         task.open_boss_book('mengyan')
         task.swipe_relative.assert_called_once()
         args = task.swipe_relative.call_args.args
         self.assertGreater(args[1], args[3])  # 从下往上滑(y1 > y2)
-        task.click_box.assert_called_once()
-        self.assertIs(task.click_box.call_args.args[0], HIT)
+        # 命中后点这一格的正中(点击走「列表是否换成梦魇」的逐级上移闭环)
+        task.click.assert_called_once()
+        click_args = task.click.call_args.args
+        self.assertAlmostEqual(click_args[0], HIT.x + HIT.width / 2)
+        self.assertAlmostEqual(click_args[1], HIT.y + HIT.height / 2)
+        task.click_box.assert_not_called()
         task.click_relative.assert_not_called()
 
     def test_mengyan_scroll_gives_up_after_rounds(self):
@@ -168,8 +174,10 @@ class BookSubTabTest(unittest.TestCase):
                                  confidence=0.9, name='产出梦魇声骸')
         task.ocr = Mock(return_value=[HIT, bottom])
         task.open_boss_book('mengyan')
-        task.click_box.assert_called_once()
-        self.assertIs(task.click_box.call_args.args[0], bottom)
+        task.click.assert_called()
+        first = task.click.call_args_list[0].args
+        self.assertAlmostEqual(first[0], bottom.x + bottom.width / 2)
+        self.assertAlmostEqual(first[1], bottom.y + bottom.height / 2)
         task.click_relative.assert_not_called()
 
     def test_other_categories_never_scroll(self):

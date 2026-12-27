@@ -44,6 +44,10 @@ PHONE_MIRROR_CON_FULL_RATIO = 0.9
 PHONE_MIRROR_MIN_SWITCH_DWELL = 1.5
 # 大招/技能释放后等待动画的窗口: 串流延迟比本地慢, 0.4s 太短会误报 no effect。
 PHONE_MIRROR_LIB_ANIM_WAIT = 1.2
+# 切人预算: 投屏下队伍栏头像识别一旦失配, 一次切人会一路重试到 10 秒上限。
+# 实测单场战斗 12 次切人累计 87 秒(约 41% 时间在等识别, 期间零输出), 表现为
+# "打得动但 Boss 血条不动"。超过该秒数就放弃这次切人, 留在当前角色继续输出。
+PHONE_MIRROR_SWITCH_BUDGET = 3.5
 
 
 class NotInCombatException(Exception):
@@ -1200,6 +1204,14 @@ class BaseCombatTask(CombatCheck):
         avatar_tries = 0
         start = time.time()
         while True:
+            if _is_phone_mirror(self) and time.time() - start > PHONE_MIRROR_SWITCH_BUDGET:
+                # 头像识别失配时这里会一直重试到 10 秒上限, 期间一次输出都没有。
+                # 放弃切换留在当前角色打, 比"为了切人空转 10 秒"更划算。
+                logger.warning(
+                    f'switch_next_char(phone mirror): 切人超预算 {PHONE_MIRROR_SWITCH_BUDGET}s 仍未切到 '
+                    f'{switch_to}, 放弃本次切人, 留在 {current_char} 继续输出')
+                current_char.continues_normal_attack(0.25)
+                return
             in_team, current_index, _ = self.in_team()
             already_switched = in_team and current_index == switch_to.index
             if not already_switched and not (isinstance(switch_to, ShoreKeeper) and has_intro):
