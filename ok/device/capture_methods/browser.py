@@ -297,39 +297,74 @@ BACKGROUND_INPUT_JS = '''() => {
 # 回调会立刻把样式加回来。禁用状态写 ``localStorage`` 跨刷新/后续导航保留;
 # 主动再次启用前先清掉这个标记。
 HIDE_CURSOR_JS = '''() => {
+  const HIDE_TEXT = 'html, body, video, canvas, iframe, * { cursor: none !important; }';
+  // 登录页反过来: 强制把光标亮出来, 连同页面自己写的 cursor:none 一起盖掉。
+  const SHOW_TEXT = 'html, body, video, canvas, iframe, * { cursor: auto !important; }';
+
+  // 登录/选服界面要点手机号、输验证码、拖滑块, 光标被藏掉基本没法操作。
+  const loginVisible = () => {
+    try {
+      for (const el of document.querySelectorAll('input')) {
+        const type = (el.getAttribute('type') || 'text').toLowerCase();
+        if (['tel', 'password', 'number', 'text', 'email'].indexOf(type) === -1) {
+          continue;
+        }
+        if (el.offsetParent === null) {
+          continue;
+        }
+        return true;
+      }
+      if (/login|passport|signin|register/i.test(location.href)) {
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  };
+
   let disabled = false;
   try {
     disabled = localStorage.getItem('__okHideCursorDisabled') === '1';
   } catch (e) {}
-  if (disabled) {
-    return false;
+  if (!disabled) {
+    try {
+      localStorage.removeItem('__okHideCursorDisabled');
+    } catch (e) {}
   }
-  try {
-    localStorage.removeItem('__okHideCursorDisabled');
-  } catch (e) {}
+  const wantHide = !disabled;
 
-  const install = () => {
+  const apply = () => {
     const root = document.documentElement;
     if (!root) {
       return false;
     }
-    if (!document.getElementById('__okHideCursorStyle')) {
-      const style = document.createElement('style');
-      style.id = '__okHideCursorStyle';
-      style.textContent = 'html, body, video, canvas, iframe, * { cursor: none !important; }';
-      (document.head || root).appendChild(style);
+    const login = loginVisible();
+    const hide = wantHide && !login;
+    let style = document.getElementById('__okHideCursorStyle');
+    if (login || hide) {
+      if (!style) {
+        style = document.createElement('style');
+        style.id = '__okHideCursorStyle';
+        (document.head || root).appendChild(style);
+      }
+      const text = hide ? HIDE_TEXT : SHOW_TEXT;
+      if (style.textContent !== text) {
+        style.textContent = text;
+      }
+    } else if (style) {
+      style.remove();
     }
-    if (document.body && document.body.style.cursor !== 'none') {
-      document.body.style.cursor = 'none';
+    if (document.body) {
+      document.body.style.cursor = hide ? 'none' : '';
     }
-    return true;
+    window.__okHideCursor = hide;
+    return hide;
   };
 
   const watch = () => {
     if (window.__okHideCursorObserved || !document.documentElement) {
       return;
     }
-    const observer = new MutationObserver(install);
+    const observer = new MutationObserver(apply);
     observer.observe(document.documentElement, {
       childList: true, subtree: true,
     });
@@ -340,7 +375,7 @@ HIDE_CURSOR_JS = '''() => {
   const handlers = ['DOMContentLoaded', 'readystatechange', 'pointerlockchange'];
   if (!window.__okHideCursorListening) {
     window.__okHideCursorListening = true;
-    const onReady = () => { install(); watch(); };
+    const onReady = () => { apply(); watch(); };
     window.__okHideCursorHandlers = {
       DOMContentLoaded: onReady,
       readystatechange: onReady,
@@ -349,11 +384,9 @@ HIDE_CURSOR_JS = '''() => {
     handlers.forEach((type) => document.addEventListener(type, onReady));
   }
 
-  if (install()) {
-    window.__okHideCursor = true;
-  }
+  apply();
   watch();
-  return install();
+  return apply();
 }'''
 
 # 离开浏览器设备时尽力移除页面层光标: 先断开观察器、摘除保留的监听器, 再丢掉
@@ -404,9 +437,10 @@ _POINTER_LOCK_MODES = {'绝对坐标': 'off', '真实锁定': 'real', '真实锁
                        '伪锁定(旧)': 'fake'}
 # 内部标识 -> 配置里的规范选项名(运行中切档要写回配置时用)。
 _POINTER_LOCK_LABELS = {'real': '真实锁定', 'off': '绝对坐标', 'fake': '伪锁定(旧)'}
-# 默认走真实锁定: 实测平台会因此切到锁定鼠标、游戏内光标消失。它只是"锁定鼠标模式"
-# 的缺省值; 真正生效还要「隐藏系统鼠标光标」开着(否则降级为绝对坐标, 见 _pointer_lock_mode)。
-_POINTER_LOCK_DEFAULT = 'real'
+# 默认走伪锁定: 「真实锁定」是浏览器自己按规范把系统光标收掉(pointer lock 的
+# 固有行为), 登录页/选服页也会被一起藏没, 用户连手机号都点不准。要真锁定得在
+# 设置里显式选, 属于实验档。
+_POINTER_LOCK_DEFAULT = 'fake'
 
 # 「云页面触摸模式」: 有些云游戏(云·鸣潮)提供手机端页面, 只有按安卓 UA + 触摸设备打开时
 # 才绑 touch 事件; 桌面 UA 打开会走"鼠标 + 指针锁", 点到画面上只会被当成重新加锁。
@@ -610,6 +644,9 @@ class BrowserCaptureMethod(BaseCaptureMethod):
                 await page.evaluate(HIDE_CURSOR_JS)
             else:
                 await page.evaluate(REMOVE_CURSOR_JS)
+                # 关掉隐藏后仍然要压住页面自己写的 cursor:none —— 否则登录页
+                # 还是没光标。关着状态的脚本只在登录界面注入 cursor:auto。
+                await page.evaluate(HIDE_CURSOR_JS)
             return enabled
 
         return self.run_in_loop(_apply())

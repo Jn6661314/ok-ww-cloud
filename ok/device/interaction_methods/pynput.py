@@ -44,6 +44,10 @@ class PynputInteraction(BaseInteraction):
             keep_on_top = bool(getattr(device_manager, 'in_child_session', False))
         self.keep_on_top = bool(keep_on_top)
         self._last_bring_to_front = -self.BRING_TO_FRONT_COOLDOWN
+        # 当前还按着的键/鼠标键。任务被打断(停止/异常)时必须逐条补 up,
+        # 否则那一下 down 会一直留在系统里(见 release_all)。
+        self._pressed_keys = set()
+        self._pressed_buttons = set()
         if not is_admin():
             logger.error(f"You must be an admin to use PynputInteraction")
 
@@ -106,6 +110,7 @@ class PynputInteraction(BaseInteraction):
 
         controller, parsed_key = self._key_controller(key)
         controller.press(parsed_key)
+        self._pressed_keys.add((controller, parsed_key))
 
     def send_key_up(self, key):
         if not self.clickable():
@@ -114,6 +119,7 @@ class PynputInteraction(BaseInteraction):
 
         controller, parsed_key = self._key_controller(key)
         controller.release(parsed_key)
+        self._pressed_keys.discard((controller, parsed_key))
 
     def scroll(self, x, y, scroll_amount):
         from pynput import mouse
@@ -198,6 +204,7 @@ class PynputInteraction(BaseInteraction):
 
         button = self.get_mouse_button(key)
         controller.press(button)
+        self._pressed_buttons.add(button)
 
     def get_mouse_button(self, key):
         from pynput import mouse
@@ -218,6 +225,43 @@ class PynputInteraction(BaseInteraction):
         controller = mouse.Controller()
         button = self.get_mouse_button(key)
         controller.release(button)
+        self._pressed_buttons.discard(button)
+
+    def release_all(self, force=False):
+        """松开还按着的鼠标键和键盘键(任务停止/异常/被取消时调用)。
+
+        投屏与云游戏走的是真实 Pynput 输入。任务在「按住摇杆走位」「长按技能」
+        中途被打断时, 那一下 down 永远等不到 up —— 系统里这个键一直处于按下状态,
+        游戏会持续收到移动/攻击。用户看到的就是「自动战斗已经关了, 画面还在
+        自己乱动」。这里按实际按下的记录逐条补 up。
+
+        ``force=True`` 时不管窗口在不在前台都发: 收尾必须真的收干净, 不能因为
+        用户切走了窗口就把残留键留在系统里。
+        """
+        released = 0
+        if self._pressed_buttons:
+            try:
+                from pynput import mouse
+                controller = mouse.Controller()
+                for button in list(self._pressed_buttons):
+                    controller.release(button)
+                    released += 1
+            except Exception as exc:
+                logger.warning(f'release_all: 松开鼠标键失败 {exc}')
+            finally:
+                self._pressed_buttons.clear()
+        if self._pressed_keys:
+            try:
+                for controller, parsed_key in list(self._pressed_keys):
+                    controller.release(parsed_key)
+                    released += 1
+            except Exception as exc:
+                logger.warning(f'release_all: 松开键盘键失败 {exc}')
+            finally:
+                self._pressed_keys.clear()
+        if released:
+            logger.info(f'release_all: 松开 {released} 个残留按键')
+        return released
 
     def should_capture(self):
         # In a child session the game is raised right before input (clickable), not to take a

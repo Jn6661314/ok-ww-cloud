@@ -236,7 +236,48 @@ def load() -> dict:
     _, user = _read_file()
     mapping = dict(DEFAULT_KEYMAP)
     mapping.update(user)
+    _warn_switch_collisions(mapping)
     return mapping
+
+
+# 切人键。手游队伍栏同时只画两个待命头像, 出战角色自己的头像被收起, 所以
+# 「1/2/3 三个固定点」在真实手机上本来就对不上三个人: 校准窗口里很容易把
+# 1 和 3 点在同一处。那样脚本以为切到了 3 号, 实际还站在 1 号, 后面就照着
+# 3 号的连招轴打 —— 用户看到的就是「角色代码不匹配, 角色像在乱打」。
+SWITCH_KEYS = ('1', '2', '3')
+SWITCH_COLLISION_RATIO = 0.05  # 两点距离小于画面 5% 就当同一个点
+
+
+def switch_collisions(mapping=None):
+    """找出被校准到同一位置的切人键, 返回 [(键1, 键2), ...]。"""
+    table = load() if mapping is None else mapping
+    points = {}
+    for key in SWITCH_KEYS:
+        point = table.get(key)
+        if point is not None:
+            points[key] = (float(point[0]), float(point[1]))
+    keys = list(points)
+    collisions = []
+    for index, first in enumerate(keys):
+        for second in keys[index + 1:]:
+            dx = points[first][0] - points[second][0]
+            dy = points[first][1] - points[second][1]
+            if (dx * dx + dy * dy) ** 0.5 < SWITCH_COLLISION_RATIO:
+                collisions.append((first, second))
+    return collisions
+
+
+def _warn_switch_collisions(mapping) -> None:
+    """同一份键位表只提示一次, 免得每次按键都刷日志。"""
+    collisions = switch_collisions(mapping)
+    signature = tuple(collisions)
+    if not collisions or _cache.get('warned') == signature:
+        return
+    _cache['warned'] = signature
+    pairs = ', '.join(f'{a} 与 {b}' for a, b in collisions)
+    logger.warning(f'手机投屏: 切人键 {pairs} 校准到了同一个位置, '
+                   f'点它们永远切到同一个人 —— 会拿错角色的连招轴打(表现为乱打)。'
+                   f'请在「校准键位」里把 1/2/3 三个头像位置分开点。')
 
 
 def load_user() -> dict:

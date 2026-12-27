@@ -78,14 +78,17 @@ class PointerLockOffJsTest(unittest.TestCase):
 
 class ModeMappingTest(unittest.TestCase):
 
-    def test_default_off_without_config(self):
-        # 读不到配置时落在"不伪造、不锁定"一侧: 既不隐藏光标, 也不会让 SDK 把位移算两遍
-        self.assertEqual(make_capture()._pointer_lock_mode(), 'off')
+    def test_default_fake_without_config(self):
+        # 读不到配置时落在"伪锁定": 不发真实 pointer lock, 浏览器就不会自己把系统光标收掉,
+        # 登录页/选服页还能看见鼠标; 同时 SDK 仍走绝对坐标分支, 不会把位移算两遍。
+        self.assertEqual(make_capture()._pointer_lock_mode(), 'fake')
 
-    def test_default_real_when_hide_cursor_on(self):
+    def test_default_fake_when_hide_cursor_on(self):
+        # 即使开了「隐藏系统鼠标光标」, 默认也不再用真实锁定 —— 光标是否隐藏只由页面注入
+        # 的 cursor 样式决定(登录页会强制 auto), 不再交给浏览器的 pointer lock 特性。
         cap = make_capture(global_config=Mock())
         cap.global_config.get_config.return_value = {'隐藏系统鼠标光标': True}
-        self.assertEqual(cap._pointer_lock_mode(), 'real')
+        self.assertEqual(cap._pointer_lock_mode(), 'fake')
 
     def test_explicit_modes(self):
         cases = [('绝对坐标', 'off'), ('真实锁定', 'real'), ('真实锁定(实验)', 'real'),
@@ -118,12 +121,15 @@ class ModeMappingTest(unittest.TestCase):
         self.assertEqual(cap._pointer_lock_mode(), bc_mod._POINTER_LOCK_DEFAULT)
 
     def test_read_error_falls_back_to_safe_side(self):
+        # 读配置炸了也不能落到"真实锁定": 那会让浏览器自己收掉系统光标
         cap = make_capture(global_config=Mock())
         cap.global_config.get_config.side_effect = RuntimeError('boom')
-        self.assertEqual(cap._pointer_lock_mode(), 'off')
+        self.assertEqual(cap._pointer_lock_mode(), bc_mod._POINTER_LOCK_DEFAULT)
+        self.assertEqual(bc_mod._POINTER_LOCK_DEFAULT, 'fake')
 
-    def test_default_is_real(self):
-        self.assertEqual(bc_mod._POINTER_LOCK_DEFAULT, 'real')
+    def test_default_is_fake(self):
+        # 默认不发真实 pointer lock —— 浏览器就不参与隐藏光标, 只由页面 cursor 样式决定
+        self.assertEqual(bc_mod._POINTER_LOCK_DEFAULT, 'fake')
 
     def test_legacy_browser_flag_downgrades_fake(self):
         cap = make_capture(config={'fake_pointer_lock': False}, global_config=Mock())

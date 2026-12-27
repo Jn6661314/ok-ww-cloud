@@ -241,6 +241,21 @@ class CloudTouchBridge:
             if wait > 0:
                 await asyncio.sleep(wait)
 
+    def release(self) -> bool:
+        """补一次抬手。
+
+        任务在「按住摇杆/长按技能」中途被停止时, 桥发过 touchStart 却没等到
+        touchEnd, 云页面会一直认为手指按在那儿 —— 主观感受就是「自动战斗关了,
+        画面还在自己走/自己打」。收尾时无条件补一次 touchEnd。
+        """
+        try:
+            self._call(self._run_async([{'type': 'touchEnd', 'points': [], 'wait': 0}]))
+            logger.info('cloud touch bridge: released held touch')
+            return True
+        except Exception as exc:
+            logger.debug(f'cloud touch bridge release failed: {exc}')
+            return False
+
     def handle(self, job) -> dict:
         """HTTP 线程里调用: 解析一条命令并派发, 返回结果字典。"""
         if not isinstance(job, dict):
@@ -338,6 +353,12 @@ def stop() -> bool:
     with _bridge_lock:
         bridge, _bridge = _bridge, None
     return bool(bridge and bridge.stop())
+
+
+def release() -> bool:
+    """给当前桥补一次抬手(任务收尾用); 没桥时静默返回 False。"""
+    bridge = _bridge
+    return bool(bridge and bridge.release())
 
 
 def status() -> dict:

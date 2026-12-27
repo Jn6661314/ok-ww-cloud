@@ -906,8 +906,23 @@ class TaskExecutor:
             return
         task.running = False
         self.current_task = None
+        # 任务结束时把还按着的键/鼠标补上 up: 投屏/云游戏是真实键盘鼠标输入,
+        # 在「按住走位/长按技能」中途停止的话, 那一下 down 会留在系统里, 游戏
+        # 一直收到移动/攻击 —— 表现就是「自动战斗关了, 画面还在自己乱动」。
+        self._release_stuck_inputs()
         if not is_trigger_task:
             communicate.task.emit(task)
+
+    def _release_stuck_inputs(self):
+        """任务收尾时松开残留按键(见 _finish_task 的说明)。失败只记日志。"""
+        try:
+            from ok import og
+            interaction = getattr(getattr(og, 'device_manager', None), 'interaction', None)
+            release = getattr(interaction, 'release_all', None)
+            if callable(release):
+                release()
+        except Exception as exc:
+            logger.debug(f'release stuck inputs failed: {exc}')
 
     def stop(self):
         logger.info('stop')

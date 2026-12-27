@@ -30,6 +30,8 @@ class BrowserInteraction(BaseInteraction):
         self._last_point = (0, 0)
         # capture 当前的页面代数; 变了说明页面重载/浏览器重启, 落点要归零。
         self._last_epoch = 0
+        # 还按着的键; 任务被打断时要逐条补 up(见 release_all)。
+        self._pressed_keys = set()
         # We don't access self.page directly for calls, we go through capture.run_in_loop
         self.key_map = {
             "esc": "Escape",
@@ -119,6 +121,7 @@ class BrowserInteraction(BaseInteraction):
             await self.capture.page.keyboard.down(mapped_key)
 
         self._run_action(_act())
+        self._pressed_keys.add(mapped_key)
 
     def send_key_up(self, key):
         mapped_key = self._map_key(key)
@@ -127,6 +130,44 @@ class BrowserInteraction(BaseInteraction):
             await self.capture.page.keyboard.up(mapped_key)
 
         self._run_action(_act())
+        self._pressed_keys.discard(mapped_key)
+
+    def release_all(self):
+        """任务收尾: 松开还按着的键、鼠标键, 并给页面/触摸桥补一次抬手。
+
+        云游戏页面在「按住走位/长按技能」中途被停掉时, down 等不到 up; 页面会
+        一直当成按着, 用户看到的就是「自动战斗关了还在乱动」。
+        """
+        released = 0
+        keys = list(self._pressed_keys)
+        self._pressed_keys.clear()
+
+        async def _act():
+            nonlocal released
+            for mapped_key in keys:
+                try:
+                    await self.capture.page.keyboard.up(mapped_key)
+                    released += 1
+                except Exception as exc:
+                    logger.debug(f'释放按键 {mapped_key} 失败: {exc}')
+            for button in ('left', 'middle', 'right'):
+                try:
+                    await self.capture.page.mouse.up(button=button)
+                except Exception as exc:
+                    logger.debug(f'释放鼠标键 {button} 失败: {exc}')
+
+        try:
+            self._run_action(_act())
+        except Exception as exc:
+            logger.debug(f'release_all 失败: {exc}')
+        try:
+            from src import cloud_touch_bridge
+            cloud_touch_bridge.release()
+        except Exception as exc:
+            logger.debug(f'触摸桥抬手失败: {exc}')
+        if released:
+            logger.info(f'release_all: 松开 {released} 个残留按键')
+        return released
 
     def _pointer_lock_real(self) -> bool:
         """capture 侧当前是否处于「真实锁定(实验)」档。"""

@@ -61,7 +61,20 @@ class HideCursorJsTest(unittest.TestCase):
         # 回归：旧实现先置 __okHideCursor=true 再 install()，install 抛错后
         # 页面 evaluate 看到标记直接跳过，cursor:none 从未生效。
         self.assertNotIn('if (window.__okHideCursor === undefined)', js)
-        self.assertIn('if (install())', js)
+        # 新实现: 没有任何根节点就直接返回 false, DOM 就绪后再 apply 一次
+        self.assertIn('const root = document.documentElement;', js)
+        self.assertIn('return apply();', js)
+
+    def test_js_keeps_cursor_on_login_pages(self):
+        js = bc_mod.HIDE_CURSOR_JS
+        # 登录/选服页要点手机号、输验证码、拖滑块: 必须把光标亮回来,
+        # 而且要能压掉站点自己写的 cursor:none。
+        self.assertIn('cursor: auto !important', js)
+        self.assertIn('loginVisible', js)
+        self.assertIn("querySelectorAll('input')", js)
+        self.assertIn("'tel'", js)
+        # 判定要跟着页面变化走, 不能只在加载时判一次
+        self.assertIn('MutationObserver', js)
 
     def test_launch_path_wires_js_on_both_entrypoints(self):
         src = inspect.getsource(bc_mod.BrowserCaptureMethod._launch_browser_async)

@@ -122,6 +122,32 @@ class DesktopPhoneMirrorInteraction(PynputInteraction):
     def _normalize_key(key):
         return str(key).strip().lower()
 
+    def release_all(self):
+        """任务收尾: 触摸桥补一次抬手, 并松开真实鼠标键盘。
+
+        投屏窗口里「按住摇杆」是直接 press(鼠标左键) 的, 任务被停掉时那一下
+        release 不会执行; 云页面(安卓 UA)也还认为手指按着 —— 用户看到的就是
+        「自动战斗关了, 角色还在自己走、自己打」。收尾必须把这两边都收干净。
+        """
+        released = 0
+        try:
+            from src import cloud_touch_bridge
+            if cloud_touch_bridge.release():
+                released += 1
+        except Exception as exc:
+            logger.debug(f'投屏收尾: 触摸桥抬手失败 {exc}')
+        try:
+            from pynput import mouse
+            controller = mouse.Controller()
+            for button in (mouse.Button.left, mouse.Button.right, mouse.Button.middle):
+                controller.release(button)
+        except Exception as exc:
+            logger.debug(f'投屏收尾: 松开鼠标键失败 {exc}')
+        self._held_key = None
+        self._held = None
+        self._held_bridge = False
+        return super().release_all() + released
+
     def _suspend_held_joystick(self):
         """点技能前先松开摇杆的左键, 免得把拖动和点击混成一次划屏。"""
         held = self._held_key if isinstance(self._held_key, tuple) else None
@@ -468,8 +494,34 @@ class DesktopPhoneMirrorInteraction(PynputInteraction):
         mouse.Controller().release(held[0])
         return True
 
+    def _switch_key_blocked(self, key):
+        """切人键被校准到和别人同一处时拒发。
+
+        手游队伍栏同时只画两个待命头像, 校准窗口里很容易把 1 和 3 点成同一个
+        位置(实测 189 档: 两点相距不到 0.002)。点它只会切回同一个人, 后面就
+        拿错角色的连招轴打 —— 就是用户说的「角色代码不匹配 / 乱打」。
+        拒发之后上层会继续走「点头像 + 再识别确认」, 且不会推进角色下标。
+        """
+        key = self._normalize_key(key)
+        if key not in keymap.SWITCH_KEYS:
+            return False
+        collisions = getattr(self, '_switch_collisions', None)
+        if collisions is None:
+            try:
+                collisions = keymap.switch_collisions()
+            except Exception:
+                collisions = []
+            self._switch_collisions = collisions
+        blocked = {second for _first, second in collisions}
+        if key in blocked:
+            logger.info(f'桌面投屏: 切人键 {key} 与更靠前的头像位置重合, 跳过(改用点头像切人)')
+            return True
+        return False
+
     def send_key(self, key, down_time=0.02):
         """命键位表就点屏幕, 没命中才发真实键盘事件。"""
+        if self._switch_key_blocked(key):
+            return False
         # 方向键是摇杆拖动, 不是点一下方向图标。
         if (self._normalize_key(key) in keymap.DIRECTION_KEYS
                 and self._joystick_abs_pair(key)):
