@@ -16,6 +16,7 @@ from ok.task.exceptions import WaitFailedException
 import cv2
 
 from src.Labels import Labels
+from src.challenge_entry import ensure_team_page, team_page_visible
 from src.game_launcher import wait_for_update_restart
 from src.scene.WWScene import WWScene
 from src.task.touch_mode import TouchMode, TOUCH_MENU_BACK_KEY, TOUCH_BOOK_CLICK, TOUCH_ACTIVITY_CLICK
@@ -3989,8 +3990,15 @@ class BaseWWTask(BaseTask):
             # 界面, 这里跳过等级选择, 免得白等 12 秒。
             if not getattr(self, '_skip_book_level_select', False) and self.select_book_challenge_level():
                 self.log_info(self.tr('投屏：详情页已选等级并点单人挑战'))
-            if self.wait_until(lambda: self.ocr_contains(TEAM_SCREEN_TEXTS),
-                               time_out=15, settle_time=0.5):
+            if not self.wait_until(
+                    lambda: self.ocr_contains(TEAM_SCREEN_TEXTS) or team_page_visible(self),
+                    time_out=15, settle_time=0.5):
+                # 详情页点完「单人挑战」还停在原地（周本高发）：再补点一次。
+                # 不补点就会被当成“没进队伍”，一路走到 wait_click_travel 再重启
+                # 浏览器，回到同一个详情页 —— 表现为“一直卡在单人挑战”。
+                if ensure_team_page(self, time_out=8, retries=1, label=self.tr('挑战入口')):
+                    self.log_info(self.tr('投屏：补点「单人挑战」后已进入队伍界面'))
+            if team_page_visible(self):
                 self.log_info(self.tr('投屏：已进入队伍界面'))
                 return True
             confirm = self.wait_feature(['fast_travel_custom', 'gray_teleport', 'remove_custom'],

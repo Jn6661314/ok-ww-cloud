@@ -4,6 +4,7 @@ import unicodedata
 from dataclasses import dataclass, replace
 
 from ok import CannotFindException, TaskDisabledException, WaitFailedException
+from src.challenge_entry import ChallengeEntryStuck, ensure_team_page, find_solo_button, stuck_message
 from src.task.BaseCombatTask import NotInCombatException
 from src.task.DomainTask import DomainTask
 from src.task.NightmareNestTask import NestTarget, NightmareNestTask
@@ -325,6 +326,11 @@ class CultivationTask(DomainTask):
         solo = [b for b in buttons if compact_text(b.name) == '单人挑战']
         if len(solo) == 1:
             return 'detail', solo[0]
+        # 固定区域漏按钮时（窗口尺寸/语言变化）放宽范围再找一次，否则周本会
+        # 停在详情页被一路当成“队伍页没打开”。
+        solo_box = find_solo_button(self)
+        if solo_box is not None:
+            return 'detail', solo_box
 
     def enter_challenge(self, material_type):
         row = self.read_target_row(material_type)
@@ -351,9 +357,13 @@ class CultivationTask(DomainTask):
         team_ready = destination == 'team'
         if destination == 'detail' and material_type == self.WEEKLY_MATERIAL:
             self.click(solo, after_sleep=1)
-            team_ready = self.wait_feature('team_start_challenge', time_out=20, raise_if_not_found=False)
+            # 队伍页判定不能只认 PC 模板 team_start_challenge：云鸣潮换分辨率、
+            # 手机投屏的安卓 UI 都会让它失配，画面其实已经进了队伍页却判成
+            # “没进”，上层再重启浏览器 → 回到同一个「单人挑战」详情页 →
+            # 无限重启（用户反馈的“周本一直卡在单人挑战”）。
+            team_ready = ensure_team_page(self, anchor=solo, label=self.tr('周本'))
         if not team_ready:
-            raise CultivationError(self.tr('Team page did not open. Stopped. Check the selected challenge.'))
+            raise ChallengeEntryStuck(stuck_message(self, label=self.tr('周本')))
         self.click_team_challenge()
         self.wait_in_team_and_world(time_out=self.teleport_timeout)
 

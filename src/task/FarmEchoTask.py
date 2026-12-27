@@ -5,10 +5,18 @@ import time
 import numpy as np
 
 from ok import Logger, TaskDisabledException, WaitFailedException, color_range_to_bound
+from src.challenge_entry import (
+    ChallengeEntryStuck,
+    ensure_team_page,
+    find_solo_button,
+    stuck_message,
+    team_page_visible,
+)
 from src.task.BaseCombatTask import BaseCombatTask, CharDeadException, CharRevivedException, white_color
 from src.task.BaseWWTask import RECHALLENGE_TEXT
 from src.task.WWOneTimeTask import WWOneTimeTask
 from ok import find_boxes_by_name
+from src.combat.lock_settings import apply_lock_settings
 from src.task.task_icons import task_icon
 
 logger = Logger.get_logger(__name__)
@@ -180,30 +188,41 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         return False
 
     def click_solo_challenge(self):
-        """单人/队伍挑战确认。投屏下先按模板，再按 OCR，绝不点 PC 固定坐标。"""
+        """单人/队伍挑战确认。投屏下先按模板，再按 OCR，绝不点 PC 固定坐标。
+
+        返回是否已经进了队伍页。点完仍停在「单人挑战」详情页时抛
+        ``ChallengeEntryStuck``（带 no_cloud_restart）：这种卡点重启浏览器治
+        不了，重启后还是同一个详情页，只会变成“一直重启”。
+        """
         if self._is_phone_mirror():
-            hit = self.find_one('gray_button_challenge', threshold=0.7)
-            if hit:
-                self.click_box(hit, after_sleep=2, name='gray_button_challenge')
-                self.wait_click_skip_dialog_confirm(time_out=1)
-                # 手机端点完「单人挑战」还会进队伍页，必须再点一次「开启挑战」。
-                self._phone_wait_and_click_start_challenge()
-                return
-            if self._phone_ocr_click(
-                    (re.compile(r'单人挑战|双人挑战'),),
-                    (0.0, 0.0, 1.0, 1.0), 'phone_solo_challenge'):
-                self.wait_click_skip_dialog_confirm(time_out=1)
-                self._phone_wait_and_click_start_challenge()
-                return
-            # 如果已经在队伍页，直接点「开启挑战」。
-            if self._phone_wait_and_click_start_challenge(time_out=1):
-                return
-            self.log_warning(self.tr('投屏未找到挑战按钮(OCR)，本次不点击'))
-            return
+            # 已经在队伍页：直接点「开启挑战」。
+            if team_page_visible(self) and self._phone_wait_and_click_start_challenge(time_out=3):
+                return True
+            anchor = self.find_one('gray_button_challenge', threshold=0.7)
+            if anchor:
+                self.click_box(anchor, after_sleep=2, name='gray_button_challenge')
+            else:
+                # 固定区域漏按钮时放宽范围再找一次；窄区域认不出「单人挑战」
+                # 时 find_solo_button 会退到更宽的框和更宽松的文字。
+                anchor = find_solo_button(self, log=self.log_info)
+                if anchor is not None:
+                    self.click(anchor, after_sleep=1.5, name='phone_solo_challenge')
+            if anchor is None:
+                if team_page_visible(self):
+                    return True
+                self.log_warning(self.tr('投屏未找到挑战按钮(OCR)，本次不点击'))
+                return False
+            self.wait_click_skip_dialog_confirm(time_out=1)
+            if not ensure_team_page(self, anchor=anchor, label=self.tr('挑战入口')):
+                raise ChallengeEntryStuck(stuck_message(self, label=self.tr('挑战入口')))
+            # 手机端点完「单人挑战」还会进队伍页，必须再点一次「开启挑战」。
+            self._phone_wait_and_click_start_challenge()
+            return True
         self.click(0.880, 0.911, after_sleep=2)
         # 结晶波片(含备用)不足时, 进队伍界面前会弹「无法获取奖励, 是否继续进入」;
         # 勾选本次登录不再提示并确认, 刷声骸不需要领奖励. 弹窗点击后立即出现, 不弹时只多等 1 秒
         self.wait_click_skip_dialog_confirm(time_out=1)
+        return True
 
     def click_realm_confirm(self):
         """进本最终确认（原 click(0.908,0.919)）。投屏下优先 gray_start_battle 模板。"""
@@ -808,7 +827,9 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         )
 
     def init_parameters(self):
-        self.target_enemy_time_out = 3 if self._in_realm else 1.2
+        # 云游戏血条会闪断: 「设置→云游戏→聚落/4C 刷声骸」里的重锁超时/次数
+        # 对刷 4C 同样生效(以前只有刷聚落认这组配置)。非浏览器端沿用原值。
+        apply_lock_settings(self, 3 if self._in_realm else 1.2, 0, tag='farm echo')
         self.switch_char_time_out = 5 if self._in_realm else 3
         self.yolo_threshold = 0.25 if self._in_realm else 0.65
         self.yolo_time_out = 12 if self._in_realm else 4

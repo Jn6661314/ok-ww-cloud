@@ -89,6 +89,11 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
                 # 认不出这个手机按钮，先按文字点，避免卡在当前天。
                 if self._phone_click_next_day():
                     continue
+                # 第二天起每天开局都要重新选祝福：之前这条链路只在首次进入前
+                # 跑一次，进入循环后祝福页只认 PC 的 garden_start_game 模板并走
+                # 1920x1080 固定坐标，投屏下模板失配就卡在祝福页空转。
+                if self._phone_prepare_next_day():
+                    continue
                 garden_restart = self.find_one('a_garden_restart')
                 garden_back = self.find_one('a_garden_back')
                 if garden_restart and garden_back:
@@ -172,6 +177,21 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
             return False
         self.click(boxes[-1], after_sleep=1.5, name='garden_next_day')
         return True
+
+    def _phone_prepare_next_day(self):
+        """投屏下第二天起的开局：祝福页/开始游戏一律走 OCR。
+
+        先做一次便宜的探针 OCR（只在真的停在祝福页/开局页时才展开），避免空闲
+        循环里每轮都跑完整五步 OCR。命中后复用首次开局的 `_phone_prepare_garden_start`。
+        """
+        if not self._is_phone_mirror():
+            return False
+        probe = self.ocr(0.15, 0.10, 1.0, 1.0,
+                         match=re.compile(r'选择祝福|選擇祝福|开始游戏|開始遊戲'),
+                         name='garden_next_day_probe') or []
+        if not probe:
+            return False
+        return self._phone_prepare_garden_start()
 
     def _phone_click_pick_confirm(self):
         """三选一/声骸页选中后按 OCR 点底部「确认」。
@@ -284,6 +304,10 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
 
     def _choose_first_blessing(self):
         """At Garden Entrance, choose first blessing"""
+        # 投屏/触屏下这三个坐标是按 1920x1080 标定的 PC 点位, 一律不走。
+        if self._is_phone_mirror():
+            self._phone_prepare_garden_start()
+            return
         # click blessing botton
         self.click(965 / 1920, 860 / 1080, after_sleep=2)
         # choose blessing1(Add-on)

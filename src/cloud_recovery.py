@@ -67,6 +67,30 @@ def _error_signature(error: BaseException) -> tuple[str, str]:
     return (type(error).__name__, str(error)[:200])
 
 
+# 沿错误链最多看这么多层，避免环/超长链拖死日志。
+_ERROR_CHAIN_LIMIT = 16
+
+
+def restart_opted_out(error: BaseException) -> bool:
+    """错误链上有 ``no_cloud_restart`` 标记时不重启浏览器。
+
+    典型场景：周本/讨伐入口卡在「单人挑战」详情页。画面没坏、只是流程没推进，
+    重启浏览器后回到同一页面，重启只会变成“一直重启”。这类错误由
+    ``src.challenge_entry.ChallengeEntryStuck`` 抛出，错误链任意一层带标记即生效
+    （异常常被包成 RuntimeError(...) from error）。
+    """
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and len(seen) < _ERROR_CHAIN_LIMIT:
+        if id(current) in seen:
+            break
+        seen.add(id(current))
+        if getattr(current, 'no_cloud_restart', False):
+            return True
+        current = current.__cause__ or current.__context__
+    return False
+
+
 def _max_restarts(task, override) -> int:
     if override is not None:
         try:
@@ -312,6 +336,16 @@ def run_with_cloud_recovery(
                 is_cloud = False
             # 本地客户端沿用原有的错误处理逻辑，不刷新网页。
             if not is_cloud:
+                raise
+
+            if restart_opted_out(error):
+                # 例如「周本卡在单人挑战详情页」：画面本身没坏，重启浏览器后
+                # 还是同一个详情页，重启只会把一次失败放大成“一直重启”。
+                # 停在这里并把原因写清楚，让用户点一下画面后重跑。
+                task.log_error(
+                    task.tr('{name} 卡在需要画面推进的步骤，重启浏览器也修不好，已停止：{error}')
+                    .format(name=label, error=error), error)
+                task.info_set('状态', '执行失败')
                 raise
 
             restarts += 1

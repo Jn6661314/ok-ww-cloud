@@ -14,6 +14,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, PropertyMock, call, patch
 
 from ok import Box
+from src.challenge_entry import ChallengeEntryStuck
 from src.task.BaseCombatTask import NotInCombatException
 from src.task.CultivationTask import CultivationError, CultivationTask, MaterialGoal, MaterialRow
 from src.task.DomainTask import DomainTask
@@ -267,20 +268,24 @@ class TestCultivationTask(unittest.TestCase):
         button = self.prepare_weekly_entry()
         solo = Box(1520, 980, 60, 25, name='单人挑战')
         self.task.ocr.side_effect = [[button], [solo]]
-        self.task.enter_challenge('技能升级材料')
+        # 队伍页判定交给 src.challenge_entry（模板 + OCR + 已进本三路），
+        # 这里只验证“点了单人挑战 → 进了队伍页 → 点开启挑战”的顺序。
+        with patch('src.task.CultivationTask.ensure_team_page', return_value=True) as ensure:
+            self.task.enter_challenge('技能升级材料')
         _, top, _, bottom = self.task.ocr.call_args_list[0].args
         self.assertLess(top, 0.32)
         self.assertLess(bottom, 0.5)
         self.assertEqual([call(button, after_sleep=1), call(solo, after_sleep=1)], self.task.click.call_args_list)
+        ensure.assert_called_once()
         self.task.click_team_challenge.assert_called_once()
 
     def test_detail_without_team_stops_after_one_solo_click(self):
         button = self.prepare_weekly_entry()
         solo = Box(1520, 980, 60, 25, name='单人挑战')
         self.task.ocr.side_effect = [[button], [solo]]
-        self.task.wait_feature.return_value = None
-        with self.assertRaises(CultivationError):
-            self.task.farm(71)
+        with patch('src.task.CultivationTask.ensure_team_page', return_value=False):
+            with self.assertRaises(ChallengeEntryStuck):
+                self.task.farm(71)
         self.assertEqual([call(button, after_sleep=1), call(solo, after_sleep=1)], self.task.click.call_args_list)
         self.task.click_team_challenge.assert_not_called()
         self.task.claim_reward.assert_not_called()
@@ -299,7 +304,7 @@ class TestCultivationTask(unittest.TestCase):
             with self.subTest(labels=labels):
                 self.task.click.reset_mock()
                 self.task.ocr.side_effect = [[button], [Box(0, 0, 60, 25, name=text) for text in labels]]
-                with self.assertRaises(CultivationError):
+                with self.assertRaises((CultivationError, ChallengeEntryStuck)):
                     self.task.farm(71)
                 self.task.click.assert_called_once_with(button, after_sleep=1)
                 self.task.click_team_challenge.assert_not_called()

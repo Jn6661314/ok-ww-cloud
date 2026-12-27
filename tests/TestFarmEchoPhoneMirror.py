@@ -83,8 +83,13 @@ class SoloChallengeTest(unittest.TestCase):
         task = make_task(phone_mirror=True)
         task.find_one.return_value = SimpleNamespace(x=1, y=2, width=3, height=4)
         task.click_solo_challenge()
-        task.find_one.assert_called_once_with('gray_button_challenge', threshold=0.7)
-        task.click_box.assert_called_once()
+        # 模板优先：gray_button_challenge 必须命中且只用模板点击一次；
+        # 队伍页判定会额外查 team_start_challenge，不算回退。
+        gray_calls = [c for c in task.find_one.call_args_list
+                      if c.args and c.args[0] == 'gray_button_challenge']
+        self.assertEqual(1, len(gray_calls))
+        self.assertEqual(0.7, gray_calls[0].kwargs['threshold'])
+        self.assertEqual('gray_button_challenge', task.click_box.call_args.kwargs.get('name'))
         task.click.assert_not_called()  # 没回退 PC 坐标
 
     def test_phone_mirror_clicks_start_challenge_after_solo(self):
