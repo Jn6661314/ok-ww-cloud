@@ -73,6 +73,35 @@ class PhoneMirrorWorldTest(unittest.TestCase):
         ok, _ = aw.in_android_world(dark_frame(), phone_mirror=True)
         self.assertFalse(ok)
 
+    def test_battle_in_realm_is_recognised(self):
+        # 2026-12-27 云鸣潮实测: 梦魇副本战斗帧右下技能簇白占比 0.151~0.152,
+        # 旧上限 0.15 会让"在副本里"被判成不在大世界, 刷 4C 等 120 秒失败中止。
+        # 这里按实测数值造帧: 技能簇亮起(0.20)仍必须算大世界。
+        frame = dark_frame()
+        paint(frame, aw.PM_SKILL_BOX, 0)
+        x1, y1 = int(aw.PM_SKILL_BOX[0] * WIDTH), int(aw.PM_SKILL_BOX[1] * HEIGHT)
+        x2, y2 = int(aw.PM_SKILL_BOX[2] * WIDTH), int(aw.PM_SKILL_BOX[3] * HEIGHT)
+        rows = int((y2 - y1) * 0.20)
+        frame[y1:y1 + rows, x1:x2] = 255
+        hx1, hy1 = int(aw.PM_HUD_BOX[0] * WIDTH), int(aw.PM_HUD_BOX[1] * HEIGHT)
+        hx2, hy2 = int(aw.PM_HUD_BOX[2] * WIDTH), int(aw.PM_HUD_BOX[3] * HEIGHT)
+        frame[hy1 + 5:hy1 + 15, hx1 + 20:hx2 - 20] = 255
+        ok, reason = aw.in_android_world(frame, phone_mirror=True)
+        self.assertTrue(ok, f'副本战斗帧被判成不在大世界: {reason}')
+
+    def test_full_skill_cluster_still_not_world(self):
+        # 上限放宽到 0.25 后, 书页/队伍页这类整块浅色技能区(实测 >=0.315)
+        # 仍然必须被排除, 不能把面板当大世界。
+        frame = dark_frame()
+        x1, y1 = int(aw.PM_SKILL_BOX[0] * WIDTH), int(aw.PM_SKILL_BOX[1] * HEIGHT)
+        x2, y2 = int(aw.PM_SKILL_BOX[2] * WIDTH), int(aw.PM_SKILL_BOX[3] * HEIGHT)
+        frame[y1:int(y1 + (y2 - y1) * 0.45), x1:x2] = 255
+        hx1, hy1 = int(aw.PM_HUD_BOX[0] * WIDTH), int(aw.PM_HUD_BOX[1] * HEIGHT)
+        hx2, hy2 = int(aw.PM_HUD_BOX[2] * WIDTH), int(aw.PM_HUD_BOX[3] * HEIGHT)
+        frame[hy1 + 5:hy1 + 15, hx1 + 20:hx2 - 20] = 255
+        ok, reason = aw.in_android_world(frame, phone_mirror=True)
+        self.assertFalse(ok, f'面板被判成大世界: {reason}')
+
     def test_pc_judgement_is_untouched(self):
         # 非投屏仍走原来的 1920 基准 ROI, 不能因为加了投屏分支而改变
         signals = aw.detect_world_signals(world_frame())
