@@ -191,13 +191,30 @@ def sync_for_device(preferred=None) -> dict:
     is_browser = isinstance(preferred, dict) and preferred.get('device') == 'browser'
     if not is_browser:
         _revert_page_cursor()
+        _sync_touch_bridge(None)
     return {'cursor_hidden': False,
             'middle_no_move': _setting_enabled(KEY_MIDDLE_NO_MOVE, True)}
+
+
+def _sync_touch_bridge(capture):
+    """按配置起停触摸桥: 安卓 UA 触摸模式下云页面只认触摸事件。"""
+    try:
+        from src.cloud_touch_bridge import ensure_started
+        info = ensure_started(capture)
+        if info.get('started'):
+            logger.info(f'cloud input: touch bridge {info.get("url")}')
+        elif info.get('error'):
+            logger.warning(f'cloud input: touch bridge unavailable: {info["error"]}')
+        return info
+    except Exception as exc:
+        logger.warning(f'cloud input: touch bridge failed: {exc}')
+        return {}
 
 
 def apply_cloud_input() -> dict:
     """云游戏设备启动时调用：页面层负责隐藏浏览器内光标，这里不碰本进程光标。"""
     restore_system_cursor()
+    _sync_touch_bridge(_browser_capture())
     return {
         'cursor_hidden': False,
         'middle_no_move': _setting_enabled(KEY_MIDDLE_NO_MOVE, True),
