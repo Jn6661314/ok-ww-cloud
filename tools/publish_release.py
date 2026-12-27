@@ -28,6 +28,7 @@ RELEASES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 
 # git tag -> (release 标题, 目标 commit)
 PLAN = [
+    ('v1.10.29', 'v1.10.29 · 周本不再卡「单人挑战」反复重启 + 「聚落重锁」参数对刷 4C 也生效 + 暗场不再把 R 判成冷却 + 投屏副本阵亡改为退本回信标再传送 / Weekly bosses no longer restart the browser forever on the Solo Challenge page, the nest re-lock settings now apply to 4C farming, R is no longer read as cooling down in dark scenes, and a death in a projected domain now exits to the beacon before re-teleporting', 'HEAD'),
     ('v1.10.28', 'v1.10.28 · 关掉任务后不再残留按键（修「自动战斗关了还在乱动」）+ 切人键重合拒发（修「角色代码不匹配、人物乱打」）+ 登录页光标可见（指针锁默认改伪锁定）/ Release stuck inputs when a task stops, refuse overlapping character-switch keys (fixes wrong-character combos) and keep the cursor visible on login pages (default pointer lock is now fake)', 'HEAD'),
     ('v1.10.27', 'v1.10.27 · 修复手机投屏战斗中一切人就崩（android_confirm_switch 缺失导致 AttributeError，已实机复验切人轮转）+ 云·鸣潮安卓UA 通道接入 / Fix the projection combat crash on every character switch (missing android_confirm_switch raised AttributeError; live-verified switch rotation) and land the Cloud WuWa Android-UA channel', 'HEAD'),
     ('v1.10.25', 'v1.10.25 · 战斗加「顶部 Boss 名字条」兜底（开关，默认关，已实机验证）+ 补上 v1.10.24 漏进包的投屏模块 + 《命运博弈》插件失败自动重开 / Opt-in boss-banner fallback to stop premature combat exits (verified on a real cloud session), restore the two projection modules v1.10.24 missed, and auto-retry after a loss in the bundled Cube Duel plugin', 'HEAD'),
@@ -142,6 +143,10 @@ PLAN = [
 # tag -> [(本地文件, 附件显示名)]; 只在发布时上传, 同名附件已存在会先删后传(幂等)。
 # 路径相对仓库根目录, 允许 ../ 指到仓库外(成品包不放进 git)。
 ASSETS = {
+    'v1.10.29': [
+        ('../_pkg/ok-ww-custom-v1.10.29-full.7z', 'ok-ww-custom-v1.10.29-full.7z'),
+        ('dist/update-manifest.json', 'update-manifest.json'),
+    ],
     'v1.10.28': [
         ('../_pkg/ok-ww-custom-v1.10.28-full.7z', 'ok-ww-custom-v1.10.28-full.7z'),
         ('dist/update-manifest.json', 'update-manifest.json'),
