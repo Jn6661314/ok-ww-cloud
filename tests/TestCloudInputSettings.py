@@ -50,7 +50,7 @@ class CloudConfigTest(unittest.TestCase):
         import config
         opt = next(o for o in config.config['global_configs'] if getattr(o, 'name', '') == '云游戏')
         self.assertEqual(opt.config_type['隐藏系统鼠标光标']['group'], '输入与视角')
-        self.assertEqual(opt.config_type['聚落重锁超时(秒)']['group'], '聚落刷声骸')
+        self.assertEqual(opt.config_type['聚落重锁超时(秒)']['group'], '聚落/4C 刷声骸')
 
 
 class CloudInputTest(unittest.TestCase):

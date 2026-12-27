@@ -77,7 +77,7 @@ class TestSettingsPageCrashFix(unittest.TestCase):
         self.assertIsNotNone(target, '找不到云游戏 config_type 中聚落重锁的定义')
         vals = [c.value for c in ast.walk(target)
                 if isinstance(c, ast.Constant) and isinstance(c.value, str)]
-        self.assertIn('聚落刷声骸', vals, '聚落重锁项应保留分组')
+        self.assertIn('聚落/4C 刷声骸', vals, '聚落重锁项应保留分组')
         self.assertNotIn('int', vals, '不应声明 type=int')
 
     def test_userdata_tab_not_in_custom_tabs(self):

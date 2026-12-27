@@ -105,7 +105,7 @@ class ApplyTest(unittest.TestCase):
         manager = Mock()
         manager.set_stream_window.return_value = True
         self.assertTrue(stream_window.apply_stream_window(self._global_config(True, 'UU远程'), manager))
-        manager.set_stream_window.assert_called_once_with('UU远程', force_pynput=True, phone=False)
+        manager.set_stream_window.assert_called_once_with('UU远程', force_pynput=True, phone=False, cloud=False)
 
     def test_disabled_does_nothing(self):
         manager = Mock()
@@ -117,7 +117,7 @@ class ApplyTest(unittest.TestCase):
         manager = Mock()
         manager.set_stream_window.return_value = True
         self.assertTrue(stream_window.apply_stream_window(self._global_config(True, '   '), manager))
-        manager.set_stream_window.assert_called_once_with(None, force_pynput=True, phone=False)
+        manager.set_stream_window.assert_called_once_with(None, force_pynput=True, phone=False, cloud=False)
 
     def test_nectarlink_preset_marks_phone(self):
         # NectarLink 手机投屏: 要按安卓端处理(编队识别/切人走安卓分支)。
