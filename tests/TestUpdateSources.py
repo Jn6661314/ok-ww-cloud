@@ -281,7 +281,39 @@ class PrepareUpdateTest(unittest.TestCase):
         stored = json.loads(plan_path.read_text(encoding='utf-8'))
         self.assertEqual(stored['to'], 'v1.9.6')
         self.assertIsNone(stored['restart'])
+        # 助手换文件前要拿这份哈希复核暂存区，免得杀毒软件改过的文件被换进去
+        self.assertEqual(stored['hashes']['src/same.py'], iu.sha256_bytes(b'new'))
         assert (self.root / 'stage' / 'v1.9.6' / 'files' / 'src' / 'same.py').read_bytes() == b'new'
+
+
+class LargeFileSourceTest(unittest.TestCase):
+    """jsDelivr 单文件 20MB 上限：超了必返 403，别把请求浪费在它身上。"""
+
+    def test_big_file_skips_jsdelivr(self):
+        urls = us._file_urls('a' * 40, 'bin/sidecar.exe', expected_size=25 * 1024 * 1024)
+        hosts = {us._host(url) for url in urls}
+        self.assertFalse(hosts & us.CACHED_HOSTS)
+        self.assertIn('gh-proxy.com', hosts)
+        self.assertIn('raw.githubusercontent.com', hosts)
+
+    def test_small_file_keeps_jsdelivr(self):
+        urls = us._file_urls('a' * 40, 'src/x.py', expected_size=4096)
+        hosts = {us._host(url) for url in urls}
+        self.assertTrue(hosts & us.CACHED_HOSTS)
+
+    def test_unknown_size_keeps_every_source(self):
+        self.assertEqual(len(us._file_urls('a' * 40, 'src/x.py')),
+                         len(us.FILE_SOURCES))
+
+    def test_download_big_file_survives_without_jsdelivr(self):
+        data = b'z' * 1024
+        sha = iu.sha256_bytes(data)
+        url = us.FILE_SOURCES[0].format(repo=us.PAYLOAD_REPO, commit='a' * 40, path='bin/big.exe')
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / 'big.exe'
+            us.download_file('a' * 40, 'bin/big.exe', sha, dest, urlopen=make_opener({url: data}),
+                             expected_size=25 * 1024 * 1024)
+            self.assertEqual(dest.read_bytes(), data)
 
 
 if __name__ == '__main__':

@@ -90,6 +90,12 @@ CACHED_HOSTS = frozenset({
     'testingcf.jsdelivr.net', 'cdn.jsdmirror.com',
 })
 
+# jsDelivr 系（含代理它的 jsdmirror）对单文件有 20MB 上限，超了直接 403。
+# 包里最大的 bin/nectarlink-sidecar.exe 就超了，2026-12-28 实测四个节点 + jsdmirror
+# 全返 403，一个文件白等 5 次请求；所以按清单体积预先跳过它们，让大文件直接走
+# raw / gh-proxy / ghproxy.net。体积未知时仍保留（多一个入口不亏）。
+JSDELIVR_MAX_BYTES = 20 * 1024 * 1024
+
 _failed_hosts = {}
 _failed_lock = threading.Lock()
 # 实测延迟：取索引/下文件时记下每个源的往返时间，后续优先用快的入口。
@@ -257,6 +263,19 @@ def _response_size(response, fallback=None):
     return fallback or 0
 
 
+def _file_urls(commit, rel, repo=PAYLOAD_REPO, expected_size=None):
+    """一个文件的候选入口；超大文件跳过 jsDelivr（那边的 20MB 硬限只会返 403）。"""
+    path = urllib.parse.quote(rel, safe='/')
+    size = expected_size or 0
+    urls = []
+    for template in FILE_SOURCES:
+        if size >= JSDELIVR_MAX_BYTES and _host(template.format(
+                repo='x', commit='x', path='x')) in CACHED_HOSTS:
+            continue
+        urls.append(template.format(repo=repo, commit=commit, path=path))
+    return urls
+
+
 def download_file(commit, rel, sha256, dest, urlopen=None, repo=PAYLOAD_REPO,
                   expected_size=None, progress=None):
     """从多源流式取单个文件，按 SHA256 校验后原子落到 dest。
@@ -267,8 +286,7 @@ def download_file(commit, rel, sha256, dest, urlopen=None, repo=PAYLOAD_REPO,
     if Path(dest).is_file() and iu.sha256_file(dest) == sha256:
         _report_progress(progress, expected_size or 0, expected_size or 0, '已存在')
         return  # 上次下到一半留下的，已校验正确直接用
-    urls = [t.format(repo=repo, commit=commit, path=urllib.parse.quote(rel, safe='/'))
-            for t in FILE_SOURCES]
+    urls = _file_urls(commit, rel, repo=repo, expected_size=expected_size)
     last_error = None
     total = expected_size or 0
     dest = Path(dest)
@@ -320,8 +338,9 @@ def prepare_update(target_version, app_root, staging_root, current_version=None,
                    progress=None):
     """下载并校验目标版本增量，写 plan.json。
 
-    返回 (plan, plan_path, helper_path)。调用方负责拷助手脚本并启动。
-    ``urlopen`` 可注入用于离线测试；``entry``/``index`` 可注入避免联网。
+    返回 (plan, plan_path)，只负责下载与写 plan；拷助手脚本和启动由调用方做
+    （见 ``start_incremental_update``）。``urlopen`` 可注入用于离线测试；
+    ``entry``/``index`` 可注入避免联网。
     """
     if index is None:
         index, _ = fetch_index(urlopen=urlopen)
@@ -396,6 +415,9 @@ def prepare_update(target_version, app_root, staging_root, current_version=None,
         'backup_dir': str(stage / 'backup'),
         'replace': download,
         'delete': plan['delete'],
+        # 下载时已校验，但暂存文件在替换前还要在本机躺一会儿（杀毒/同步盘可能动它），
+        # 助手换文件前拿这份再核一次，不一致就整批不动。
+        'hashes': {rel: manifest['files'][rel]['sha256'] for rel in download},
         'restart': _restart_command() if restart else None,
     }
     plan_path = stage / 'plan.json'

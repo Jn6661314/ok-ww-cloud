@@ -11,6 +11,7 @@ journal 全部挪回去，程序还是原来那一版。日志写 logs/update.lo
 """
 
 import ctypes
+import hashlib
 import json
 import os
 import shutil
@@ -99,6 +100,39 @@ def move(src, dst):
             time.sleep(0.25)
 
 
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, 'rb') as file:
+        for chunk in iter(lambda: file.read(1 << 20), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def verify_staged(plan, log):
+    """换文件前把暂存区整批核一遍。
+
+    下载时已经校验过一次，但暂存文件在替换前还要在本机躺一会儿：杀毒软件、
+    同步盘、磁盘问题都可能在这期间改动或截断它。此时宁可这一次不更新，
+    也不能把坏文件挪进安装目录——那会变成一个打不开又说不清原因的版本。
+    老版 plan 没有 hashes 字段时跳过（向后兼容）。
+    """
+    hashes = plan.get('hashes') or {}
+    if not hashes:
+        return
+    files_dir = Path(plan['files_dir'])
+    for rel in plan['replace']:
+        src = files_dir / rel
+        if not src.is_file():
+            raise FileNotFoundError(f'暂存区少了 {rel}')
+        want = hashes.get(rel)
+        if not want:
+            continue
+        actual = sha256_file(src)
+        if actual != want:
+            log(f'staged file corrupt: {rel} {actual} != {want}')
+            raise ValueError(f'暂存文件校验不通过（可能被杀毒软件改动）：{rel}')
+
+
 def rollback(root, files_dir, backup_dir, journal, log):
     for rel, moved_old, placed_new in reversed(journal):
         dst = root / rel
@@ -133,6 +167,7 @@ def apply(plan, log):
         shutil.rmtree(backup_dir)
     journal = []
     try:
+        verify_staged(plan, log)  # 有坏文件就一个都不动，直接判失败
         for rel in plan['replace']:
             src, dst = files_dir / rel, root / rel
             if not src.is_file():

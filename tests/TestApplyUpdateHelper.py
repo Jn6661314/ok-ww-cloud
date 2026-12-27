@@ -74,6 +74,40 @@ class ApplyTest(unittest.TestCase):
         self.assertEqual((self.app / 'b.py').read_bytes(), b'keep')
         self.assertTrue(any('rolling back' in m for m in log.messages))
 
+    def test_corrupt_staged_file_aborts_before_touching_install(self):
+        """暂存文件下载后被改动（杀毒/同步盘）：整批不动，程序还是原样。"""
+        import hashlib
+        (self.app / 'a.py').write_bytes(b'old-a')
+        (self.app / 'b.py').write_bytes(b'old-b')
+        (self.files).mkdir(parents=True, exist_ok=True)
+        (self.files / 'a.py').write_bytes(b'new-a')
+        (self.files / 'b.py').write_bytes(b'broken')   # 与 plan 里的哈希不符
+        plan = {
+            'app_root': str(self.app), 'files_dir': str(self.files),
+            'backup_dir': str(self.backup),
+            'replace': ['a.py', 'b.py'], 'delete': [],
+            'hashes': {'a.py': hashlib.sha256(b'new-a').hexdigest(),
+                       'b.py': hashlib.sha256(b'new-b').hexdigest()},
+        }
+        log = LogCapture()
+        self.assertFalse(h.apply(plan, log))
+        self.assertEqual((self.app / 'a.py').read_bytes(), b'old-a')  # 一个都没换
+        self.assertEqual((self.app / 'b.py').read_bytes(), b'old-b')
+        self.assertTrue(any('staged file corrupt' in m for m in log.messages))
+
+    def test_plan_without_hashes_still_applies(self):
+        """老 plan（没有 hashes 字段）要继续能换，别把兼容性改坏。"""
+        (self.app / 'a.py').write_bytes(b'old')
+        (self.files).mkdir(parents=True, exist_ok=True)
+        (self.files / 'a.py').write_bytes(b'new')
+        plan = {
+            'app_root': str(self.app), 'files_dir': str(self.files),
+            'backup_dir': str(self.backup),
+            'replace': ['a.py'], 'delete': [],
+        }
+        self.assertTrue(h.apply(plan, LogCapture()))
+        self.assertEqual((self.app / 'a.py').read_bytes(), b'new')
+
     def test_remove_empty_dirs(self):
         folder = self.app / 'old' / 'nested'
         folder.mkdir(parents=True)
