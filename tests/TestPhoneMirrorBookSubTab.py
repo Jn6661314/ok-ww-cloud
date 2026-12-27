@@ -127,6 +127,89 @@ class BookSubTabTest(unittest.TestCase):
         self.assertIsNone(task.find_book_sub_tab('ningsu'))
         task.find_one.assert_not_called()
 
+    def test_mengyan_scrolls_left_column_until_ocr_hits(self):
+        """梦魇在左列最下方, 一屏露不出来: 先滑动左列露出「梦魇拔除」再点。
+
+        2026-12-27 云鸣潮实测: 不滑动时 OCR 认不到「梦魇」, 旧代码掉到 PC 的
+        (0.356, 0.882) 兜底坐标, 实际点中「残象聚落」, 之后 15 秒超时。
+        """
+        task = make_task(is_touch=True)
+        task.find_book_sub_tab = Mock(return_value=None)
+        task.swipe_relative = Mock(return_value=True)
+        # 第一次 wait_until(不滑动)认不到, 滑动后的重新识别才命中
+        task.wait_until = Mock(side_effect=[None, HIT])
+        task.open_boss_book('mengyan')
+        task.swipe_relative.assert_called_once()
+        args = task.swipe_relative.call_args.args
+        self.assertGreater(args[1], args[3])  # 从下往上滑(y1 > y2)
+        task.click_box.assert_called_once()
+        self.assertIs(task.click_box.call_args.args[0], HIT)
+        task.click_relative.assert_not_called()
+
+    def test_mengyan_scroll_gives_up_after_rounds(self):
+        """滑两轮仍认不出、左列也读不到任何文字 -> 回退老兜底坐标(不无限滑)。"""
+        task = make_task(is_touch=True)
+        task.find_book_sub_tab = Mock(return_value=None)
+        task.swipe_relative = Mock(return_value=True)
+        task.wait_until = Mock(return_value=None)
+        task.ocr = Mock(return_value=[])
+        task.open_boss_book('mengyan')
+        self.assertEqual(task.swipe_relative.call_count, 2)
+        task.click_relative.assert_called()
+        self.assertEqual(task.click_relative.call_args_list[0].args[:2], (0.356, 0.882))
+
+    def test_mengyan_falls_back_to_last_left_column_box(self):
+        """「梦魇拔除」这行小字 OCR 认不出时, 用左列最下面那一格当目标。"""
+        task = make_task(is_touch=True)
+        task.find_book_sub_tab = Mock(return_value=None)
+        task.swipe_relative = Mock(return_value=True)
+        task.wait_until = Mock(return_value=None)
+        bottom = SimpleNamespace(x=180, y=520, width=90, height=28,
+                                 confidence=0.9, name='产出梦魇声骸')
+        task.ocr = Mock(return_value=[HIT, bottom])
+        task.open_boss_book('mengyan')
+        task.click_box.assert_called_once()
+        self.assertIs(task.click_box.call_args.args[0], bottom)
+        task.click_relative.assert_not_called()
+
+    def test_other_categories_never_scroll(self):
+        """除梦魇外的分类不做左列滑动(它们本来就在首屏)。"""
+        task = make_task(is_touch=True)
+        task.find_book_sub_tab = Mock(return_value=None)
+        task.swipe_relative = Mock(return_value=True)
+        task.wait_until = Mock(return_value=None)
+        task.open_boss_book('canxiang')
+        task.swipe_relative.assert_not_called()
+
+    def test_swipe_relative_falls_back_to_mouse_drag(self):
+        """TouchMode 没有 swipe 时不能静默跳过: 走 self.swipe 的拖动路径。
+
+        2026-12-27 云鸣潮实测: 老实现只取 touch.swipe, 桌面投屏拿到 None 就
+        return False, 列表滚动全部失效(梦魇分类因此永远滑不出来)。
+        """
+        task = make_task(is_touch=True)
+        task.width_of_screen = Mock(side_effect=lambda v: v * 1184)
+        task.height_of_screen = Mock(side_effect=lambda v: v * 540)
+        task.swipe = Mock()
+        self.assertTrue(task.swipe_relative(0.18, 0.88, 0.18, 0.46, 0.4, settle_time=0.8))
+        task.swipe.assert_called_once()
+        args = task.swipe.call_args.args
+        self.assertEqual(args[0], int(0.18 * 1184))
+        self.assertEqual(args[1], int(0.88 * 540))
+        self.assertEqual(args[2], int(0.18 * 1184))
+        self.assertEqual(args[3], int(0.46 * 540))
+
+    def test_swipe_relative_prefers_touch_swipe(self):
+        """有 touch.swipe(ADB/MuMu)时仍走触摸注入, 不换成鼠标拖动。"""
+        task = make_task(is_touch=True)
+        task.touch.swipe = Mock()
+        task.width_of_screen = Mock(side_effect=lambda v: v * 1184)
+        task.height_of_screen = Mock(side_effect=lambda v: v * 540)
+        task.swipe = Mock()
+        self.assertTrue(task.swipe_relative(0.5, 0.8, 0.5, 0.4))
+        task.touch.swipe.assert_called_once()
+        task.swipe.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -161,6 +161,8 @@ BOOK_TAB_TEXTS = {
 }
 # 分类文字所在区域: 书页左半边的列表列。
 BOOK_TEXT_SEARCH_BOX = (0.0, 0.04, 0.40, 0.96)
+# 左列最下面一格(「梦魇拔除」)所在区域: 只取左列, 不含右侧奖励列表。
+BOOK_LAST_CATEGORY_SEARCH_BOX = (0.05, 0.05, 0.31, 0.97)
 # 二级分类(PC 端 open_boss_book 的 name) 对应的文字。
 BOOK_SUB_TAB_TEXTS = {
     'moni': ('模拟领域',),
@@ -3242,6 +3244,41 @@ class BaseWWTask(BaseTask):
             self.log_debug(f'find_book_sub_tab failed: {e}')
             return None
 
+    def scroll_book_category_into_view(self, labels, rounds=2):
+        """移动端索拉指南左列放不下时向上滑动, 直到认出让要点的类别。
+
+        左列从「培养目标」一路排到「梦魇拔除」, 手机横屏一屏只露 7 行,
+        最后一项默认在可视区下方(面板底边外面)。不滑动就认不到, 老代码会
+        掉到 PC 写死坐标, 在移动端点到相邻的「残象聚落」。
+        滑到底之后如果 OCR 还是认不出这行小字(手机上又小又暗), 就把左列
+        最下面那一块当目标 —— 滑动到底时它就是最后一格。
+        """
+        for i in range(rounds):
+            if not self.swipe_relative(0.18, 0.88, 0.18, 0.50, 0.4, settle_time=0.8):
+                break
+            box = self.wait_until(lambda: self.find_book_text(labels),
+                                  time_out=2, settle_time=0.4)
+            if box is not None:
+                self.log_info(self.tr('投屏：左列滑动 {index} 次后认出分类 {labels} {box}').format(
+                    index=i + 1, labels=labels, box=box))
+                return box
+        box = self.find_last_book_category_box()
+        if box is not None:
+            self.log_info(self.tr('投屏：左列滑到底, 按最后一格 {labels} {box}').format(
+                labels=labels, box=box))
+        return box
+
+    def find_last_book_category_box(self):
+        """返回索拉指南左列最下面那一个文字块(滑到底=最后一格「梦魇拔除」)。"""
+        try:
+            boxes = self.ocr(*BOOK_LAST_CATEGORY_SEARCH_BOX) or []
+        except Exception as e:
+            self.log_debug(f'find_last_book_category_box failed: {e}')
+            return None
+        if not boxes:
+            return None
+        return max(boxes, key=lambda b: b.y)
+
     def open_boss_book(self, name, after_sleep=2):
         self.log_info(self.tr('open_boss_book {name}').format(name=name))
         self.sleep(0.4)
@@ -3253,6 +3290,11 @@ class BaseWWTask(BaseTask):
             if labels:
                 box = self.wait_until(lambda: self.find_book_text(labels),
                                       time_out=3, settle_time=0.5)
+                if box is None and name == 'mengyan':
+                    # 移动端左列一屏放不下全部类别:「梦魇拔除」排在「残象聚落」
+                    # 下面, 不先滑一下根本露不出来(2026-12-27 云鸣潮实测),
+                    # 于是 OCR 认不到、旧兜底坐标点到「残象聚落」去了。
+                    box = self.scroll_book_category_into_view(labels)
                 if box is not None:
                     self.log_info(self.tr('投屏：OCR 点击分类 {name} {box}').format(
                         name=name, box=box))
@@ -3750,15 +3792,21 @@ class BaseWWTask(BaseTask):
         return bar.y / self.height
 
     def swipe_relative(self, x1, y1, x2, y2, duration=0.35, settle_time=0.6):
-        """按归一化坐标在触屏上滑动(手机投屏的列表滚动用)。"""
+        """按归一化坐标在触屏上滑动(手机投屏的列表滚动用)。
+
+        优先走 touch.swipe(ADB/MuMu 的触摸注入); TouchMode 本身没有 swipe,
+        桌面投屏/云页面下老代码会直接跳过滑动(日志只有一行 debug), 列表就永远
+        滚不动。这里补一条兜底: 走 self.swipe 的鼠标拖动路径 —— 投屏交互层的
+        swipe 会把拖动转成云触摸桥的 drag 事件, 效果和触摸一致。
+        """
         swipe = getattr(self.touch, 'swipe', None)
-        if swipe is None:
-            self.log_debug('swipe_relative: touch.swipe 不可用, 跳过滑动')
-            return False
+        x1, y1 = int(self.width_of_screen(x1)), int(self.height_of_screen(y1))
+        x2, y2 = int(self.width_of_screen(x2)), int(self.height_of_screen(y2))
         try:
-            swipe(int(self.width_of_screen(x1)), int(self.height_of_screen(y1)),
-                  int(self.width_of_screen(x2)), int(self.height_of_screen(y2)),
-                  duration, settle_time=settle_time)
+            if swipe is not None:
+                swipe(x1, y1, x2, y2, duration, settle_time=settle_time)
+            else:
+                self.swipe(x1, y1, x2, y2, duration, settle_time=settle_time)
             return True
         except Exception as e:
             self.log_debug(f'swipe_relative failed: {e}')
@@ -3786,10 +3834,25 @@ class BaseWWTask(BaseTask):
         index = serial_number - 1
         if index < 0 or index >= len(boxes):
             index = len(boxes) - 1
-        target = boxes[index]
-        self.log_info(self.tr('投屏：OCR 点第 {index} 个直接挑战 {box}').format(
-            index=index + 1, box=target))
-        self.click(target, after_sleep=1)
+        # 目标行贴着列表底边时按钮只露半截, 点了常常没反应(2026-12-27 实测),
+        # 所以点完要复核: 没进队伍界面/详情页就把列表再带一点上来重试。
+        for attempt in range(3):
+            target = boxes[index]
+            self.log_info(self.tr('投屏：OCR 点第 {index} 个直接挑战 {box}').format(
+                index=index + 1, box=target))
+            self.click(target, after_sleep=1.2)
+            if self.ocr_contains(TEAM_SCREEN_TEXTS) or self.find_book_text(
+                    BOOK_SINGLE_CHALLENGE_TEXTS, box=BOOK_SINGLE_SEARCH_BOX) is not None:
+                return target
+            if attempt >= 2:
+                break
+            self.log_info(self.tr('投屏：点了直接挑战没进队伍界面, 列表上移后重试 {attempt}').format(
+                attempt=attempt + 1))
+            self.swipe_relative(0.5, 0.70, 0.5, 0.46, 0.35, settle_time=0.8)
+            boxes = self.find_book_proceed_texts()
+            if not boxes:
+                return None
+            index = min(index, len(boxes) - 1)
         return target
 
     def book_level_boxes(self):
@@ -3870,7 +3933,9 @@ class BaseWWTask(BaseTask):
             if self.click_book_target_by_ocr(serial_number, total_number) is None:
                 raise Exception(self.tr("can't find boss_proceed"))
             # 详情页: 先按 OCR 点推荐等级, 再点「单人挑战」, 才会进队伍界面。
-            if self.select_book_challenge_level():
+            # 特殊梦魇(大世界 4C)没有详情页/等级可选, 点「直接挑战」就直进队伍
+            # 界面, 这里跳过等级选择, 免得白等 12 秒。
+            if not getattr(self, '_skip_book_level_select', False) and self.select_book_challenge_level():
                 self.log_info(self.tr('投屏：详情页已选等级并点单人挑战'))
             if self.wait_until(lambda: self.ocr_contains(TEAM_SCREEN_TEXTS),
                                time_out=15, settle_time=0.5):

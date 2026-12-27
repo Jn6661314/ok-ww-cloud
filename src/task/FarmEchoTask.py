@@ -569,6 +569,9 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             raise RuntimeError(self.tr('Unknown Teleport to Boss config: {teleport_to_boss}').format(teleport_to_boss=teleport_to_boss))
 
         self.info_set('Teleport to Boss', f'{teleport_to_boss} {serial_number - 1}')
+        # 特殊梦魇(大世界 4C)点「直接挑战」直接进队伍界面, 没有推荐等级详情页,
+        # 让 click_on_book_target 跳过等级选择, 别白等 12 秒超时。
+        self._skip_book_level_select = teleport_to_boss == 'Special Nightmare'
         self.openF2Book('gray_book_boss')
         self.open_boss_book(feature)
         # special nightmares are listed after the nightmare nests
