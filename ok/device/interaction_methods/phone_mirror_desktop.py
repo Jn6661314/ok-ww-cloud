@@ -18,6 +18,7 @@ NectarLink 收到按键只会注入 Android 按键事件, 鸣潮手游不认按�
 黑边都不会让点击偏掉。
 """
 
+import os
 import time
 
 from ok.device.interaction_methods.pynput import PynputInteraction
@@ -27,6 +28,54 @@ from src import phone_mirror_keymap as keymap
 from src.phone_mirror import NORMALIZED_HEIGHT, normalize_picture_size
 
 logger = Logger.get_logger(__name__)
+
+_CLOUD_TOUCH_BRIDGE = {}
+
+
+def cloud_touch_bridge():
+    """手机投屏的云游戏触摸后端(实验)。
+
+    云游戏页面在安卓 UA 下只认触摸事件, 系统鼠标点不进画面; 而触摸必须由持有
+    CDP 会话的那个浏览器进程派发。桥就是个本地 HTTP 端点(见 _pkg 的
+    hold_cloud_phone_bar*.py), ok-ww 这边只把"点哪个比例位置"发过去。
+
+    开关: configs/cloud_touch_bridge.json
+        {"enabled": true, "url": "http://127.0.0.1:9611/cmd"}
+    """
+    if 'cfg' in _CLOUD_TOUCH_BRIDGE:
+        return _CLOUD_TOUCH_BRIDGE['cfg']
+    cfg = None
+    # 开发/单机验证也可以只给环境变量, 不落配置文件
+    env_url = os.environ.get('OKWW_CLOUD_BRIDGE_URL')
+    if env_url:
+        _CLOUD_TOUCH_BRIDGE['cfg'] = {'url': env_url}
+        return _CLOUD_TOUCH_BRIDGE['cfg']
+    try:
+        import json
+        # 和键位表放在同一个配置目录: 单测用 OKWW_CONFIG_DIR 隔离时不会读到开发机的开关
+        path = os.path.join(os.path.dirname(keymap.keymap_path()), 'cloud_touch_bridge.json')
+        if os.path.isfile(path):
+            with open(path, 'r', encoding='utf-8') as fh:
+                data = json.load(fh)
+            if data.get('enabled'):
+                cfg = {'url': data.get('url') or 'http://127.0.0.1:9611/cmd'}
+    except Exception:
+        cfg = None
+    _CLOUD_TOUCH_BRIDGE['cfg'] = cfg
+    return cfg
+
+
+def bridge_call(payload, timeout=8):
+    """把一次触点动作发给桥; 桥没开就返回 None, 调用方退回原来的鼠标路径。"""
+    cfg = cloud_touch_bridge()
+    if cfg is None:
+        return None
+    import json
+    import urllib.request
+    req = urllib.request.Request(cfg['url'], data=json.dumps(payload).encode('utf-8'),
+                                 headers={'Content-Type': 'application/json'})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read() or b'{}')
 
 
 class DesktopPhoneMirrorInteraction(PynputInteraction):
@@ -60,6 +109,7 @@ class DesktopPhoneMirrorInteraction(PynputInteraction):
         super().__init__(capture, hwnd_window)
         self._held_key = None
         self._held = None
+        self._held_bridge = False
 
     @staticmethod
     def _normalize_key(key):
@@ -245,8 +295,27 @@ class DesktopPhoneMirrorInteraction(PynputInteraction):
             return None
         return center, direction
 
+    def _bridge_tap_ratio(self, x_ratio, y_ratio, down_time=0.05):
+        """走触摸桥点一下(比例坐标); 返回 True 表示已交给桥处理。"""
+        if cloud_touch_bridge() is None:
+            return False
+        ox, oy = self._ratio_offset()
+        rx = min(1.0, max(0.0, float(x_ratio) + ox))
+        ry = min(1.0, max(0.0, float(y_ratio) + oy))
+        try:
+            res = bridge_call({'op': 'tap', 'rx': rx, 'ry': ry,
+                               'hold': max(30, int(down_time * 1000))})
+        except Exception as e:
+            logger.warning(f'桌面投屏: 云触摸桥不可用({e}), 这次点击未发送')
+            return True
+        if not (res and res.get('ok')):
+            logger.warning(f'桌面投屏: 云触摸桥拒绝这次点击 {res}')
+        return True
+
     def click_ratio(self, x_ratio, y_ratio, down_time=0.05):
         """按校准画面的比例在投屏窗口里点一下(含整体偏移)。"""
+        if cloud_touch_bridge() is not None:
+            return self._bridge_tap_ratio(x_ratio, y_ratio, down_time)
         held_joystick = self._suspend_held_joystick()
         from pynput import mouse
         controller = mouse.Controller()
@@ -283,6 +352,14 @@ class DesktopPhoneMirrorInteraction(PynputInteraction):
         if key == 'middle':
             logger.debug('桌面投屏: 跳过中键点击(投屏下无效且会造成划屏)')
             return False
+        if key == 'left' and cloud_touch_bridge() is not None:
+            size = self._frame_size()
+            if size is None:
+                logger.warning('桌面投屏: 还没有画面尺寸, 忽略这次点击')
+                return False
+            if x == -1 or y == -1:
+                x, y = size[0] / 2.0, size[1] / 2.0
+            return self._bridge_tap_ratio(x / float(size[0]), y / float(size[1]), down_time)
         held_joystick = self._suspend_held_joystick() if key == 'left' else None
         try:
             if not self._ensure_foreground():
@@ -299,8 +376,53 @@ class DesktopPhoneMirrorInteraction(PynputInteraction):
         finally:
             self._resume_held_joystick(held_joystick)
 
+    def swipe(self, x1, y1, x2, y2, duration, settle_time=0):
+        """桥开启时用页面触摸拖动(转视角/拖列表), 否则沿用鼠标拖动。"""
+        if cloud_touch_bridge() is None:
+            return super().swipe(x1, y1, x2, y2, duration, settle_time)
+        size = self._frame_size()
+        if size is None:
+            logger.warning('桌面投屏: 还没有画面尺寸, 这次拖动已跳过')
+            return False
+        ox, oy = self._ratio_offset()
+        steps = 12
+        step_ms = max(8, int(float(duration) / steps))
+
+        def clamp(v):
+            return min(1.0, max(0.0, v))
+
+        try:
+            bridge_call({'op': 'drag',
+                         'rx1': clamp(x1 / float(size[0]) + ox),
+                         'ry1': clamp(y1 / float(size[1]) + oy),
+                         'rx2': clamp(x2 / float(size[0]) + ox),
+                         'ry2': clamp(y2 / float(size[1]) + oy),
+                         'steps': steps, 'step_ms': step_ms}, timeout=12)
+        except Exception as e:
+            logger.warning(f'桌面投屏: 云触摸桥拖动失败({e})')
+            return False
+        if settle_time:
+            time.sleep(settle_time)
+        return True
+
     def mouse_down(self, x=-1, y=-1, name=None, key="left"):
         """按住手机画面上的触点(重击/长按技能), 直到 mouse_up 才松开。"""
+        if key == 'left' and cloud_touch_bridge() is not None:
+            size = self._frame_size()
+            if size is None:
+                return False
+            if x == -1 or y == -1:
+                x, y = size[0] / 2.0, size[1] / 2.0
+            ox, oy = self._ratio_offset()
+            try:
+                bridge_call({'op': 'down',
+                             'rx': min(1.0, max(0.0, x / float(size[0]) + ox)),
+                             'ry': min(1.0, max(0.0, y / float(size[1]) + oy))})
+            except Exception as e:
+                logger.warning(f'桌面投屏: 云触摸桥按下失败({e})')
+                return False
+            self._held_bridge = True
+            return True
         if not self._ensure_foreground():
             return False
         from pynput import mouse
@@ -324,6 +446,13 @@ class DesktopPhoneMirrorInteraction(PynputInteraction):
         return True
 
     def mouse_up(self, name=None, key="left"):
+        if getattr(self, '_held_bridge', False):
+            self._held_bridge = False
+            try:
+                bridge_call({'op': 'up'})
+            except Exception as e:
+                logger.warning(f'桌面投屏: 云触摸桥松手失败({e})')
+            return True
         held = self._held
         self._held = None
         if held is None:
@@ -353,8 +482,41 @@ class DesktopPhoneMirrorInteraction(PynputInteraction):
             return False
         return super().send_key(key, down_time=down_time)
 
+    def _bridge_down_ratio(self, x_ratio, y_ratio, after_ms=0, move_to=None):
+        """走桥按住一个触点(可选先按时再拖到 move_to)。"""
+        ox, oy = self._ratio_offset()
+
+        rx = min(1.0, max(0.0, float(x_ratio) + ox))
+        ry = min(1.0, max(0.0, float(y_ratio) + oy))
+        bridge_call({'op': 'down', 'rx': rx, 'ry': ry})
+        if move_to is not None:
+            bridge_call({'op': 'move',
+                         'rx': min(1.0, max(0.0, float(move_to[0]) + ox)),
+                         'ry': min(1.0, max(0.0, float(move_to[1]) + oy)),
+                         'after_ms': after_ms or 40})
+        return True
+
     def send_key_down(self, key):
         """工坊角色代码里的长按技能/方向轴: 按住已校准的触点。"""
+        if cloud_touch_bridge() is not None:
+            name = self._normalize_key(key)
+            layout = keymap.joystick_layout()
+            try:
+                if layout is not None and name in layout[3]:
+                    cx, cy, _radius, points = layout
+                    target = points[name]
+                    self._bridge_down_ratio(cx, cy, after_ms=40, move_to=target)
+                    self._held_key = (name, target)
+                    return True
+                point = keymap.lookup(key)
+                if point is None:
+                    return False
+                self._bridge_down_ratio(point[0], point[1])
+                self._held_key = name
+                return True
+            except Exception as e:
+                logger.warning(f'桌面投屏: 云触摸桥按下失败({e})')
+                return False
         if not self._ensure_foreground():
             return False
         name = self._normalize_key(key)
@@ -400,6 +562,16 @@ class DesktopPhoneMirrorInteraction(PynputInteraction):
         return True
 
     def send_key_up(self, key):
+        if cloud_touch_bridge() is not None:
+            held = self._held_key
+            if held is not None:
+                self._held_key = None
+                try:
+                    bridge_call({'op': 'up'})
+                except Exception as e:
+                    logger.warning(f'桌面投屏: 云触摸桥松手失败({e})')
+                return True
+            return False
         name = self._normalize_key(key)
         held = self._held_key
         if isinstance(held, tuple):
