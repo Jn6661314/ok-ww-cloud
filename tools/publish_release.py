@@ -28,6 +28,7 @@ RELEASES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 
 # git tag -> (release 标题, 目标 commit)
 PLAN = [
+    ('v1.10.28', 'v1.10.28 · 关掉任务后不再残留按键（修「自动战斗关了还在乱动」）+ 切人键重合拒发（修「角色代码不匹配、人物乱打」）+ 登录页光标可见（指针锁默认改伪锁定）/ Release stuck inputs when a task stops, refuse overlapping character-switch keys (fixes wrong-character combos) and keep the cursor visible on login pages (default pointer lock is now fake)', 'HEAD'),
     ('v1.10.27', 'v1.10.27 · 修复手机投屏战斗中一切人就崩（android_confirm_switch 缺失导致 AttributeError，已实机复验切人轮转）+ 云·鸣潮安卓UA 通道接入 / Fix the projection combat crash on every character switch (missing android_confirm_switch raised AttributeError; live-verified switch rotation) and land the Cloud WuWa Android-UA channel', 'HEAD'),
     ('v1.10.25', 'v1.10.25 · 战斗加「顶部 Boss 名字条」兜底（开关，默认关，已实机验证）+ 补上 v1.10.24 漏进包的投屏模块 + 《命运博弈》插件失败自动重开 / Opt-in boss-banner fallback to stop premature combat exits (verified on a real cloud session), restore the two projection modules v1.10.24 missed, and auto-retry after a loss in the bundled Cube Duel plugin', 'HEAD'),
     ('v1.10.24', 'v1.10.24 · 战斗期间浏览器按键可配置连发（修「按键掉包」）+ 修好网盘分享链接被截断导致的 404（客户端拦截断地址、发版前实网检查）/ Repeat browser key presses during combat to fix dropped inputs, and fix the 404 from truncated cloud-drive share links (client-side guard + pre-release live link check)', 'HEAD'),
