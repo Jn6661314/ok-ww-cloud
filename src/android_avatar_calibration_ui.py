@@ -124,6 +124,14 @@ def _build_dialog_class():
             self.image_label = RegionLabel(self._on_region_selected)
             self.image_label.setText('正在读取手机画面…')
             self.current_label = QLabel('当前脚本认为上场角色：未知')
+            # 采集进度: 一行就说清"下一步让谁出战、要采谁、采到哪了"。
+            self.harvest_label = QLabel('头像采集：未知')
+            self.harvest_label.setWordWrap(True)
+            harvest_row = QHBoxLayout()
+            harvest_row.addWidget(self.harvest_label, 1)
+            self.harvest_button = QPushButton('采集当前画面')
+            self.harvest_button.clicked.connect(self._harvest_now)
+            harvest_row.addWidget(self.harvest_button)
             self.hint = QLabel('绿框=脚本找到的待命头像；蓝框=队伍栏扫描区域。'
                                '识别不到头像时，在画面上拖一个蓝框覆盖整条队伍栏，再点「保存识别区域」。')
             self.hint.setWordWrap(True)
@@ -148,6 +156,7 @@ def _build_dialog_class():
             layout = QVBoxLayout(self)
             layout.addWidget(self.image_label)
             layout.addWidget(self.current_label)
+            layout.addLayout(harvest_row)
             layout.addWidget(self.hint)
             layout.addLayout(region_row)
             layout.addLayout(self.slots_layout)
@@ -226,10 +235,70 @@ def _build_dialog_class():
                 pass
             return text
 
-        def _update_current_label(self, frame=None, *args):
-            text = self._current_on_field(frame)
-            self.current_label.setText(f'当前脚本认为上场角色：{text}')
+        def _update_current_label(self, frame=None, *args, state=None):
+            # 下拉的 currentTextChanged 也会调到这里, 那个信号传进来的是一段文字,
+            # 不能当成画面用。
+            if not hasattr(frame, 'shape'):
+                frame = getattr(self, '_frame', None)
+            if state is None:
+                state = self._team_state()
+            text = self._current_on_field(frame, state=state)
+            self.current_label.setText(f'当前上场角色（脚本识别）：{text}')
             self.setWindowTitle(f'手机投屏 · 校准角色头像 · 当前：{text}')
+
+        def _team_state(self):
+            """拿一次脚本自己的队伍栏识别结果（当前出战 + 待命名单 + 失败原因）。"""
+            if self.task is None:
+                return None
+            try:
+                return self.task.android_team_state(frame=self._frame, allow_learn=False)
+            except Exception:
+                return None
+
+        def _display(self, name):
+            try:
+                from src.char.CharFactory import canonical_display_name
+                label = canonical_display_name(name)
+                if label:
+                    return str(label)
+            except Exception:
+                pass
+            text = str(name or '')
+            for prefix in ('Labels.char_', 'char_'):
+                if text.startswith(prefix):
+                    return text[len(prefix):]
+            return text
+
+        def _annotate_slots(self, frame, state):
+            """在预览图上直接写清「这一格是谁、多少分、没认出来」。
+
+            校准最容易踩的坑是"框对了但名字是错的", 只靠下面一行文字看不出来。
+            把识别结果画在头像旁边, 用户一眼就能确认识别对不对, 认错当场改下拉。
+            """
+            from src import android_team_avatars as ava
+            for item in (state or {}).get('visible') or []:
+                slot = item.get('slot') or {}
+                bar = slot.get('bar')
+                if not bar:
+                    continue
+                try:
+                    x, y, w, h = ava.template_rect(bar, frame.shape)
+                except Exception:
+                    continue
+                score = float(item.get('score') or 0)
+                if item.get('label'):
+                    text = f'{item["label"]} {score:.2f}'
+                    color = (0, 255, 0) if score >= 0.72 else (0, 200, 255)
+                else:
+                    text = '未识别'
+                    color = (0, 0, 255)
+                cv2.rectangle(frame, (x, y), (x + w, y + h), color, 2)
+                cv2.putText(frame, text, (max(2, x - 150), y + h // 2),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.8, color, 2)
+            current = (state or {}).get('current_label')
+            if current:
+                cv2.putText(frame, f'当前出战 {current}', (20, 46),
+                            cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 0, 255), 3)
 
         def _live_on_field_from_frame(self, frame):
             """不等用户标注，直接用当前帧识别待命头像，反推手填编队里缺的人。"""
@@ -260,8 +329,20 @@ def _build_dialog_class():
                 pass
             return None
 
-        def _current_on_field(self, frame=None):
+        def _current_on_field(self, frame=None, state=None):
+            """当前上场角色：优先脚本自己的队伍栏结论，认不出时说明原因。
+
+            顺序刻意是「脚本识别 -> 当前帧反推 -> 下拉反推」：校准界面要展示的
+            正是脚本此刻的判断，而不是用用户刚填的下拉去自证（那样永远"看起来对"）。
+            """
             from src.char.CharFactory import canonical_display_name
+            if state is None:
+                state = self._team_state()
+            if state and state.get('current_label'):
+                standby = [item['label'] for item in state.get('visible') or []
+                           if item.get('label')]
+                extra = f'（待命 {", ".join(standby)}）' if standby else ''
+                return f'{state["current_label"]}{extra}'
             live = self._live_on_field_from_frame(frame)
             if live:
                 return live
@@ -275,13 +356,9 @@ def _build_dialog_class():
                     return '无（手填编队的角色都在画面上）'
             if self.task is None:
                 return '未知（请先启动一次自动战斗）'
-            try:
-                index = self.task.android_current_char_from_team_bar()
-                team = self.task.android_configured_team() or []
-                if index is not None and index < len(team):
-                    return str(canonical_display_name(team[index]))
-            except Exception:
-                pass
+            reason = (state or {}).get('reason')
+            if reason:
+                return f'未识别（{reason}）'
             return '未知（可先给上面的框选角色，脚本自动反推）'
 
         def _refresh(self):
@@ -319,7 +396,42 @@ def _build_dialog_class():
             if signature != self._last_signature:
                 self._last_signature = signature
                 self._rebuild_combos(len(bars))
-            self._update_current_label(self._frame)
+            # 每个头像旁边写上"脚本认成谁、多少分"，顶上写"当前出战是谁"；
+            # 用户不用翻日志就能确认识别对不对。
+            state = self._team_state()
+            self._annotate_slots(self._frame, state)
+            self._update_current_label(self._frame, state=state)
+            self._update_harvest_label()
+
+        def _harvest_session(self):
+            if self.task is None:
+                return None
+            try:
+                return self.task.android_harvest_session()
+            except Exception:
+                return None
+
+        def _update_harvest_label(self):
+            session = self._harvest_session()
+            if session is None:
+                self.harvest_label.setText('头像采集：请先启动一次自动战斗，脚本才能拿到角色表和模板库')
+                return
+            self.harvest_label.setText(f'头像采集 · {session.coverage_text()} · '
+                                       f'{session.describe_step()}')
+
+        def _harvest_now(self):
+            """把当前这一帧按计划入库(标签来自计划, 不是识别结果)。"""
+            if self.task is None:
+                self.harvest_label.setText('头像采集：请先启动一次自动战斗')
+                return
+            frame = self._frame
+            try:
+                saved, reason = self.task.android_harvest_capture(frame=frame)
+            except Exception as e:
+                self.harvest_label.setText(f'头像采集失败：{e}')
+                return
+            self._update_harvest_label()
+            self.harvest_label.setText(self.harvest_label.text() + f' · 刚才 {reason}')
 
             height, width = self._frame.shape[:2]
             scale = min(DISPLAY_WIDTH / width, MAX_DISPLAY_HEIGHT / height)

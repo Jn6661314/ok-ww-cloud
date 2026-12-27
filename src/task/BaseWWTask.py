@@ -2774,12 +2774,24 @@ class BaseWWTask(BaseTask):
         # 脚本维护的下标只是"我以为", 会漂移(切人失败/被 BOSS 打断/切人键没映射成功)。
         # 手机队伍栏一次只画 2 个头像, 消失的那个才是当前出战角色 —— 用画面反查一次,
         # 认准了就纠正下标, 免得拿错角色的连招轴打怪(表现: 只会切人不放技能)。
-        detected = self.android_current_char_from_team_bar()
+        # 队伍栏只读一次: 既用来纠正脚本下标, 也用来输出「识别到的当前角色」。
+        try:
+            state = self.android_team_state()
+        except Exception as e:
+            self.log_debug(f'手机投屏: 读队伍栏状态失败 {e}')
+            state = {'current_index': None, 'reason': '读取异常'}
+        detected = state.get('current_index')
         if detected is not None and detected != current_index:
-            self.log_info(f'手机投屏: 队伍栏显示当前角色是 {self.android_configured_team()[detected]}, '
+            self.log_info(f'手机投屏: 队伍栏显示当前角色是 {self._android_char_label(self.android_configured_team()[detected])}, '
                           f'纠正脚本下标 {current_index} -> {detected}')
             current_index = detected
         self._android_current_index = current_index
+        # 每帧都在 in_team 里读队伍栏, 顺手把「当前出战是谁」输出出来(变化才打),
+        # 用户在战斗日志里就能直接看到识别结果, 不用去猜脚本以为他是谁。
+        try:
+            self.android_log_team_state(state, force=False, tag='手机投屏')
+        except Exception:
+            pass
         self.log_debug(
             f'in_team(android): in world ({reason}), team_size={team_size}, current={current_index}')
         return True, current_index, team_size
@@ -2800,39 +2812,226 @@ class BaseWWTask(BaseTask):
             self.log_debug(f'手机投屏: 学队伍栏头像失败 {e}')
             return 0
 
-    def android_current_char_from_team_bar(self):
-        """从队伍栏反推当前出战角色, 返回配置编队里的下标; 认不准返回 None。
+    def android_team_state(self, frame=None, allow_learn=True):
+        """读一次队伍栏, 返回「当前出战 + 待命名单」的结构化结果。
 
         手游队伍栏只显示**待命**的队员(3 人队常态 2 个头像), 当前出战角色的头像
         被收起 —— 所以「配置编队里没出现在画面上的那个」就是当前角色。
-        只在槽位/头像都认得出、且恰好少一个人时下结论, 否则返回 None,
-        调用方继续用脚本维护的下标(不猜)。
+        只有在槽位/头像都认得出、且恰好少一个人时才给 current_index, 认不准就是
+        None 并在 reason 里写清为什么(调用方继续用脚本维护的下标, 不猜)。
+
+        返回值:
+          {'current_index': int|None, 'current_name': str|None,
+           'current_label': str|None, 'visible': [{'name','label','score','slot'}],
+           'configured': [...], 'reason': str}
+        current_name 是规范化后的角色名(用于比较), current_label 是给人看的中文名。
         """
-        configured = self.android_configured_team()
+        state = {'current_index': None, 'current_name': None, 'current_label': None,
+                 'visible': [], 'configured': self.android_configured_team() or [],
+                 'reason': ''}
+        configured = state['configured']
         if not configured:
-            return None
+            state['reason'] = '没配置编队'
+            return state
         from src import android_team_avatars as ava
         try:
-            _frame, slots = self.android_team_avatar_slots(allowed=configured)
+            _frame, slots = self.android_team_avatar_slots(frame, allowed=configured)
         except Exception as e:
-            self.log_debug(f'手机投屏: 读队伍栏失败 {e}')
-            return None
+            state['reason'] = f'读队伍栏失败 {e}'
+            return state
         if not slots:
-            return None
-        visible = [ava.norm_char_name(slot.get('name')) for slot in slots
-                   if slot.get('name') and slot.get('score', 0) >= 0.52]
-        visible = [name for name in visible if name]
+            state['reason'] = '队伍栏不可见(遮挡/动画中)'
+            return state
         norm_cfg = [ava.norm_char_name(name) for name in configured]
-        if (not visible or len(set(visible)) != len(visible)
-                or len(visible) != len(norm_cfg) - 1):
-            return None
-        missing = [i for i, name in enumerate(norm_cfg) if name not in visible]
-        if len(missing) == 1:
-            self.log_debug(f'手机投屏: 队伍栏可见 {visible}, 当前角色={configured[missing[0]]}')
+        for slot in slots:
+            name = ava.norm_char_name(slot.get('name'))
+            score = round(float(slot.get('score') or 0), 2)
+            # 认不出的槽位也留在列表里: 校准界面要把"这个框里的人我没认出来"
+            # 直接画在画面上, 比只给一句"识别失败"好排查。
+            state['visible'].append({'name': name or None, 'score': score,
+                                     'slot': slot,
+                                     'label': self._android_char_label(name) if name else None})
+        strong = [item['name'] for item in state['visible'] if item['score'] >= 0.52]
+        if not strong:
+            state['reason'] = '头像都认不出(模板/校准待修)'
+            return state
+        if len(set(strong)) != len(strong):
+            state['reason'] = '有两个槽位认成同一个人(识别串位)'
+            return state
+        if len(strong) != len(norm_cfg) - 1:
+            state['reason'] = (f'可见 {len(strong)} 人, 编队 {len(norm_cfg)} 人, '
+                               '凑不出唯一缺位(可能编队填错或有角色不显示)')
+            return state
+        missing = [i for i, name in enumerate(norm_cfg) if name not in strong]
+        if len(missing) != 1:
+            state['reason'] = '缺位不唯一'
+            return state
+        index = missing[0]
+        state['current_index'] = index
+        state['current_name'] = norm_cfg[index]
+        state['current_label'] = self._android_char_label(configured[index])
+        state['reason'] = 'ok'
+        if allow_learn:
             # 这次认对了: 把看得见的两个头像按编队标签学下来, 越用越准。
             self.android_maybe_learn_team_bar(slots, _frame)
-            return missing[0]
-        return None
+        return state
+
+    def _android_char_label(self, canonical):
+        """规范化角色名 -> 界面中文名; 转换失败就原样返回, 绝不抛异常。"""
+        try:
+            from src.char.CharFactory import canonical_display_name
+            label = canonical_display_name(canonical)
+            if label:
+                return str(label)
+        except Exception:
+            pass
+        text = str(canonical or '')
+        for prefix in ('Labels.char_', 'char_'):
+            if text.startswith(prefix):
+                return text[len(prefix):]
+        return text
+
+    def android_current_char_name(self):
+        """当前出战角色的中文名, 认不出返回 None(只要一个名字时用它)。"""
+        return self.android_team_state(allow_learn=False).get('current_label')
+
+    def android_describe_team_state(self, state=None):
+        """把 android_team_state 的结果写成一行给用户看的文字。"""
+        state = state or self.android_team_state(allow_learn=False)
+        current = state.get('current_label')
+        head = f'当前出战 {current}' if current else f'当前出战未识别({state.get("reason")})'
+        standby = [f'{item["label"]}({item["score"]:.2f})'
+                   for item in state.get('visible') or [] if item.get('label')]
+        if standby:
+            return head + ' | 待命 ' + ', '.join(standby)
+        return head
+
+    def android_log_team_state(self, state=None, force=False, tag='投屏'):
+        """输出「识别到的当前角色」; 只在状态变化时打, 免得刷屏。
+
+        用户要的是"输出里能看到现在识别到的是谁", 所以这条走 log_info,
+        不是 debug —— 默认日志级别下必须看得见。
+        """
+        state = state or self.android_team_state(allow_learn=False)
+        signature = (state.get('current_index'), tuple(
+            (item.get('name'), item.get('score')) for item in state.get('visible') or []))
+        if not force and signature == getattr(self, '_android_team_state_sig', None):
+            return state
+        self._android_team_state_sig = signature
+        if state.get('current_index') is None:
+            self.log_info(f'{tag}: 队伍栏未识别出当前角色 ({state.get("reason")})')
+        else:
+            self.log_info(f'{tag}: {self.android_describe_team_state(state)}')
+        return state
+
+    def android_confirm_switch(self, expected_index, timeout=1.8, interval=0.3,
+                               disagree_limit=2):
+        """点头像切人之后**再识别一次**确认到底切没切过去。
+
+        为什么必须确认: 投屏画面里"点出去了"不等于"游戏收到了", 触点没命中、
+        技能动画顶掉、按钮被特效盖住都会静默失败; 脚本只要自己把下标改成目标
+        角色, 后面就会用错角色的连招轴打怪(表现: 站桩、乱按、不放技能)。
+
+        为什么不能"点完立刻反查": 切人动画期间队伍栏还没刷新, 立刻读会读到旧
+        角色 —— 这就是历史版本把校验整个删掉的原因, 结果从"误判失败"变成
+        "永远报成功"。折中办法是给一个时间窗轮询:
+          认到目标      -> True  (切人成功)
+          连续两次认成别人 -> False (确实没切过去, 调用方重试)
+          窗内一直读不到 -> None  (动画/遮挡中, 不下结论, 交给后续 in_team 复核)
+        """
+        if not isinstance(expected_index, int):
+            return None
+        deadline = time.time() + max(0.0, float(timeout))
+        disagree = 0
+        reads = 0
+        while True:
+            reads += 1
+            state = self.android_team_state(allow_learn=False)
+            index = state.get('current_index')
+            if index == expected_index:
+                self._android_team_state_sig = None
+                self.android_log_team_state(state, force=True)
+                return True
+            if index is not None:
+                disagree += 1
+                if disagree >= disagree_limit:
+                    self.log_debug(f'投屏: 切人复核失败, 队伍栏显示 '
+                                   f'{state.get("current_label")} 而不是目标')
+                    return False
+            if time.time() >= deadline:
+                self.log_debug(f'投屏: 切人复核超时({reads} 次读取, 队伍栏未给出结论)')
+                return None
+            self.sleep(interval)
+            try:
+                self.next_frame()
+            except Exception:
+                pass
+
+    def android_current_char_from_team_bar(self):
+        """从队伍栏反推当前出战角色, 返回配置编队里的下标; 认不准返回 None。"""
+        return self.android_team_state().get('current_index')
+
+    # ---- 全角色头像采集 (轮编队) -----------------------------------------
+    def android_harvest_session(self, refresh=False):
+        """拿采集会话(计划 + 进度 + 模板库), 第一次调用时排计划, 之后复用。
+
+        计划按"角色表"排: 一批 3 人, 每批 3 步, 每步让不同的人出战, 这样队伍栏
+        上露出来的正好是另外两个 —— 手游只画待命头像, 所以必须这么轮着来。
+        """
+        from src import android_avatar_harvest as harvest
+        session = getattr(self, '_android_harvest_session', None)
+        if session is not None and not refresh:
+            return session
+        roster = harvest.roster(self)
+        session = harvest.HarvestSession(
+            harvest.plan_batches(roster),
+            progress=harvest.HarvestProgress(),
+            store=self.android_avatar_store(),
+            target_shots=harvest.TARGET_SHOTS,
+            labeler=self._android_char_label)
+        session.roster = roster
+        self._android_harvest_session = session
+        self.log_info(f'手机投屏: 采集计划已生成, {len(roster)} 个角色 / '
+                      f'{len(session.batches)} 批编队, {session.coverage_text()}')
+        return session
+
+    def android_harvest_status(self):
+        """一行中文: 下一步该让谁出战、采谁、采到哪了。"""
+        session = self.android_harvest_session()
+        return f'{session.describe_step()} · {session.coverage_text()}'
+
+    def android_harvest_capture(self, frame=None, step=None):
+        """采当前这一帧: 标签来自计划(编队是我们自己排的), 识别只做核对。
+
+        返回 (入库张数, 说明); 编队没照计划设(槽位数不对/认出来是别人)时返回
+        (0, 原因) 并跳过这一步, 绝不把错标签写进库。
+        """
+        from src import android_avatar_harvest as harvest
+        from src import android_team_avatars as ava
+        session = self.android_harvest_session()
+        if frame is None:
+            frame = self.executor.nullable_frame()
+        if frame is None:
+            return 0, '没有画面'
+        try:
+            slots = ava.read_team(frame, self.android_avatar_store(),
+                                  self.android_pc_face_bank(),
+                                  official=self.android_official_avatar_bank())
+        except Exception as e:
+            return 0, f'读队伍栏失败 {e}'
+        saved, reason = session.capture(frame, slots, step)
+        if saved:
+            self.log_info(f'手机投屏: 头像采集 {reason} ({session.coverage_text()})')
+        else:
+            self.log_debug(f'手机投屏: 这一步没采到 {reason}')
+        return saved, reason
+
+    def android_harvest_plan_text(self):
+        """完整计划(中文), 给校准界面/日志直接看。"""
+        from src import android_avatar_harvest as harvest
+        session = self.android_harvest_session()
+        return harvest.describe_plan(session.batches, session.progress,
+                                     labeler=self._android_char_label)
 
         # Function to check if a component forms a ring
 
@@ -2880,8 +3079,10 @@ class BaseWWTask(BaseTask):
         except Exception as e:
             self.log_info(f'投屏点头像切人失败({target}): {e}')
             return False
-        # 名字匹配就是权威结果。切人动画期间队伍栏还没刷新，反查会拿到旧角色，
-        # 之前那个校验会把正确的 1 号头像当成失败、转去点 2 号，必须去掉。
+        # 名字匹配就是权威结果——但它只证明"点在了目标头像上", 不证明"游戏切过去了"。
+        # 切人动画期间队伍栏还没刷新, 立刻反查会拿到旧角色(历史上就是因为这个
+        # 误判把校验整个删掉, 结果变成永远报成功)。现在把校验放到
+        # android_confirm_switch 里做时间窗轮询: 点到 -> 等动画 -> 再识别 -> 才下结论。
         self.log_info(f'投屏: 点队伍栏头像切人 {target} @ ({cx:.0f}, {cy:.0f}) 分数 {score:.2f} 可见 {visible}')
         return True
 
