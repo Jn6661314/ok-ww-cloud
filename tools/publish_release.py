@@ -22,6 +22,11 @@ import urllib.parse
 import urllib.error
 import urllib.request
 
+try:
+    import make_incremental_package as mip
+except ImportError:  # 被当包导入时
+    from . import make_incremental_package as mip  # type: ignore
+
 REPO = 'Jn6661314/ok-ww-cloud'
 API = f'https://api.github.com/repos/{REPO}'
 RELEASES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'releases')
@@ -144,6 +149,10 @@ PLAN = [
 # tag -> [(本地文件, 附件显示名)]; 只在发布时上传, 同名附件已存在会先删后传(幂等)。
 # 路径相对仓库根目录, 允许 ../ 指到仓库外(成品包不放进 git)。
 ASSETS = {
+    'v1.10.30': [
+        ('../_pkg/ok-ww-custom-v1.10.30-full.7z', 'ok-ww-custom-v1.10.30-full.7z'),
+        ('dist/update-manifest.json', 'update-manifest.json'),
+    ],
     'v1.10.29': [
         ('../_pkg/ok-ww-custom-v1.10.29-full.7z', 'ok-ww-custom-v1.10.29-full.7z'),
         ('dist/update-manifest.json', 'update-manifest.json'),
@@ -376,14 +385,22 @@ def upload_asset(release_id, token, local_path, asset_name):
     return False, f'{code} {body[:400]}'
 
 
-def upload_assets(tag, release_id, token):
-    items = ASSETS.get(tag) or []
+def upload_assets(tag, release_id, token, extras=None, skip_existing=False):
+    items = list(ASSETS.get(tag) or []) + list(extras or [])
     if not items:
         return
     if not release_id:
         print(f'[warn] {tag}: 拿不到 release id, 跳过附件')
         return
+    existing = set()
+    if skip_existing:
+        status, assets = api('GET', f'/releases/{release_id}/assets?per_page=100', token)
+        if status == 200 and isinstance(assets, list):
+            existing = {a.get('name') for a in assets}
     for local, name in items:
+        if skip_existing and name in existing:
+            print(f'[asset] {name} 已存在，跳过（--keep-existing-assets）')
+            continue
         path = local if os.path.isabs(local) else os.path.join(REPO_ROOT, local)
         path = os.path.normpath(path)
         if not os.path.exists(path):
@@ -397,6 +414,65 @@ def upload_assets(tag, release_id, token):
                 break
             print(f'[warn] 第 {attempt} 次上传失败: {detail}')
         print(f"[{'ok' if ok else 'error'}] 附件 {name}: {detail}")
+
+
+# ---- 增量包（每次发版都要挂在 Release 上） ----
+INCREMENTAL_MARKER = '<!-- incremental-section -->'
+INDEX_WORKDIR = os.path.normpath(
+    os.path.join(os.path.dirname(RELEASES_DIR), '..', '_update-index.git'))
+
+
+def previous_tag(tag, by_tag):
+    """上一版: PLAN 里紧邻的更旧版本, 且线上有 Release 或本地有清单。"""
+    order = [item[0] for item in PLAN]
+    if tag not in order:
+        return None
+    for cand in order[order.index(tag) + 1:]:
+        if cand in by_tag:
+            return cand
+        if os.path.exists(os.path.join(INDEX_WORKDIR, 'manifests', f'{cand}.json')):
+            return cand
+    return None
+
+
+def build_incremental_asset(tag, prev_tag):
+    """生成 tag 相对 prev_tag 的增量 zip, 返回 (绝对路径, 附件名) 或 None。"""
+    new_path = os.path.join(os.path.dirname(RELEASES_DIR), 'dist', 'update-manifest.json')
+    old_path = os.path.join(INDEX_WORKDIR, 'manifests', f'{prev_tag}.json')
+    if not os.path.exists(new_path) or not os.path.exists(old_path):
+        print(f'[warn] {tag}: 缺清单（新={os.path.exists(new_path)}, '
+              f'旧 {prev_tag}={os.path.exists(old_path)}），跳过增量包')
+        return None
+    out_path = os.path.join(str(mip.DEFAULT_OUT_DIR),
+                            f'ok-ww-custom-{tag}-update-from-{prev_tag}.zip')
+    code = mip.main(['--tag', tag, '--manifest', new_path,
+                     '--from-manifest', old_path, '--out', out_path])
+    if code != 0 or not os.path.exists(out_path):
+        print(f'[warn] {tag}: 增量包生成失败（exit={code}），继续发版但不带增量包')
+        return None
+    return out_path, os.path.basename(out_path)
+
+
+def incremental_section(tag, prev_tag, asset_name):
+    return f'''
+{INCREMENTAL_MARKER}
+## 增量更新 / Incremental update
+
+- **可直接增量的底包 / Base versions**: 客户端 **v1.10.24 及以上**都自带国内镜像入口，
+  可在线直接增量到本版；程序会自己挑镜像、逐个文件校验 SHA256，失败会整批回滚。
+- **低于 v1.10.24 / Below v1.10.24**: 这些版本包里还没有镜像入口，先用整包 7z
+  更新到 v1.10.24 或更高一次，之后每版都能走增量（通常只有几 MB 到几十 MB）。
+- **手动增量包 / Manual delta**: 附件 `{asset_name}` 是相对 **{prev_tag}** 的差异包，
+  保持安装目录结构，解压覆盖到 `data\\apps\\ok-ww\\working\\` 即可（zip 内附
+  「增量更新说明.txt」与 `removed-files.txt`）。只适用于 {prev_tag} → {tag} 这一跳，
+  其它底包请用在线增量或整包。
+'''
+
+
+def with_incremental_section(body, tag, prev_tag, asset_name):
+    if INCREMENTAL_MARKER in body:
+        return body
+    return body.rstrip() + '\n' + incremental_section(tag, prev_tag, asset_name)
 
 
 def get_token():
@@ -484,6 +560,16 @@ def main():
         with open(md_path, encoding='utf-8') as f:
             body = f.read()
 
+        # 0) 增量包 + 底包说明（每次发版都要有）
+        prev_tag = None if '--no-incremental' in sys.argv else previous_tag(tag, by_tag)
+        inc_asset = None
+        if prev_tag:
+            inc_asset = build_incremental_asset(tag, prev_tag)
+        if inc_asset:
+            asset_path, asset_name = inc_asset
+            body = with_incremental_section(body, tag, prev_tag, asset_name)
+        extras = [inc_asset] if inc_asset else []
+
         # 1) 确保 tag 存在并指向目标 commit
         tag_sha = git('rev-list', '-n', '1', tag).stdout.strip()
         if tag_sha != commit:
@@ -527,7 +613,9 @@ def main():
         if status in (200, 201):
             url = resp.get('html_url', '') if isinstance(resp, dict) else ''
             print(f'[ok] {action} Release {tag} -> {url}')
-            upload_assets(tag, resp.get('id') if isinstance(resp, dict) else None, token)
+            upload_assets(tag, resp.get('id') if isinstance(resp, dict) else None, token,
+                          extras=extras,
+                          skip_existing='--keep-existing-assets' in sys.argv)
         else:
             print(f'[error] {action} Release {tag} 失败: {status} {resp}')
 
