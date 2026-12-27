@@ -44,6 +44,18 @@ READY_DARK_MAX = 0.22
 COOLDOWN_DARK_MIN = 0.35
 BASELINE_TRUST = 0.95
 
+# ---- 暗场曝光补偿 ---------------------------------------------------------
+# 副本里光线整体变暗(暗场/夜晚/无光深渊)时, 按钮 ROI 的**绝对**亮度会跟着掉,
+# 掉到就绪基线的 78% 以下就会被判成"冷却中", 于是整场不放 R/解放。实测就是这样
+# 在 80 级梦魇副本里空转。冷却遮罩只盖按钮本身, 按钮**外面**那圈 HUD 底板/场景
+# 会跟着环境一起变暗, 所以用"按钮外圈的亮度"当参考, 就能把"环境变暗"和
+# "按钮被遮罩压暗"分开。
+SCENE_RING_RATIO = 1.5   # 外圈采样到按钮半径的 1.5 倍
+SCENE_MIN_PIXELS = 64    # 外圈像素太少(贴边)就不当参考
+SCENE_MIN_MEAN = 20      # 外圈本身太黑, 说明挨着黑边, 不可信
+DARK_SCENE_DROP = 0.80   # 外圈掉到自基线这个比例以下 => 画面整体变暗(暗场)
+SCENE_TRACK = 0.25       # 暗场里跟住曝光的速率(基线按这个比例向当前值靠)
+
 
 def button_rect(shape, point, radius_ratio=BUTTON_RADIUS_RATIO):
     """按键比例坐标 -> 画面里的按钮矩形; 越界或点不合法返回 None。"""
@@ -86,6 +98,40 @@ def features(frame, rect):
     }
 
 
+def scene_features(frame, rect, ring_ratio=SCENE_RING_RATIO):
+    """按钮**外面**那一圈的亮度: 用来抵掉暗场/夜晚的整体曝光变化。
+
+    只取按钮之外的一圈(不含按钮本身), 这块区域是同一张画面上的 HUD 底板与场景,
+    环境变暗它跟着暗、冷却遮罩盖不到它, 正好当参考。
+    """
+    if frame is None or rect is None:
+        return None
+    x0, y0, x1, y1 = rect
+    height, width = int(frame.shape[0]), int(frame.shape[1])
+    half = max(4.0, (x1 - x0) / 2.0 * float(ring_ratio))
+    cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+    ox0, ox1 = int(max(0, round(cx - half))), int(min(width, round(cx + half)))
+    oy0, oy1 = int(max(0, round(cy - half))), int(min(height, round(cy + half)))
+    if ox1 - ox0 < 8 or oy1 - oy0 < 8:
+        return None
+    patch = frame[oy0:oy1, ox0:ox1]
+    if patch.ndim == 3:
+        gray = patch[..., :3].astype(np.float32).mean(axis=2)
+    else:
+        gray = patch.astype(np.float32)
+    mask = np.ones(gray.shape, dtype=bool)
+    # 挖掉按钮本体
+    ix0, iy0 = max(0, x0 - ox0), max(0, y0 - oy0)
+    ix1, iy1 = min(gray.shape[1], x1 - ox0), min(gray.shape[0], y1 - oy0)
+    if ix1 > ix0 and iy1 > iy0:
+        mask[iy0:iy1, ix0:ix1] = False
+    values = gray[mask]
+    if values.size < SCENE_MIN_PIXELS:
+        return None
+    return {'mean': round(float(values.mean()), 2), 'std': round(float(values.std()), 2),
+            'pixels': int(values.size)}
+
+
 class SkillStateTracker(object):
     """一个按钮一个实例: 建立就绪基线, 之后每帧判就绪/冷却。"""
 
@@ -96,10 +142,12 @@ class SkillStateTracker(object):
 
     def reset(self):
         self.ready_mean = None
+        self.scene_mean = None
         self.last = None
         self.last_state = UNKNOWN
         self.ready_hits = 0
         self.cooldown_hits = 0
+        self.dark_scene_hits = 0
 
     def observe(self, frame, point):
         """喂一帧 + 按钮比例坐标, 返回 ``(state, info)``。"""
@@ -110,6 +158,9 @@ class SkillStateTracker(object):
         if feat is None:
             return UNKNOWN, {'reason': 'ROI 读不到像素'}
         feat['rect'] = rect
+        scene = scene_features(frame, rect)
+        if scene is not None:
+            feat['scene'] = scene['mean']
         self.last = feat
         if feat['mean'] < BLANK_MEAN:
             # 黑边/截图失败。这里绝不能判冷却, 否则整局都不放技能。
@@ -117,9 +168,28 @@ class SkillStateTracker(object):
         if self.ready_mean is None:
             if feat['dark_ratio'] <= READY_DARK_MAX:
                 self.ready_mean = feat['mean']
+                self.scene_mean = feat.get('scene')
                 self.ready_hits += 1
                 return READY, dict(feat, baseline=self.ready_mean, reason='建立就绪基线')
             return UNKNOWN, dict(feat, reason='还没见到过亮的按钮, 先不判')
+        # 暗场判定: 按钮外圈也跟着暗了 => 是环境变暗, 不是冷却遮罩。
+        # 这一帧什么都不判, 并让基线跟住新的曝光, 后面几帧恢复正常判别。
+        scene_now = feat.get('scene')
+        if scene_now is not None and scene_now >= SCENE_MIN_MEAN:
+            if self.scene_mean is None:
+                self.scene_mean = scene_now
+            scene_ratio = scene_now / max(SCENE_MIN_MEAN, self.scene_mean)
+            if scene_ratio <= DARK_SCENE_DROP:
+                self.dark_scene_hits += 1
+                self.scene_mean = round((1 - SCENE_TRACK) * self.scene_mean
+                                        + SCENE_TRACK * scene_now, 2)
+                self.ready_mean = round(self.ready_mean
+                                        * (1 - SCENE_TRACK * (1 - scene_ratio)), 2)
+                return UNKNOWN, dict(feat, baseline=self.ready_mean,
+                                     scene_ratio=round(scene_ratio, 3),
+                                     reason='画面整体变暗(暗场), 这帧不判冷却')
+            self.scene_mean = round((1 - SCENE_TRACK) * self.scene_mean
+                                    + SCENE_TRACK * scene_now, 2)
         ratio = feat['mean'] / max(1.0, self.ready_mean)
         if ratio <= READY_MARGIN and feat['dark_ratio'] >= COOLDOWN_DARK_MIN:
             self.cooldown_hits += 1
@@ -149,4 +219,7 @@ def describe(state, info=None):
         detail = (f" (亮度 {info['mean']}, 暗占比 {info.get('dark_ratio')}"
                   f", 基线 {info.get('baseline')})")
     reason = info.get('reason')
-    return f'{label}{detail}' + (f' - {reason}' if reason else '')
+    scene = ''
+    if info.get('scene') is not None:
+        scene = f", 外圈 {info['scene']}"
+    return f'{label}{detail}{scene}' + (f' - {reason}' if reason else '')

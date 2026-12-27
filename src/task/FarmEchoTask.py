@@ -252,6 +252,22 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         return super()._unbuffed_non_main_target(current_char, candidates)
 
     def revive_action(self):
+        if self._in_realm and self._is_phone_mirror():
+            # 投屏副本里死了: PC 那套「搜无冠者 -> 地图找最近传送点」全不生效
+            # (搜索框/图标都是 PC 布局)。按玩家在手游里的做法来:
+            # 关掉复活弹窗 -> 退本回到大世界(入口就在信标附近, 自动回血) ->
+            # 由 do_run 重新传送进本。返回 False 让上层走「重新传送」分支,
+            # 而不是把这次当成"已经原地复活、直接继续打"。
+            try:
+                self.close_revive_popup()
+                self.ensure_main(time_out=120)
+                self.realm_entry_at_heal_point = True
+                self.log_info('手机投屏: 角色阵亡, 已退出副本回信标, 准备重新传送')
+            except TaskDisabledException:
+                raise
+            except Exception as error:
+                logger.error('phone mirror revive in realm failed', error)
+            return False
         if self._in_realm:
             # 副本内只有开启传送才能回到 boss，此时先退本回血，由 do_run 重新传送
             if not self.teleport_to_boss_enabled():
