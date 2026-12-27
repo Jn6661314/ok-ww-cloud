@@ -12,6 +12,9 @@
     (与 git push 同一份凭据), 因此本地已能 push 的机器无需额外配置。
   * 双语正文直接放在 releases/<tag>.md, 中英文同文件, 发布时原样作为 release body。
   * 幂等: 已存在的 release 会被更新 (改标题/正文), 不会重复创建。
+  * 每次发布都会自动生成「相对上一版」的增量包 zip 挂到 Release 附件,
+    并在正文补一段「增量更新」说明(可直接增量的底包版本 + 手动包用法)。
+    重跑时加 --keep-existing-assets 可跳过已上传的大附件, --no-incremental 可关掉增量包。
 """
 import json
 import os
