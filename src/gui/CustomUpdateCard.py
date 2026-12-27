@@ -156,6 +156,7 @@ class CustomUpdateCard(QWidget):
         self._incremental_result.connect(self._apply_incremental_result)
         self._incremental_progress.connect(self._apply_incremental_progress)
         theme.install(self)
+        self._show_last_update_result()
 
     # --- 对外接口（兼容 MainWindow）------------------------------------------
 
@@ -185,6 +186,27 @@ class CustomUpdateCard(QWidget):
             self._show_download_dialog()
 
     # --- 内部 ----------------------------------------------------------------
+
+    def _show_last_update_result(self):
+        """把上一次增量更新的结局摆出来，避免「提示成功但版本没变」没人知道。"""
+        try:
+            state = update_sources.last_update_result()
+        except Exception as error:  # 读不到就静默，不能影响卡片
+            logger.warning(f'reading last update result failed: {error}')
+            return
+        if not state:
+            return
+        kind = state.get('state')
+        target = state.get('to') or '?'
+        if kind == 'applied':
+            self._set_status(self.tr('上次增量更新已落地到 {to}。若上面的「当前版本」还不是 {to}，'
+                                     '说明启动的是另一份安装。').format(to=target))
+        elif kind == 'abandoned':
+            self._set_status(self.tr('上次增量更新没有落地：{reason}；可改用网盘下载整包。').format(
+                reason=state.get('reason') or self.tr('未知原因')), error=True)
+        elif kind == 'rolled_back':
+            self._set_status(self.tr('上次增量更新换文件失败，已回滚到原版本（详情见 logs/update.log）。'),
+                             error=True)
 
     def _do_check(self, force):
         try:
@@ -299,7 +321,7 @@ class CustomUpdateCard(QWidget):
                 update_sources.start_incremental_update(
                     version, current_version=self.current_version,
                     entry=entry, index=index, spawn=True, progress=report)
-                self._incremental_result.emit((True, self.tr('增量文件已就绪，程序即将重启完成更新。')))
+                self._incremental_result.emit((True, self.tr('换文件助手已接管，程序即将重启完成更新。')))
             except Exception as error:
                 logger.error(f'incremental update failed: {error}', error)
                 self._incremental_result.emit((False, str(error)))

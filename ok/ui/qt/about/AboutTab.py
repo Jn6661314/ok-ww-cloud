@@ -174,12 +174,29 @@ class AboutTab(QWidget):
         title = Label(config.get('gui_title') or "", "title", header)
         from PySide6.QtCore import QCoreApplication
         build = QCoreApplication.translate("VersionCard", 'Debug' if config.get('debug') else 'Release')
-        version = display_version(config.get('version'), pyappify_module)
+        framework = display_version(config.get('version'), pyappify_module)
+        # 定制版：顶部显示定制版号（v1.10.x），框架基线号放到副行。
+        # 之前只显示 config 里的框架号（v4.0.1），升级多少次都不变，很容易被当成「没升级」。
+        custom = ''
+        try:
+            from src import update_check
+            custom = str(getattr(update_check, 'CURRENT_VERSION', '') or '')
+        except Exception:
+            custom = ''
+        version = custom or framework
         self.version_label = Label(f"{version} · {build}", "secondary", header)
+        self.framework_label = None
+        if custom and custom != framework:
+            self.version_label.setToolTip(
+                QCoreApplication.translate("VersionCard", '定制版号；框架基线 {version}').format(
+                    version=framework))
+            self.framework_label = Label(f"ok-script {framework}", "caption", header)
         text = QVBoxLayout()
         text.setSpacing(4)
         text.addWidget(title)
         text.addWidget(self.version_label)
+        if self.framework_label is not None:
+            text.addWidget(self.framework_label)
 
         links = QWidget(header)
         flow = FlowLayout(links, spacing=8)

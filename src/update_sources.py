@@ -429,6 +429,64 @@ def helper_script_path():
     return Path(__file__).with_name('apply_update_helper.py')
 
 
+HELPER_STATE = 'helper.state'
+HELPER_START_TIMEOUT = 10.0
+
+
+def helper_state_path(stage_dir):
+    return Path(stage_dir) / HELPER_STATE
+
+
+def read_helper_state(stage_dir):
+    """助手写在 stage 里的状态；没有/坏了都返回 None。"""
+    try:
+        return json.loads(helper_state_path(stage_dir).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+
+
+def wait_helper_started(stage_dir, timeout=HELPER_START_TIMEOUT):
+    """等助手写出第一份状态。
+
+    等不到 = 助手进程根本没起来（被杀软/权限策略拦、pythonw 缺失等），
+    这时绝不能说「更新成功」。
+    """
+    deadline = time.monotonic() + float(timeout)
+    while time.monotonic() < deadline:
+        state = read_helper_state(stage_dir)
+        if state:
+            return state
+        time.sleep(0.1)
+    return None
+
+
+def last_update_result(staging_root_dir=None, consume=True):
+    """上一次增量更新的结局：applied / rolled_back / abandoned。
+
+    启动时读一次并把标记清掉，这样「上次到底换没换文件」不用去翻日志也看得见。
+    """
+    base = Path(staging_root_dir) if staging_root_dir else staging_root()
+    if not base.is_dir():
+        return None
+    latest = None
+    for plan_file in base.glob('*/plan.json'):
+        state = read_helper_state(plan_file.parent)
+        if not state or state.get('state') not in ('applied', 'rolled_back', 'abandoned'):
+            continue
+        stamp = str(state.get('at') or '')
+        if latest is None or stamp > latest[0]:
+            latest = (stamp, state, plan_file.parent)
+    if latest is None:
+        return None
+    _, state, folder = latest
+    if consume:
+        try:
+            helper_state_path(folder).unlink()
+        except OSError:
+            pass
+    return state
+
+
 def probe_incremental(version, current_version=None, urlopen=None):
     """探测目标版本是否有可用的增量更新（UI 用，短超时、不改文件）。
 
@@ -464,7 +522,14 @@ def start_incremental_update(version, current_version=None, urlopen=None,
     helper = plan_path.parent / 'apply_update_helper.py'
     shutil.copyfile(helper_script_path(), helper)
     if spawn:
-        spawn_helper(plan_path, helper)
+        try:
+            spawn_helper(plan_path, helper)
+        except OSError as error:
+            raise UpdateSourceError(f'换文件助手启动失败：{error}') from error
+        if wait_helper_started(plan_path.parent) is None:
+            raise UpdateSourceError(
+                '换文件助手没有起来（多半被杀毒软件或权限策略拦下），这次更新没有落地。'
+                '可以改用网盘下载整包，或重启后再试一次。')
     return plan, plan_path, helper
 
 

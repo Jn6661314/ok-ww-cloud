@@ -43,6 +43,27 @@ class Log:
             pass
 
 
+STATE_FILE = 'helper.state'
+
+
+def write_state(plan_path, state, **extra):
+    """把助手进度写在 plan.json 旁边。
+
+    UI 靠它确认「助手真的起来了」——助手是 DETACHED 起的独立进程，起不来时
+    Popen 不会报错也不会留日志，只看下载成功就弹「成功」会骗到人。
+    """
+    data = {'state': state, 'pid': os.getpid(),
+            'at': time.strftime('%Y-%m-%d %H:%M:%S')}
+    data.update({key: value for key, value in extra.items() if value is not None})
+    path = Path(plan_path).with_name(STATE_FILE)
+    try:
+        tmp = path.with_name(STATE_FILE + '.tmp')
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
+        os.replace(str(tmp), str(path))
+    except OSError:
+        pass
+
+
 def wait_for_exit(pid, timeout):
     """True = 进程已退出。"""
     if os.name != 'nt' or not pid:
@@ -154,10 +175,13 @@ def restart(plan, log):
 def main(plan_path):
     plan = json.loads(Path(plan_path).read_text(encoding='utf-8'))
     log = Log(plan['app_root'])
+    write_state(plan_path, 'started', from_version=plan.get('from'), to=plan['to'])
     log(f"update {plan.get('from')} -> {plan['to']}: replace {len(plan['replace'])}, "
         f"delete {len(plan['delete'])}, waiting for pid {plan['pid']}")
     if not wait_for_exit(plan['pid'], WAIT_EXIT_SECONDS):
         log(f"pid {plan['pid']} still running after {WAIT_EXIT_SECONDS}s, update not applied")
+        write_state(plan_path, 'abandoned', from_version=plan.get('from'), to=plan['to'],
+                    reason=f'主程序 {WAIT_EXIT_SECONDS} 秒内没有退出')
         return 1
     try:
         updated = apply(plan, log)
@@ -167,6 +191,10 @@ def main(plan_path):
     if updated:
         shutil.rmtree(plan['files_dir'], ignore_errors=True)
         log(f"updated to {plan['to']}")
+        write_state(plan_path, 'applied', from_version=plan.get('from'), to=plan['to'])
+    else:
+        write_state(plan_path, 'rolled_back', from_version=plan.get('from'), to=plan['to'],
+                    reason='换文件失败，已回滚到原版本')
     restart(plan, log)
     return 0 if updated else 1
 
