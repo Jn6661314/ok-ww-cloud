@@ -9,6 +9,27 @@
 
 ---
 
+## 2026-12-28 v1.10.34：修复 v1.10.31–v1.10.33 整包解压后启动闪退（缺运行库）
+
+- **根因**：v1.10.31 合入官方 v4.0.2 后，`src/task/CultivationTask.py` 在模块顶层直接 `from opencc import OpenCC`；
+  打包脚本沿用了旧版 stage 的 `python/` 运行环境，没有同步安装新版 `requirements.txt` 里的 `opencc==1.2.0`
+  （同时缺 `babel` / `polib` / `ok-opencv-minimal` / `openvino-minimal` / `pyappify`）。
+  而系统自带的 `ok-ww.exe` / `pythonw.exe` 不带控制台，`ModuleNotFoundError: No module named 'opencc'`
+  直接吞掉，表现就是「管理员运行转圈一下后进程消失、无弹窗」。本地测试用的是手动补装过依赖的运行副本，
+  所以测试没暴露；v1.10.30 及以前代码没有这个顶层导入，因此不受影响。
+- **修复**：
+  - 给成品 stage 的 `data/apps/ok-ww/python` 补齐缺失依赖：`OpenCC==1.2.0`、`babel==2.19.0`、
+    `polib==1.2.0`、`pyappify==1.0.30`、`ok-opencv-minimal==5.1.0.95`、`openvino-minimal==2026.5.1`；
+  - `CultivationTask.py` 按官方可选依赖约定把 `opencc` 改为 `try/except ImportError` 兜底
+    （旧运行环境在线增量上来时退化为只做空格/全角归一化，不再启动崩溃）；
+  - `tools/check_deps.py` 审计成品 stage 危险缺失为 0。
+- **验证**：成品 stage 用自带 `python.exe main.py` 能完整启动到主窗口（`MainWindow:Window has fully displayed`）；
+  用 v1.10.30 旧运行环境覆盖本版源码模拟在线增量，同样能启动到主窗口；`TestCultivationTask` 补无 OpenCC 兜底用例。
+- **底包说明**：v1.10.31–v1.10.33 整包无法启动，不能运行在线更新，请直接下载 v1.10.34 完整包；
+  v1.10.30 可在线增量到本版（已模拟旧环境验证）；v1.10.24–v1.10.29 建议优先整包。
+
+---
+
 ## 2026-12-28 v1.10.33：命运博弈「失败自动重开」修复（变基上游 1.2.5）
 
 - **根因**：随包《命运博弈》此前基于上游 1.2.1，上游 1.2.2–1.2.5 都没有做「失败自动重开」；

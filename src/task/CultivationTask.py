@@ -4,8 +4,6 @@ import unicodedata
 from dataclasses import dataclass, replace
 from functools import cache
 
-from opencc import OpenCC
-
 from ok import CannotFindException, TaskDisabledException, WaitFailedException
 from src.challenge_entry import ChallengeEntryStuck, ensure_team_page, find_solo_button, stuck_message
 from src.task.BaseCombatTask import NotInCombatException
@@ -14,6 +12,11 @@ from src.task.NightmareNestTask import NestTarget, NightmareNestTask
 from src.task.TacetTask import TacetTask
 from src.task.task_icons import task_icon
 
+try:
+    from opencc import OpenCC
+except ImportError:
+    OpenCC = None
+
 
 def compact_text(text):
     return re.sub(r'\s+', '', unicodedata.normalize('NFKC', text))
@@ -21,12 +24,14 @@ def compact_text(text):
 
 @cache
 def _simplifier():
-    return OpenCC('t2s')
+    return OpenCC('t2s') if OpenCC is not None else None
 
 
 def material_name(text):
     """OCR may read the same glyph as 決 on one page and 决 on another; compare one form."""
-    return _simplifier().convert(compact_text(text))
+    compact = compact_text(text)
+    simplifier = _simplifier()
+    return simplifier.convert(compact) if simplifier is not None else compact
 
 
 def parse_quantity(text):

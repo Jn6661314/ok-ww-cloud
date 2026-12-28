@@ -495,6 +495,16 @@ class TestCultivationTask(unittest.TestCase):
                 names.append(self.task.read_item_detail('技能升级材料'))
         self.assertEqual([('不熄的裁决', 21)] * 2, names)
 
+    def test_material_name_without_opencc_uses_compact_text(self):
+        import importlib
+        module = importlib.import_module('src.task.CultivationTask')
+        module._simplifier.cache_clear()
+        try:
+            with patch.object(module, 'OpenCC', None):
+                self.assertEqual('不熄的裁決', module.material_name('不熄的 裁決'))
+        finally:
+            module._simplifier.cache_clear()
+
     def test_clipped_eighth_reward_requires_seven_aligned_quantities(self):
         # #1985: the eighth card fades out before its quantity at 2560x1440.
         boxes = [Box(x, 810, w, 30, name=f'x{count}') for x, w, count in (
