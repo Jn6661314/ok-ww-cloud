@@ -12,7 +12,7 @@ from ok import find_color_rectangles, get_mask_in_color_range, is_pure_black
 from src import text_white_color
 from src.Labels import Labels
 from src.char.Roccia import Roccia
-from src.task.BaseWWTask import BaseWWTask
+from src.task.BaseWWTask import BaseWWTask, invert_for_ocr
 
 logger = Logger.get_logger(__name__)
 _PHONE_TARGET_LOCK_TEMPLATE = None
@@ -109,11 +109,8 @@ BOSS_NAME_OCR_BOX = (1269 / 3840, 10 / 2160, 2533 / 3840, 140 / 2160)
 BOSS_NAME_OCR_MIN_CHARS = 2
 
 
-def _invert_for_ocr(image):
-    """OCR 反色预处理: 白字→黑字, 亮花背景→暗背景, 提高纯白字识别率。"""
-    if image is None:
-        return image
-    return 255 - image
+# 与拾取 OCR 共用同一套反色预处理（函数对象一致，便于单测直接断言）。
+_invert_for_ocr = invert_for_ocr
 
 
 def ocr_text_chars(texts):

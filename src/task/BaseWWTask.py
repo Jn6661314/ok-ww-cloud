@@ -9,7 +9,7 @@ from typing import List
 import numpy as np
 
 from ok import BaseTask, Logger, find_boxes_by_name, og, find_color_rectangles, mask_white, Box
-from ok import CannotFindException
+from ok import CannotFindException, TaskDisabledException
 from ok.core.events import communicate
 from ok import safe_get
 from ok.task.exceptions import WaitFailedException
@@ -44,6 +44,15 @@ def phone_mirror_combat_no_move(task, key):
     if str(key).strip().lower() not in ('w', 'a', 's', 'd'):
         return False
     return bool(getattr(task, '_in_combat', False))
+
+
+def invert_for_ocr(image):
+    """OCR 反色预处理：白字转黑字、亮背景转暗背景，提高浅色/白字识别率。"""
+    if image is None:
+        return image
+    return 255 - image
+
+
 number_re = re.compile(r'(\d+)')
 stamina_re = re.compile(r'(\d+)/(\d+)')
 LOGIN_TEXTS = ["登录", re.compile('Log|点击连接|Click to Connect', re.IGNORECASE), '登入']
@@ -643,24 +652,80 @@ class BaseWWTask(BaseTask):
     def find_f_with_claim_text(self):
         return self.find_f_with_text(target_text=[re.compile('领取|領取|Claim', re.IGNORECASE)])
 
+    def ocr_match_with_invert(self, *args, match=None, name=None, **kwargs):
+        """先正常 OCR；匹配不到时把同一块图反色再读一遍（白字/亮背景兜底）。
+
+        只有正常读到结果时零额外开销；反色只作兜底，不改变匹配条件。
+        """
+        boxes = self.ocr(*args, match=match, name=name, **kwargs) or []
+        if boxes:
+            return boxes
+        if kwargs.get('frame_processor') is not None or not match:
+            return boxes
+        try:
+            inverted = self.ocr(*args, match=match, name=name,
+                                frame_processor=invert_for_ocr, **kwargs) or []
+        except TaskDisabledException:
+            raise
+        except Exception as e:
+            self.log_debug(f'OCR 反色兜底失败 {name or match}: {e}')
+            return boxes
+        if inverted:
+            self.log_debug(f'OCR 反色兜底命中 {name or match}: {len(inverted)} 条')
+        return inverted
+
+    def wait_screen_stable(self, max_wait=0.35, threshold=6.0):
+        """角色移动/镜头惯性时先等画面稳定，再做全屏 OCR，减少移动中漏字。
+
+        每轮都主动 next_frame() 抓新帧：self.frame 在两次抓帧之间是同一张缓存，
+        只 sleep 不抓帧会把旧画面误判成“已经稳定”。
+        """
+        def grab_small():
+            try:
+                frame = self.next_frame()
+                if frame is None:
+                    frame = self.frame
+                if frame is None:
+                    return None
+                return cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (64, 36))
+            except TaskDisabledException:
+                raise
+            except Exception:
+                return None
+
+        prev = grab_small()
+        if prev is None:
+            return
+        deadline = time.monotonic() + max(0.0, float(max_wait or 0))
+        while time.monotonic() < deadline:
+            self.sleep(0.08)
+            cur = grab_small()
+            if cur is None:
+                return
+            if float(cv2.absdiff(prev, cur).mean()) < threshold:
+                return
+            prev = cur
+
     def find_f_with_text(self, target_text=None):
         phone_mirror = getattr(getattr(self, 'touch', None), 'is_phone_mirror', False) is True
         if phone_mirror and target_text is not None:
-            # 手机投屏没有“F 拾取键”: 手游的拾取/吸收是屏幕上的按钮 —— 右上那条
-            # 胶囊形的「吸收」(带六边形声骸图标)。以前这套一律去找 PC 那个白框
-            # F 图标, 投屏画面上根本没有 -> 掉落的声骸一个都吸不上。
-            # 这里改成 OCR 认「吸收」四个字, 点文字中心(按钮都在文字上),
-            # 认不到就当没有可吸收的东西, 不猜位置。
+            # 手机投屏没有“F 拾取键”: 手游的拾取/吸收是屏幕上的按钮（如「吸收」）。
+            # OCR 认目标文字，点文字中心；读不到时反色兜底（白字亮背景常漏认）。
+            # 先等镜头稳定再 OCR，避免角色移动 / 画面滑动时识别漂移。
             try:
-                found = self.ocr(0.0, 0.0, 1.0, 1.0, match=['吸收', 'Absorb']) or []
+                self.wait_screen_stable()
+                found = self.ocr_match_with_invert(
+                    0.0, 0.0, 1.0, 1.0, match=target_text, name='phone_pickup_text') or []
+            except TaskDisabledException:
+                raise
             except Exception as e:
-                self.log_debug(f'手机投屏: OCR 吸收按钮失败 {e}')
+                self.log_debug(f'手机投屏: OCR 拾取文字失败 {e}')
                 found = []
             if not found:
                 return None
             box = sorted(found, key=lambda b: b.y)[0]
             self.click_box(box, after_sleep=0.6)
-            self.log_info(f'手机投屏: 点「吸收」按钮 {box}')
+            self.log_info(f'手机投屏: 点拾取按钮 {box}')
             return box
         f = self.find_one(Labels.pick_up_f_hcenter_vcenter, box=self.f_search_box, threshold=0.8)
         if not f:
@@ -682,7 +747,8 @@ class BaseWWTask(BaseTask):
         if target_text:
             search_text_box = f.copy(x_offset=f.width * 5.2, width_offset=f.width * 6, height_offset=4.5 * f.height,
                                      y_offset=-0.8 * f.height, name='search_text_box')
-            text = self.ocr(box=search_text_box, match=target_text)
+            text = self.ocr_match_with_invert(box=search_text_box, match=target_text,
+                                              name='pickup_text') or []
             logger.debug(f'found f with text {text}, target_text {target_text}')
             if text:
                 if text[0].y > search_text_box.y + f.height * 1:
@@ -1102,6 +1168,24 @@ class BaseWWTask(BaseTask):
                             check_combat=False):
         if time_out <= 0:
             return
+        phone_mirror = getattr(getattr(self, 'touch', None), 'is_phone_mirror', False) is True
+        if phone_mirror:
+            # 投屏/云游戏: 不按住方向键拖动画面跑，轻点一步 -> 停下等稳定 -> OCR；
+            # 否则角色移动时全屏文字一直在动，OCR 经常认不出拾取提示。
+            deadline = time.monotonic() + time_out
+            f_found = False
+            while time.monotonic() < deadline:
+                if self.find_f_with_text(target_text=target_text) or (check_combat and self.in_combat()):
+                    f_found = True
+                    break
+                self.send_key(direction, down_time=0.18, after_sleep=0.25)
+                self.wait_screen_stable(max_wait=0.25)
+            if not f_found:
+                if raise_if_not_found:
+                    raise CannotFindException(self.tr('cant find the f to enter'))
+                logger.warning(f"can't find the f to enter")
+                return False
+            return True
         self.send_key_down(direction)
         if running:
             self.sleep(0.1)

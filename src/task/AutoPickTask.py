@@ -44,7 +44,8 @@ class AutoPickTask(TriggerTask, BaseWWTask):
         if phone_mirror:
             white = self.config.get('Pick Up White List') or ['吸收', 'Absorb']
             try:
-                found = self.ocr(0.0, 0.0, 1.0, 1.0, match=white) or []
+                found = self.ocr_match_with_invert(0.0, 0.0, 1.0, 1.0, match=white,
+                                                   name='phone_pickup_ocr') or []
             except Exception as e:
                 self.log_debug(f'手机投屏: 自动吸收 OCR 失败 {e}')
                 found = []

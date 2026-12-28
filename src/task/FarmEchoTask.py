@@ -449,6 +449,8 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         # 先原地等一拍：击杀动画/掉落提示要先出现，立刻往前走会直接跑过声骸。
         self.sleep(0.6)
         while time.time() - start < time_out:
+            # 角色/镜头移动时画面还在滑，先等稳定再 OCR，避免「吸收」文字认歪认丢。
+            self.wait_screen_stable(max_wait=0.3)
             if self.find_f_with_text(target_text=self.absorb_echo_text()):
                 picked = True
                 steps = 0
@@ -458,7 +460,7 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                 break
             # 小步移动 + 小步横移，避免一直按 W 跑出掉落范围（用户说的“乱跑”）。
             key = 'w' if steps % 3 != 2 else ('a' if steps % 2 else 'd')
-            self.send_key(key, down_time=0.12, after_sleep=0.2)
+            self.send_key(key, down_time=0.12, after_sleep=0.3)
             steps += 1
         if picked:
             self.log_info('手机投屏: 自动找到并吸收了掉落声骸')
@@ -654,16 +656,26 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             state = check()
             if not state and time.monotonic() < deadline:
                 logger.info(f'Fenrico: searching for Absorb, {key} for up to {seconds}s')
-                self.send_key_down(key)
-                try:
-                    state = wait(seconds)
-                finally:
+                if self._is_phone_mirror():
+                    # 投屏/云游戏按住方向键跑时画面一直在动，OCR 认不出「吸收」。
+                    # 改成轻点一步 -> 停下等稳定 -> OCR，再走下一步。
+                    while time.monotonic() < deadline:
+                        self.send_key(key, down_time=0.18, after_sleep=0.25)
+                        self.wait_screen_stable(max_wait=0.25)
+                        state = check()
+                        if state:
+                            break
+                else:
+                    self.send_key_down(key)
                     try:
-                        self.send_key_up(key)
-                    except TaskDisabledException:
-                        # The normal key-up path checks cancellation before sending.
-                        self.executor.interaction.send_key_up(key)
-                        raise
+                        state = wait(seconds)
+                    finally:
+                        try:
+                            self.send_key_up(key)
+                        except TaskDisabledException:
+                            # The normal key-up path checks cancellation before sending.
+                            self.executor.interaction.send_key_up(key)
+                            raise
             # Recheck after releasing the key, including at the end of each leg.
             if state not in ('combat', 'timeout'):
                 state = wait(.5)

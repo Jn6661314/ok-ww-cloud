@@ -36,6 +36,7 @@ RELEASES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 
 # git tag -> (release 标题, 目标 commit)
 PLAN = [
+('v1.10.35', 'v1.10.35 · 拾取 OCR 反色兜底 + 移动画面稳定等待（云鸣潮 OCR 优化；附 v1.10.34→v1.10.35 手动增量包） / Inverted-OCR fallback for pickup text and stable-frame wait before phone-mirror OCR; ship v1.10.34→v1.10.35 manual delta zip', 'HEAD'),
 ('v1.10.34', 'v1.10.34 · 修复 v1.10.31–v1.10.33 整包解压后启动闪退（成品 python 补齐 opencc 等运行库 + CultivationTask 对 opencc 做可选依赖兜底；附 v1.10.33→v1.10.34 手动增量包） / Fix silent startup crash of the v1.10.31–v1.10.33 full packages (install missing opencc/babel/polib runtime packages into the bundled Python, make opencc optional in CultivationTask, ship manual delta zip)', 'HEAD'),
     ('v1.10.33', 'v1.10.33 · 命运博弈失败自动重开修复（变基上游 1.2.5；整条底栏搜「再次挑战」+ 原始 OCR 包含匹配 + 底栏文案判 DEFEAT + 进战清待办；插件页「更新插件」不再覆盖定制增量） / Cube Duel auto-retry after defeat fixed on upstream v1.2.5 (full-width retry search, raw-OCR fallback, defeat detection from retry button, pending cleared on battle entry; plugin updater no longer overwrites the custom build)', 'HEAD'),
     ('v1.10.32', 'v1.10.32 · 投屏自动战斗不再站桩/乱打（切人熔断、队伍栏认不出不盲切、复苏弹窗接住、残血短血条补回、卡提希娅 E 限一次）+ Boss 名字 OCR 反色兜底 + #1992 快速进战与 ESC/重新挑战失误判断 + 单电脑双机（实验性：宿主主屏桥 + ok web 无界面 core） / Projection combat stops standing idle or swinging at the wrong character (switch fuse, no blind switches when the team bar is unreadable, revive popup handled, partial HP bars recovered, Cartethyia E throttled), inverted-OCR fallback for the boss name, fast enter-combat plus ESC / rechallenge mis-input detection (#1992), and an experimental single-PC dual-machine mode (host screen bridge + headless ok web core)', 'HEAD'),
@@ -156,6 +157,10 @@ PLAN = [
 # tag -> [(本地文件, 附件显示名)]; 只在发布时上传, 同名附件已存在会先删后传(幂等)。
 # 路径相对仓库根目录, 允许 ../ 指到仓库外(成品包不放进 git)。
 ASSETS = {
+    'v1.10.35': [
+        ('../_pkg/ok-ww-custom-v1.10.35-full.7z', 'ok-ww-custom-v1.10.35-full.7z'),
+        ('dist/update-manifest.json', 'update-manifest.json'),
+    ],
     'v1.10.34': [
         ('../_pkg/ok-ww-custom-v1.10.34-full.7z', 'ok-ww-custom-v1.10.34-full.7z'),
         ('dist/update-manifest.json', 'update-manifest.json'),
@@ -482,6 +487,7 @@ def incremental_section(tag, prev_tag, asset_name):
 ## 增量更新 / Incremental update
 
 - **可直接增量的底包 / Base versions**: 客户端 **v1.10.24 及以上**自带国内镜像入口，可在线直接增量到本版；
+  **v1.10.34 与 v1.10.35 运行环境一致，可直接在线增量到本版**（也可用下方手动增量包）。
   **例外**：v1.10.31–v1.10.33 整包缺少运行库、解压后启动闪退，跑不起在线更新，请直接下载 v1.10.34 或更高的
   完整包；v1.10.30 已实测可在线增量到本版，v1.10.24–v1.10.29 未逐版实测、建议用完整包。
   程序会自己挑镜像、逐个文件校验 SHA256，失败会整批回滚。
