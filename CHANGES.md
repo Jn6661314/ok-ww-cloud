@@ -21,9 +21,18 @@
   也没采纳——定制版用「云游戏」组里的中文键（隐藏系统鼠标光标 / 锁定鼠标模式），改键会重置老用户配置。
 - **新功能**：刷 4C 配置里加 **`Skip Echo Absorb`（不吸收声骸）**，默认关。开了之后打完一波只回正
   视角，PC 的 Yolo/绕圈/走路拾取与投屏 OCR 找声骸全部跳过，直接进下一轮——背包满了只想刷击杀时用。
-- **验证**：`TestFarmEchoPickup`（含 4 个新用例）、`TestFarmEchoTeleport`、`TestBossPicker`、
-  `TestGuideTargets`、`TestMergeEchoTask`、`TestDailyActivity`、`TestCloudCompat` 等定制测试全绿；
+- **验证**：逐模块跑完 167 个测试模块。`TestFarmEchoPickup`（含 4 个新用例）、
+  `TestFarmEchoTeleport`、`TestFarmEchoTaskEchoRate`、`TestBossPicker`、`TestGuideTargets`、
+  `TestMergeEchoTask`、`TestDailyActivity`、`TestCloudCompat`、`TestCombatAxisLoop`、
+  `TestCloudRestartBounded` 全绿；剩 12 个模块是历史遗留（引用已删模块
+  `src.task.multi_touch`/`rahai_blocks`、缺 `tests/images` 素材、离线种子路径依赖
+  `Config.config_folder`、断言超前于实现），在 v1.10.30 成品包上同样失败。
   新开关只跳过拾取分支、没有新增输入路径，**未做实机验证**。
+- **顺手修掉的三处合并回归**：①战斗排轴（时间轴）模式被官方新版 `BaseCombatTask` 整段盖掉，
+  开关等于无效 —— 已补回 `combat_axis_enabled`/`_combat_loop_axis`/`_axis_select_slot` 与复活
+  弹窗收尾；②`NightmareNestTask` 的 `max_zero_progress_visits` 被删，聚落列表点到 0/N 行会
+  `AttributeError` 中断整轮 —— 已补回；③`BaseWWTask`/`FarmEchoTask` 硬取 `self.touch`，非投屏
+  环境直接抛异常 —— 改安全取值。另外框架版本号 `config.py` 从 v4.0.1 对齐到 v4.0.2。
 - **PR 现状**：`#1967`、`#1958` 已被官方合并；`#1980`（顶部 Boss 名字条兜底）仍开着，master 前进
   后基线变脏需要 rebase 再推，定制版内该兜底自带且默认关闭。
 
