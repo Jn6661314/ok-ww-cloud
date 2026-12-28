@@ -157,5 +157,50 @@ class TestFenricoWalk(unittest.TestCase):
                 self.task.send_key_down.assert_not_called()
 
 
+class TestSkipEchoAbsorb(unittest.TestCase):
+    """「刷4C不自动吸收声骸」：开关打开后一轮里不该出现任何拾取动作。"""
+
+    def test_skip_echo_absorb_skips_every_pickup_path(self):
+        for method in ('Yolo', 'Run in Circle', 'Walk'):
+            with self.subTest(method=method):
+                task = make_task({"Repeat Farm Count": 1, "Echo Pickup Method": method,
+                                  "Skip Echo Absorb": True})
+                task.walk_find_echo.return_value = True
+                task.pick_echo.return_value = True
+                task.pick_echo_phone_mirror = Mock(return_value=True)
+                self.assertTrue(task.skip_echo_absorb)
+
+                task.do_run()
+
+                task.pick_echo.assert_not_called()
+                task.yolo_find_echo.assert_not_called()
+                task.run_in_circle_to_find_echo.assert_not_called()
+                task.walk_find_echo.assert_not_called()
+                task.pick_echo_phone_mirror.assert_not_called()
+                task.middle_click.assert_called_once_with(after_sleep=0.2)
+                task.incr_drop.assert_called_once_with(False)
+
+    def test_disabled_keeps_original_pickup_behaviour(self):
+        task = make_task({"Repeat Farm Count": 1, "Echo Pickup Method": "Walk",
+                          "Skip Echo Absorb": False})
+        task.pick_echo.return_value = True
+        self.assertFalse(task.skip_echo_absorb)
+        task.do_run()
+        task.pick_echo.assert_called_once()
+        task.middle_click.assert_not_called()
+        task.incr_drop.assert_called_once_with(True)
+
+    def test_missing_key_defaults_to_disabled(self):
+        task = make_task({"Repeat Farm Count": 1})
+        self.assertFalse(task.skip_echo_absorb)
+
+    def test_string_false_is_not_truthy(self):
+        for raw, expected in (('False', False), ('0', False), ('false', False),
+                              ('True', True), ('1', True), ('yes', True), ('on', True)):
+            with self.subTest(raw=raw):
+                task = make_task({"Repeat Farm Count": 1, "Skip Echo Absorb": raw})
+                self.assertEqual(task.skip_echo_absorb, expected)
+
+
 if __name__ == '__main__':
     unittest.main()

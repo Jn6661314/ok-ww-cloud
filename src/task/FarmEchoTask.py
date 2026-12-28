@@ -91,6 +91,7 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             'Repeat Farm Count': 10000,
             'Combat Wait Time': 0,
             'Echo Pickup Method': 'Walk',
+            'Skip Echo Absorb': False,
             'Use Liberation': True,
             'Switch to Healer before and after Combat': True,
             'Which Weekly Boss to Teleport': 1,
@@ -104,6 +105,10 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             'Boss Level': "Choose the Lowest that Drop a Echo",
             'Combat Wait Time': 'Wait time before each combat (seconds), overrides Boss profile if set',
             'Use Liberation': 'Do not use Liberation to Save Time',
+            'Skip Echo Absorb': 'Do not absorb the dropped echoes while farming 4C. '
+                                'The round ends without pickup: no walking around, '
+                                'no 「吸收」 click, only the camera is centered again. '
+                                'Useful when the echo bag is full or you only want the kill.',
             'Switch to Healer before and after Combat': 'Better Chance to Keep Character Alive',
             'Which Weekly Boss to Teleport': 'From Top to Bottom, Starting with 1',
             'Which Boss Challenge to Teleport': 'From Top to Bottom, Starting with 1',
@@ -154,13 +159,26 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         }
         self.is_revived = False
 
+    @property
+    def skip_echo_absorb(self):
+        """配置项「Skip Echo Absorb」：刷 4C 时不自动吸收声骸。
+
+        开启后打完一波只回正视角，不找也不点「吸收」：PC 的 yolo/绕圈/走路拾取、
+        投屏的 OCR 找声骸全部跳过，直接进下一轮。字符串值（配置读回来可能是
+        字符串）也按真假解析，避免 'False' 被当成真。
+        """
+        value = self.config.get('Skip Echo Absorb', False)
+        if isinstance(value, str):
+            return value.strip().lower() in ('1', 'true', 'yes', 'on')
+        return bool(value)
+
     def _is_phone_mirror(self):
         """当前是否为手机投屏设备（真机画面投到本机窗口）。
 
         只在投屏下启用下面的兼容分支；PC / 云游戏 / MuMu 完全走官方原逻辑。
         """
         try:
-            return bool(getattr(self.touch, 'is_phone_mirror', False))
+            return bool(getattr(getattr(self, 'touch', None), 'is_phone_mirror', False))
         except Exception:
             return False
 
@@ -496,7 +514,13 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
 
                 self.combat_once(wait_combat_time=5, raise_if_not_found=False)
 
-                if self.pick_echo():
+                if self.skip_echo_absorb:
+                    # 「刷4C不自动吸收声骸」: 打完只把视角回正, 不找也不点「吸收」。
+                    # 投屏那套 OCR 找声骸、PC 那套 yolo/绕圈/走路全部跳过, 直接进下一轮。
+                    self.middle_click(after_sleep=0.2)
+                    dropped = False
+                    logger.info('farm echo: skip echo absorb enabled, no pickup this round')
+                elif self.pick_echo():
                     logger.info(f'farm echo on the face')
                     dropped = True
                 else:

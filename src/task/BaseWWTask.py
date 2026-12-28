@@ -3346,7 +3346,7 @@ class BaseWWTask(BaseTask):
         self.sleep(0.4)
         # 触屏(手机投屏/MuMu)先按模板定位子分类图标, 认出来就点图标;
         # 认不出来再走 PC 写死坐标(老行为)。PC/云游戏完全不变。
-        if getattr(self.touch, 'is_touch', False):
+        if getattr(getattr(self, 'touch', None), 'is_touch', False):
             # 移动端书页分类是文字行, 直接 OCR 认「讨伐强敌 / 无音清剿 / 战歌重奏…」
             labels = BOOK_SUB_TAB_TEXTS.get(name)
             if labels:
@@ -3791,7 +3791,7 @@ class BaseWWTask(BaseTask):
         )
 
     def click_team_challenge(self):
-        if getattr(self.touch, 'is_touch', False):
+        if getattr(getattr(self, 'touch', None), 'is_touch', False):
             # 移动端队伍界面底部是文字按钮「开启挑战」, PC 的 team_start_challenge
             # 模板认不出, OCR 认字直接点。
             box = self.wait_until(
@@ -4097,7 +4097,7 @@ class BaseWWTask(BaseTask):
         self.sleep(0.5)
         if not 1 <= serial_number <= total_number:
             raise IndexError(self.tr('Index out of range, max is {total_number}').format(total_number=total_number))
-        if getattr(self.touch, 'is_touch', False):
+        if getattr(getattr(self, 'touch', None), 'is_touch', False):
             # 移动端: 点「直接挑战」后直接进队伍界面(底部「快速编队/开启挑战」),
             # 没有 PC 的快速旅行弹窗。所以先按文字判队伍界面, 判到就算 is_team。
             if self.click_book_target_by_ocr(serial_number, total_number) is None:

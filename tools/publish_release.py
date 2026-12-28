@@ -36,6 +36,7 @@ RELEASES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 
 # git tag -> (release 标题, 目标 commit)
 PLAN = [
+    ('v1.10.31', 'v1.10.31 · 合入官方 v4.0.2+（4C 按头像选 Boss、聚落多选、声骸融合连续确认，含我们被采纳的 #1958/#1967）+ 刷 4C 不吸声骸开关 / Rebase onto official v4.0.2+ (avatar boss picker, multi-select targets, echo fusion, including our merged #1958/#1967) and add a "skip echo absorb" switch for 4C farming', 'HEAD'),
     ('v1.10.30', 'v1.10.30 · 增量更新在国内真正跑通：被墙也能升，实测 v1.10.26→v1.10.29 只需 29 文件 / 0.95MB，换文件前复核 SHA256 / Incremental updates verified end to end from mainland China: works with GitHub blocked, v1.10.26→v1.10.29 needs just 29 files / 0.95 MB, and staged files are re-verified before applying', 'HEAD'),
     ('v1.10.29', 'v1.10.29 · 周本不再卡「单人挑战」反复重启 + 「聚落重锁」参数对刷 4C 也生效 + 暗场不再把 R 判成冷却 + 投屏副本阵亡改为退本回信标再传送 / Weekly bosses no longer restart the browser forever on the Solo Challenge page, the nest re-lock settings now apply to 4C farming, R is no longer read as cooling down in dark scenes, and a death in a projected domain now exits to the beacon before re-teleporting', 'HEAD'),
     ('v1.10.28', 'v1.10.28 · 关掉任务后不再残留按键（修「自动战斗关了还在乱动」）+ 切人键重合拒发（修「角色代码不匹配、人物乱打」）+ 登录页光标可见（指针锁默认改伪锁定）/ Release stuck inputs when a task stops, refuse overlapping character-switch keys (fixes wrong-character combos) and keep the cursor visible on login pages (default pointer lock is now fake)', 'HEAD'),
@@ -152,6 +153,10 @@ PLAN = [
 # tag -> [(本地文件, 附件显示名)]; 只在发布时上传, 同名附件已存在会先删后传(幂等)。
 # 路径相对仓库根目录, 允许 ../ 指到仓库外(成品包不放进 git)。
 ASSETS = {
+    'v1.10.31': [
+        ('../_pkg/ok-ww-custom-v1.10.31-full.7z', 'ok-ww-custom-v1.10.31-full.7z'),
+        ('dist/update-manifest.json', 'update-manifest.json'),
+    ],
     'v1.10.30': [
         ('../_pkg/ok-ww-custom-v1.10.30-full.7z', 'ok-ww-custom-v1.10.30-full.7z'),
         ('dist/update-manifest.json', 'update-manifest.json'),

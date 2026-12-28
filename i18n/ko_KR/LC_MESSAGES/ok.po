@@ -1008,8 +1008,8 @@ msgid "Merge Discarded Echoes"
 msgstr "폐기된 에코 합성"
 
 msgid ""
-"Must have 1000 discarded Echo to Run, Merge discarded Echoes in full "
-"batches of 100."
+"Must have 1000 discarded Echo to Run, Merge discarded Echoes in full batches"
+" of 100."
 msgstr "실행하려면 폐기된 에코가 1000개 있어야 합니다. 폐기된 에코를 100개 단위로 합성합니다."
 
 msgid "Bag Key"
@@ -1036,13 +1036,19 @@ msgstr "폐기된 에코가 1000개 초과면 합성"
 msgid "Additional Tasks to Run After Daily Task"
 msgstr "일일 작업 후 실행할 추가 작업"
 
-msgid "Nightmare Nest runs after stamina farming. If Tacet Suppression yielded rewards, daily rewards are claimed before Nightmare Nest."
-msgstr "악몽 둥지는 스태미나를 소모한 후 진행합니다. 무음 구역에서 보상을 획득했다면 악몽 둥지에 들어가기 전에 일일 보상을 받습니다."
+msgid ""
+"Nightmare Nest runs after stamina farming. If Tacet Suppression yielded "
+"rewards, daily rewards are claimed before Nightmare Nest."
+msgstr ""
+"악몽 둥지는 스태미나를 소모한 후 진행합니다. 무음 구역에서 보상을 획득했다면 악몽 둥지에 들어가기 전에 일일 보상을 받습니다."
 
-msgid "Teleport and Farm 4C Echo requires \"Teleport to Boss\" to be enabled in Farm Echo Task."
+msgid ""
+"Teleport and Farm 4C Echo requires \"Teleport to Boss\" to be enabled in "
+"Farm Echo Task."
 msgstr "순간이동 후 코스트 4 에코 파밍을 실행하려면 에코 파밍 작업에서 \"보스로 순간이동\"을 활성화해야 합니다."
 
-msgid "Auto Farm all Nightmare Nest requires at least one \"Which to Farm\" option."
+msgid ""
+"Auto Farm all Nightmare Nest requires at least one \"Which to Farm\" option."
 msgstr "모든 악몽 둥지 자동 파밍을 실행하려면 \"파밍 대상\"을 하나 이상 선택해야 합니다."
 
 msgid "Daily Task Completed"
@@ -1124,7 +1130,9 @@ msgid "点击B进入背包, 在过滤器中选择需要强化的声骸, 并按�
 msgstr "B를 눌러 가방을 열고 필터에서 강화할 에코를 선택한 뒤, 레벨 0부터 오름차순으로 정렬하고 시작하세요."
 
 msgid "游戏与okww语言必须为简体/繁体中文,必须16:9分辨率,使用1600x900以上分辨率, 勾选需要的, 没勾的都会自动合成"
-msgstr "게임과 okww 언어는 중국어 간체/번체여야 하며, 16:9 비율의 1600x900 이상 해상도가 필요합니다. 필요한 항목을 체크하면 체크하지 않은 항목은 자동으로 합성됩니다."
+msgstr ""
+"게임과 okww 언어는 중국어 간체/번체여야 하며, 16:9 비율의 1600x900 이상 해상도가 필요합니다. 필요한 항목을 체크하면 "
+"체크하지 않은 항목은 자동으로 합성됩니다."
 
 msgid "Switch to Healer before and after Combat"
 msgstr "전투 전후에 힐러로 전환"
@@ -1159,7 +1167,9 @@ msgstr "경연"
 msgid "Multi Account Config Task"
 msgstr "다중 계정 설정 작업"
 
-msgid "Log in to accounts in card order and run tasks with independent configurations"
+msgid ""
+"Log in to accounts in card order and run tasks with independent "
+"configurations"
 msgstr "카드 순서대로 계정에 로그인하고 계정별 설정으로 작업을 실행합니다"
 
 msgid "Special Nightmare"
@@ -1167,7 +1177,6 @@ msgstr "특이 악몽"
 
 msgid "Which Special Nightmare to Teleport"
 msgstr "텔레포트할 특이 악몽 번호"
-
 
 msgid "Failed to read game assets quality config. Starting with HD assets."
 msgstr "게임 리소스 품질 설정을 읽지 못했습니다. HD 리소스로 시작합니다."
@@ -1794,8 +1803,7 @@ msgstr "다중 계정"
 
 #: src/task/DailyTask.py src/task/FarmEchoTask.py src/task/ForgeryTask.py
 #: src/task/GardenTask.py src/task/NightmareNestTask.py
-#: src/task/SimulationTask.py
-#: src/task/TacetTask.py
+#: src/task/SimulationTask.py src/task/TacetTask.py
 msgid "Daily Activities"
 msgstr "일일 활동"
 
@@ -1804,13 +1812,21 @@ msgid "Cultivation Resource Farm"
 msgstr "육성 재료 파밍"
 
 #: src/task/CultivationTask.py
-msgid "Farm Ascension and Skill Materials for the selected Guidebook cultivation target. Skill Materials allow 3 reward claims per week. Simplified Chinese, 16:9. Uses current Waveplates only."
-msgstr "솔라리스 가이드에서 선택한 육성 목표에 따라 공명자 돌파 재료와 스킬 강화 재료를 수집합니다. 스킬 강화 재료는 주당 3회만 보상을 받을 수 있습니다. 중국어 간체와 16:9를 지원합니다. 현재 보유한 스태미나만 사용합니다."
+msgid ""
+"Farm Ascension and Skill Materials for the selected Guidebook cultivation "
+"target. Skill Materials allow 3 reward claims per week. Simplified Chinese, "
+"16:9. Uses current Waveplates only."
+msgstr ""
+"솔라리스 가이드에서 선택한 육성 목표에 따라 공명자 돌파 재료와 스킬 강화 재료를 수집합니다. 스킬 강화 재료는 주당 3회만 보상을 받을"
+" 수 있습니다. 중국어 간체와 16:9를 지원합니다. 현재 보유한 스태미나만 사용합니다."
+
 #: src/task/CultivationTask.py
 msgid "Ascension Materials"
 msgstr "공명자 돌파 재료"
+
 msgid "Skill Materials"
 msgstr "스킬 강화 재료"
+
 msgid "Per-account Configuration"
 msgstr "계정별 설정"
 
@@ -1840,7 +1856,9 @@ msgid "Failed to read {label}. Stopped. Check the game screen and retry."
 msgstr "{label}을(를) 인식하지 못했습니다. 중단했습니다. 게임 화면을 확인한 뒤 다시 시도하세요."
 
 #: src/task/CultivationTask.py
-msgid "Cultivation target page did not open. Select a cultivation target in the Guidebook."
+msgid ""
+"Cultivation target page did not open. Select a cultivation target in the "
+"Guidebook."
 msgstr "육성 목표 페이지가 열리지 않았습니다. 솔라리스 가이드에서 육성 목표를 선택하세요."
 
 #: src/task/CultivationTask.py
@@ -1860,7 +1878,9 @@ msgid "{material} quantities changed. Stopped. Run the task again."
 msgstr "{material} 수량이 변경되었습니다. 중단했습니다. 작업을 다시 실행하세요."
 
 #: src/task/CultivationTask.py
-msgid "Weekly claims left for Skill Materials not recognized. Stopped. Check the cultivation target."
+msgid ""
+"Weekly claims left for Skill Materials not recognized. Stopped. Check the "
+"cultivation target."
 msgstr "스킬 강화 재료의 이번 주 남은 수령 횟수를 인식하지 못했습니다. 중단했습니다. 육성 목표를 확인하세요."
 
 #: src/task/CultivationTask.py
@@ -1868,7 +1888,9 @@ msgid "Material details"
 msgstr "육성 재료 상세"
 
 #: src/task/CultivationTask.py
-msgid "Material inventory does not match the cultivation page. Stopped. Check the cultivation target."
+msgid ""
+"Material inventory does not match the cultivation page. Stopped. Check the "
+"cultivation target."
 msgstr "재료 보유량이 육성 페이지와 일치하지 않습니다. 중단했습니다. 육성 목표를 확인하세요."
 
 #: src/task/CultivationTask.py
@@ -1920,11 +1942,14 @@ msgid "Waveplates below {cost}. Claim cancelled."
 msgstr "스태미나가 {cost} 미만입니다. 수령을 취소했습니다."
 
 #: src/task/CultivationTask.py
-msgid "Claim result not confirmed. Stopped. Check the rewards before running again."
+msgid ""
+"Claim result not confirmed. Stopped. Check the rewards before running again."
 msgstr "보상 수령 결과를 확인하지 못했습니다. 중단했습니다. 보상을 확인한 뒤 다시 실행하세요."
 
 #: src/task/CultivationTask.py
-msgid "Unexpected cultivation material count. Stopped. Check the cultivation target."
+msgid ""
+"Unexpected cultivation material count. Stopped. Check the cultivation "
+"target."
 msgstr "육성 목표 재료 수량이 비정상입니다. 중단했습니다. 육성 목표를 확인하세요."
 
 #: src/task/CultivationTask.py
@@ -1936,7 +1961,8 @@ msgid "Reward material inventory"
 msgstr "보상 재료 보유량"
 
 #: src/task/CultivationTask.py
-msgid "Reward slot 5 is {name}, not a target material. Stopped. Check the rewards."
+msgid ""
+"Reward slot 5 is {name}, not a target material. Stopped. Check the rewards."
 msgstr "정산 5번 칸이 {name}이며 목표 재료가 아닙니다. 중단했습니다. 보상을 확인하세요."
 
 #: src/task/CultivationTask.py
@@ -1944,11 +1970,15 @@ msgid "Unknown material in the reward inventory. Stopped. Check the rewards."
 msgstr "보상 재료 목록에 알 수 없는 재료가 있습니다. 중단했습니다. 보상을 확인하세요."
 
 #: src/task/CultivationTask.py
-msgid "Reward inventory is lower than before the claim. Stopped. Check the materials."
+msgid ""
+"Reward inventory is lower than before the claim. Stopped. Check the "
+"materials."
 msgstr "보상 재료 보유량이 수령 전보다 적습니다. 중단했습니다. 재료를 확인하세요."
 
 #: src/task/CultivationTask.py
-msgid "Target materials did not increase after the claim. Stopped. Check the rewards."
+msgid ""
+"Target materials did not increase after the claim. Stopped. Check the "
+"rewards."
 msgstr "수령 후 목표 재료가 늘지 않았습니다. 중단했습니다. 보상을 확인하세요."
 
 #: src/task/CultivationTask.py
@@ -1996,11 +2026,14 @@ msgid "Challenge failed 2 times in a row. Stopped. Check the team."
 msgstr "도전이 2회 연속 실패했습니다. 중단했습니다. 파티를 확인하세요."
 
 #: src/task/CultivationTask.py
-msgid "Cultivation target or inventory changed after a failed challenge. Stopped."
+msgid ""
+"Cultivation target or inventory changed after a failed challenge. Stopped."
 msgstr "도전 실패 후 육성 목표 또는 보유량이 변경되었습니다. 중단했습니다."
 
 #: src/task/CultivationTask.py
-msgid "Remaining Waveplates after the claim not confirmed. Stopped. Check the rewards."
+msgid ""
+"Remaining Waveplates after the claim not confirmed. Stopped. Check the "
+"rewards."
 msgstr "수령 후 남은 스태미나를 확인하지 못했습니다. 중단했습니다. 보상을 확인하세요."
 
 #: src/task/CultivationTask.py
@@ -2024,7 +2057,9 @@ msgid "Echo Set Nightmare Nest"
 msgstr "에코 세트 악몽 둥지"
 
 #: src/task/CultivationTask.py
-msgid "Spend Waveplates on the echo set Tacet Suppression once no material row needs them."
+msgid ""
+"Spend Waveplates on the echo set Tacet Suppression once no material row "
+"needs them."
 msgstr "재료 행에 결정 파편이 더 필요 없으면 남은 양으로 에코 세트 무음 구역을 파밍합니다."
 
 #: src/task/CultivationTask.py
@@ -2036,7 +2071,9 @@ msgid "Cultivation Target"
 msgstr "육성 목표"
 
 #: src/task/CultivationTask.py
-msgid "Cultivation Target follows the Guidebook cultivation target and the Cultivation Resource Farm task settings (Simplified Chinese, 16:9)."
+msgid ""
+"Cultivation Target follows the Guidebook cultivation target and the "
+"Cultivation Resource Farm task settings (Simplified Chinese, 16:9)."
 msgstr "육성 목표는 가이드북의 육성 목표와 「육성 재료 파밍」 작업 설정을 따릅니다(중국어 간체, 16:9)."
 
 #: src/task/CultivationTask.py
@@ -2056,8 +2093,14 @@ msgid "Farm echo set Tacet Suppression {name}"
 msgstr "에코 세트 무음 구역 {name} 파밍"
 
 #: src/task/CultivationTask.py
-msgid "Farm the selected Guidebook cultivation target: Ascension and Skill Materials first, then the echo set Tacet Suppression with the remaining Waveplates. The echo set Nightmare Nest is always farmed. Simplified Chinese, 16:9."
-msgstr "가이드북 육성 목표를 파밍합니다. 돌파 재료와 스킬 재료를 먼저 파밍하고, 남은 결정 파편으로 에코 세트 무음 구역을 파밍합니다. 에코 세트 악몽 둥지는 항상 파밍합니다. 중국어 간체, 16:9."
+msgid ""
+"Farm the selected Guidebook cultivation target: Ascension and Skill "
+"Materials first, then the echo set Tacet Suppression with the remaining "
+"Waveplates. The echo set Nightmare Nest is always farmed. Simplified "
+"Chinese, 16:9."
+msgstr ""
+"가이드북 육성 목표를 파밍합니다. 돌파 재료와 스킬 재료를 먼저 파밍하고, 남은 결정 파편으로 에코 세트 무음 구역을 파밍합니다. 에코 "
+"세트 악몽 둥지는 항상 파밍합니다. 중국어 간체, 16:9."
 
 #: src/task/CultivationTask.py
 msgid "Nightmare Nest"
@@ -2169,14 +2212,21 @@ msgid "Could not return to the open world after the Echo box step: {error}"
 msgstr "에코 상자 단계 후 오픈 월드로 돌아가지 못했습니다: {error}"
 
 #: src/task/DailyTask.py
-msgid "Cultivation Target requires Simplified Chinese; farming Tacet Suppression instead."
+msgid ""
+"Cultivation Target requires Simplified Chinese; farming Tacet Suppression "
+"instead."
 msgstr "육성 목표는 중국어 간체에서만 지원됩니다. 대신 무음 구역을 파밍합니다."
 
 msgid "🎁 4.0 Livestream Code Redemption"
 msgstr "🎁 4.0 방송 교환 코드"
 
-msgid "Redeem the 4.0 livestream codes NEWFEDERATION, CHAPTEROFTHEYEAR and MECHREADY and claim the mail rewards. The Daily Task also runs this once per account until the codes expire."
-msgstr "4.0 방송 교환 코드 NEWFEDERATION, CHAPTEROFTHEYEAR, MECHREADY를 교환하고 우편 보상을 수령합니다. 코드가 만료되기 전까지 일일 작업도 계정마다 한 번 실행합니다."
+msgid ""
+"Redeem the 4.0 livestream codes NEWFEDERATION, CHAPTEROFTHEYEAR and "
+"MECHREADY and claim the mail rewards. The Daily Task also runs this once per"
+" account until the codes expire."
+msgstr ""
+"4.0 방송 교환 코드 NEWFEDERATION, CHAPTEROFTHEYEAR, MECHREADY를 교환하고 우편 보상을 수령합니다. "
+"코드가 만료되기 전까지 일일 작업도 계정마다 한 번 실행합니다."
 
 msgid "Code redemption failed"
 msgstr "교환 코드 교환 실패"
@@ -2216,13 +2266,15 @@ msgstr "악몽의 둥지 재시도 횟수를 초과했습니다. 이번에는 �
 msgid "Enable Cloud Game"
 msgstr "클라우드 게임 사용"
 
-msgid "Turn off to remove the browser from the device list. Restart OK-WW to apply."
+msgid ""
+"Turn off to remove the browser from the device list. Restart OK-WW to apply."
 msgstr "끄면 기기 목록에서 브라우저가 사라집니다. 변경 사항을 적용하려면 OK-WW를 다시 시작하세요."
 
 msgid "Alternate Substats"
 msgstr "대체 부옵션"
 
-msgid "Optional second group. Either group must meet the same rules on its own."
+msgid ""
+"Optional second group. Either group must meet the same rules on its own."
 msgstr "선택 사항인 두 번째 그룹입니다. 두 그룹 중 하나가 같은 조건을 단독으로 충족하면 보관합니다."
 
 msgid "The map opened instead of the challenge. Check the cultivation target."
@@ -2231,7 +2283,9 @@ msgstr "도전 화면 대신 지도가 열렸습니다. 육성 목표를 확인�
 msgid "Battle Pass page not detected. Skipping rewards."
 msgstr "선약 방송국 화면을 확인할 수 없어 보상 수령을 건너뜁니다."
 
-msgid "Daily tasks finished. Battle Pass rewards skipped because the page was not detected."
+msgid ""
+"Daily tasks finished. Battle Pass rewards skipped because the page was not "
+"detected."
 msgstr "일일 임무가 끝났습니다. 선약 방송국 화면을 확인할 수 없어 보상 수령을 건너뛰었습니다."
 
 msgid "Could not verify the Rechallenge button. Stopped."
@@ -2246,7 +2300,9 @@ msgstr "시스템 커서 숨기기"
 msgid "Middle Click Without Moving"
 msgstr "커서를 움직이지 않고 가운데 버튼 클릭"
 
-msgid "Hide the pointer over the cloud game until you switch devices or disable this option."
+msgid ""
+"Hide the pointer over the cloud game until you switch devices or disable "
+"this option."
 msgstr "클라우드 게임 화면에서 커서를 숨깁니다. 기기를 전환하거나 이 옵션을 끄면 커서가 다시 표시됩니다."
 
 msgid "Keep the pointer in place when centering the camera in cloud games."
@@ -2255,14 +2311,24 @@ msgstr "클라우드 게임에서 카메라를 정면으로 돌릴 때 커서 �
 msgid "Claim Version Rewards"
 msgstr "버전 보상 수령"
 
-msgid "Check event gifts and collect all mail attachments at the start of each run."
+msgid ""
+"Check event gifts and collect all mail attachments at the start of each run."
 msgstr "매일 임무를 시작할 때마다 출석 등 이벤트 선물을 확인하고 우편 첨부 보상을 모두 받습니다."
 
 msgid "Mouse Lock Mode"
 msgstr "마우스 잠금 모드"
 
-msgid "How the cloud game page is allowed to lock the mouse. Fake Lock (legacy) is the default and keeps the previous behaviour. Real Pointer Lock: let the page lock it, so the platform hides its in-game pointer and camera input is exact; the window must stay in the foreground. Absolute Coordinates: refuse the lock, the pointer always follows the page coordinates and the in-game pointer stays visible."
-msgstr "클라우드 게임 페이지가 마우스 잠금을 요청할 때의 처리 방식. 가짜 잠금(구)이 기본값이며 기존 동작을 유지한다. 실제 잠금: 페이지의 잠금을 허용하여 플랫폼이 게임 내 포인터를 숨기고 시점 입력이 정확해진다. 창이 전면에 있어야 한다. 절대 좌표: 잠금을 거부하여 포인터가 항상 페이지 좌표를 따르고 게임 내 포인터는 계속 보인다."
+msgid ""
+"How the cloud game page is allowed to lock the mouse. Fake Lock (legacy) is "
+"the default and keeps the previous behaviour. Real Pointer Lock: let the "
+"page lock it, so the platform hides its in-game pointer and camera input is "
+"exact; the window must stay in the foreground. Absolute Coordinates: refuse "
+"the lock, the pointer always follows the page coordinates and the in-game "
+"pointer stays visible."
+msgstr ""
+"클라우드 게임 페이지가 마우스 잠금을 요청할 때의 처리 방식. 가짜 잠금(구)이 기본값이며 기존 동작을 유지한다. 실제 잠금: 페이지의 "
+"잠금을 허용하여 플랫폼이 게임 내 포인터를 숨기고 시점 입력이 정확해진다. 창이 전면에 있어야 한다. 절대 좌표: 잠금을 거부하여 "
+"포인터가 항상 페이지 좌표를 따르고 게임 내 포인터는 계속 보인다."
 
 msgid "Real Pointer Lock"
 msgstr "실제 잠금"
@@ -2276,5 +2342,19 @@ msgstr "가짜 잠금(구)"
 msgid "Cloud Error Restarts"
 msgstr "클라우드 게임 재시작 횟수"
 
-msgid "Cloud game only: how many times the browser may restart after a freeze, a disconnect or a screen that keeps timing out, before the task stops. 0 keeps the old behaviour (no restart). Entering the cloud game again can queue or use play time, so this is off by default."
-msgstr "클라우드 게임 전용: 화면 멈춤, 연결 끊김, 인식 시간 초과가 이어질 때 브라우저를 다시 시작할 횟수입니다. 초과하면 작업이 중지됩니다. 0 은 기존 동작(재시작 안 함)입니다. 클라우드 게임 재입장은 대기열이나 플레이 시간을 사용할 수 있어 기본은 꺼짐입니다."
+msgid ""
+"Cloud game only: how many times the browser may restart after a freeze, a "
+"disconnect or a screen that keeps timing out, before the task stops. 0 keeps"
+" the old behaviour (no restart). Entering the cloud game again can queue or "
+"use play time, so this is off by default."
+msgstr ""
+"클라우드 게임 전용: 화면 멈춤, 연결 끊김, 인식 시간 초과가 이어질 때 브라우저를 다시 시작할 횟수입니다. 초과하면 작업이 "
+"중지됩니다. 0 은 기존 동작(재시작 안 함)입니다. 클라우드 게임 재입장은 대기열이나 플레이 시간을 사용할 수 있어 기본은 꺼짐입니다."
+
+msgid ""
+"Do not absorb the dropped echoes while farming 4C. The round ends without "
+"pickup: no walking around, no 「吸收」 click, only the camera is centered again."
+" Useful when the echo bag is full or you only want the kill."
+msgstr ""
+"4C 파밍 중 떨어진 에코를 자동으로 흡수하지 않습니다. 전투가 끝나면 이번 회차는 바로 종료되며, 돌아다니며 찾거나 「흡수」를 누르지 "
+"않고 시점만 정면으로 돌립니다. 에코 가방이 가득 찼거나 처치만 하고 싶을 때 유용합니다."

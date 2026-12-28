@@ -25,6 +25,8 @@ class NestTarget:
 class NightmareNestTask(WWOneTimeTask, BaseCombatTask):
     _use_named_nests = False
     max_nest_deaths = 3
+    # 同一聚落 0/N 进度最多重试次数：guide 的选中行路径也读它，缺了会 AttributeError。
+    max_zero_progress_visits = 3
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
