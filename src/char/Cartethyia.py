@@ -2,6 +2,11 @@ import time, cv2
 import numpy as np
 from src.char.BaseChar import BaseChar, SwitchPriority, forte_white_color
 
+# 投屏下读不到共鸣技能的 CD 点画(has_cd 恒 False), 结果每 1.5 秒按一次 E
+# (实测 3 分钟战斗按了 45 次), 卡提希娅永远进不了后面的 N4 普攻段 ——
+# 画面里就是"一直站着不动/只在原地按 E"。本地限一次 E, 冷却期内交给普攻。
+PHONE_MIRROR_RESONANCE_COOLDOWN = 6.0
+
 
 class Cartethyia(BaseChar):
     def __init__(self, *args, **kwargs):
@@ -115,6 +120,12 @@ class Cartethyia(BaseChar):
             # 投屏下 current_resonance()/resonance_available() 读的是 PC 布局，
             # 这里循环等“不可用”会跑满 8~11 秒，二段大窗口早过了还没叠回路。
             # 手游按一次 E 不会有害，按完直接进后面的 N4/二段大流程。
+            if time.time() - getattr(self, '_pm_e_at', 0.0) < PHONE_MIRROR_RESONANCE_COOLDOWN:
+                # 投屏读不到技能 CD, has_cd 恒 False; 不限一次的话每次 perform
+                # 都会按 E 就 return True, N4 普攻段永远走不到(perf 全是 E)。
+                self.logger.debug('卡提希娅: 投屏下 E 冷却中, 交给普攻')
+                return False
+            self._pm_e_at = time.time()
             self.logger.info('卡提希娅: 投屏下按一次 E 后直接叠二段大')
             self.send_resonance_key()
             self.record_resonance_use()

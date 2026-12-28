@@ -84,6 +84,30 @@ def run_mcp_command(args):
     return 0
 
 
+def run_web_command(args):
+    """单电脑双机 core 模式: 无界面 + HTTP Web 控制台 (浏览器远程看画面/跑任务)。"""
+    from ok import OK
+
+    config = dict(load_config(args.config))
+    config["gui"] = None
+    web = dict(config.get("web") or {})
+    web["enabled"] = True
+    if getattr(args, "host", None):
+        web["host"] = args.host
+    if getattr(args, "port", None) is not None:
+        web["port"] = args.port
+    if getattr(args, "token", None) is not None:
+        web["token"] = args.token
+    config["web"] = web
+    runtime = OK(config)
+    try:
+        runtime.start_web_server()
+        runtime.start()
+    finally:
+        runtime.quit()
+    return 0
+
+
 def _add_resize_argument(parser):
     # The runtime reads --resize from sys.argv (ok.util.process.parse_arguments_to_map);
     # declaring it here validates it and lists it in --help.
@@ -133,6 +157,13 @@ def build_parser():
     mcp_parser.add_argument("-c", "--config", help="Config import target")
     mcp_parser.add_argument("--port", type=int, help="Local MCP port (default: project config or 8765)")
     mcp_parser.set_defaults(func=run_mcp_command)
+
+    web_parser = subparsers.add_parser("web", help="Run headless core service with a web console (单电脑双机)")
+    web_parser.add_argument("-c", "--config", help="Config import target")
+    web_parser.add_argument("--host", default=None, help="Bind address (default: project config web.host or 0.0.0.0)")
+    web_parser.add_argument("--port", type=int, default=None, help="HTTP port (default: project config web.port or 8800)")
+    web_parser.add_argument("--token", default=None, help="Optional access token (?token=... or X-Web-Token)")
+    web_parser.set_defaults(func=run_web_command)
 
     return parser
 

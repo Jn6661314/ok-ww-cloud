@@ -139,7 +139,7 @@ class TestFarmEchoDeathReentry(unittest.TestCase):
         task.combat_once, task.combat_calls = combat_results(deaths)
         noop = lambda *args, **kwargs: None
         for name in ('manage_boss_parameters', 'log_debug', 'log_error', 'init_parameters', 'in_realm_check',
-                     'manage_boss_interactions', 'sleep', 'check_boss_name', 'incr_drop'):
+                     'manage_boss_interactions', 'sleep', 'check_boss_name', 'wait_for_boss_appearance', 'incr_drop'):
             setattr(task, name, noop)
         task.in_realm = lambda: True
         task.in_combat = lambda *args, **kwargs: True

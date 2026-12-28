@@ -796,6 +796,7 @@ class OK:
         self._runtime_started = False
         self._mcp_server = None
         self._mcp_start_deferred = False
+        self._web_server = None
         self.task_executor = None
         self._app = None
         self._headless_app = None
@@ -861,6 +862,8 @@ class OK:
                 self._mcp_start_deferred = True
             else:
                 self.start_mcp_server()
+                # 单电脑双机: 无界面 core 模式 + Web 控制台 (配置 web.enabled=true 才起)
+                self.start_web_server()
             task_arg = self.args.get('task', 0)
             has_task = bool(task_arg) if isinstance(task_arg, str) else task_arg > 0
             if not use_gui:
@@ -901,6 +904,10 @@ class OK:
 
     def _mcp_enabled(self):
         from ok.util.GlobalConfig import ENABLE_MCP_SERVER, basic_options
+        web_config = self.config.get('web') or {}
+        if web_config.get('enabled') and not web_config.get('mcp', False):
+            # ok web (单电脑双机 core 模式) 默认不起 MCP: 免得多占一个端口跟宿主屏幕桥撞车
+            return False
         config = self.config.get('mcp') or {}
         return bool(config.get('enabled', False)
                     or self.global_config.get_config(basic_options).get(ENABLE_MCP_SERVER, False))
@@ -920,6 +927,36 @@ class OK:
         server = LocalMcpServer(self, config)
         server.start()
         self._mcp_server = server
+
+    def _web_enabled(self):
+        config = self.config.get('web') or {}
+        return bool(config.get('enabled', False))
+
+    def start_web_server(self):
+        """单电脑双机 core 模式: 起 Web 控制台 (ok web 子命令会置 web.enabled=true)。"""
+        config = dict(self.config.get('web') or {})
+        if not config.get('enabled', False) or self._web_server is not None:
+            return
+        from ok.core.web_server import LocalWebServer
+        server = LocalWebServer(self, config)
+        server.start()
+        self._web_server = server
+        # 无 GUI 时没人触发设备刷新, 这里补一次: 远程主屏/默认设备要进 device_dict。
+        try:
+            dm = getattr(self, 'device_manager', None)
+            if dm is not None:
+                dm.refresh()
+        except Exception as e:
+            logger.warning(f'Web 控制台: 启动后刷新设备失败: {e}')
+
+    def stop_web_server(self):
+        server = getattr(self, '_web_server', None)
+        if server is None:
+            return
+        try:
+            server.stop()
+        finally:
+            self._web_server = None
 
     def stop_mcp_server(self):
         """Stop only this runtime's MCP server, leaving the application running."""
@@ -1265,6 +1302,12 @@ class OK:
         logger.info('quit app')
         if getattr(self, '_mcp_server', None) is not None:
             self._mcp_server.stop()
+        if getattr(self, '_web_server', None) is not None:
+            try:
+                self._web_server.stop()
+            except Exception:
+                pass
+            self._web_server = None
         self.exit_event.set()
         if self._app:
             self._app.quit()

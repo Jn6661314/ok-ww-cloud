@@ -95,6 +95,15 @@ BAR_MAX_SPACING_RATIO = 0.20
 # 同一队伍里每个队员的血条等宽; 比本帧最长血条短太多的(系能量条/等级条)
 # 一律丢掉, 否则它会顶掉真正的槽位(实测 77px 的能量条把 96px 的血条挤掉)。
 BAR_MIN_WIDTH_RATIO_TO_MAX = 0.85
+# 残血队员的血条会按剩余血量缩短(2026-12-28 实机 1184x540: 满血 48px, 半血 21px)。
+# 上面的"满宽血条"过滤会把残血槽位当噪声丢掉, 战斗中队伍栏只剩 1 个槽位 ->
+# 认不出当前出战角色 -> 投屏切辅助的门禁永远不放行。找到满血条后, 再按槽位
+# 间距在它上下各探一次, 用窄带里的短白段把残血槽位补回来。
+BAR_SLOT_PITCH_RATIO = 0.1278     # 相邻槽位间距(占帧高): 540p 实测 69px
+BAR_SLOT_PITCH_TOL_RATIO = 0.02
+BAR_PARTIAL_MIN_LEN_RATIO = 0.010  # 残血条最短: 1184 宽下约 12px
+BAR_PARTIAL_X_TOL = 26             # 短血条中心相对满血条中心的水平容差(px)
+BAR_PARTIAL_Y_TOL = 6              # 只在预测位置上下这么窄的带里找(px)
 
 # ---- 头像裁切(相对血条) ---------------------------------------------------
 # 实测: 头像中心在血条上方约 62px(1080 帧), 非出战约 100x115, 出战放大 1.25 倍。
@@ -234,7 +243,80 @@ def find_slot_bars(frame):
         if kept and bar[0] - kept[-1][0] > max_gap and len(kept) >= 2:
             break
         kept.append(bar)
+    if len(kept) == 1:
+        # 只剩一条满血条: 按槽位间距上下各探一次残血短血条(取更像血条的那条)。
+        anchor = kept[0]
+        pitch = BAR_SLOT_PITCH_RATIO * h
+        best = None
+        for sign in (-1, 1):
+            cand = _partial_bar_near(frame, anchor[0] + sign * pitch, anchor[1], y0, y1)
+            if cand is None:
+                continue
+            if abs(cand[0] - anchor[0]) < min_gap or abs(cand[0] - anchor[0]) > max_gap:
+                continue
+            if best is None or (cand[3], cand[2]) > (best[3], best[2]):
+                best = cand
+        if best is not None:
+            kept = sorted(kept + [(best[0], best[1], best[2])], key=lambda b: b[0])
     return kept
+
+
+def _partial_bar_near(frame, target_y, target_cx, strip_y0, strip_y1):
+    """在 target_y 附近找一条残血短血条。
+
+    返回 (bar_y, bar_cx, bar_len, rows) 或 None。只在 target_cx 附近一个很窄的
+    窗里找, 且至少 BAR_MIN_ROWS 行对齐 —— 战斗画面背景很花, 单行白点不算数。
+    """
+    h, w = frame.shape[:2]
+    y0 = max(strip_y0, int(round(target_y)) - BAR_PARTIAL_Y_TOL)
+    y1 = min(strip_y1, int(round(target_y)) + BAR_PARTIAL_Y_TOL + 1)
+    x0 = max(0, int(round(target_cx - BAR_PARTIAL_X_TOL - BAR_MAX_LEN_RATIO * w / 2)))
+    x1 = min(w, int(round(target_cx + BAR_PARTIAL_X_TOL + BAR_MAX_LEN_RATIO * w / 2)))
+    if y1 <= y0 or x1 <= x0:
+        return None
+    hsv = cv2.cvtColor(frame[y0:y1, x0:x1], cv2.COLOR_BGR2HSV)
+    white = ((hsv[..., 2] >= BAR_MIN_BRIGHTNESS)
+             & (hsv[..., 1] <= BAR_MAX_SAT)).astype(np.int8)
+    min_len = BAR_PARTIAL_MIN_LEN_RATIO * w
+    max_len = BAR_MAX_LEN_RATIO * w
+    runs = []
+    for r in range(white.shape[0]):
+        padded = np.concatenate(([0], white[r], [0]))
+        diff = np.diff(padded)
+        for start, end in zip(np.where(diff == 1)[0], np.where(diff == -1)[0]):
+            length = int(end - start)
+            if min_len <= length <= max_len:
+                cx = start + x0 + length / 2.0
+                if abs(cx - target_cx) <= BAR_PARTIAL_X_TOL + BAR_ALIGN_PX:
+                    runs.append((r + y0, int(start + x0), length))
+    if not runs:
+        return None
+    groups = []
+    for run in sorted(runs):
+        for group in groups:
+            if (run[0] - group['last_y'] <= BAR_ROW_GAP
+                    and abs(run[1] - group['x']) <= BAR_ALIGN_PX
+                    and abs(run[2] - group['len']) <= BAR_ALIGN_PX):
+                group['rows'].append(run)
+                group['last_y'] = run[0]
+                group['x'] = run[1]
+                group['len'] = max(group['len'], run[2])
+                break
+        else:
+            groups.append({'rows': [run], 'last_y': run[0], 'x': run[1], 'len': run[2]})
+    best = None
+    for group in groups:
+        rows = group['rows']
+        if len(rows) < BAR_MIN_ROWS or len(rows) > BAR_MAX_ROWS:
+            continue
+        ys = [r[0] for r in rows]
+        xs = [r[1] for r in rows]
+        lens = [r[2] for r in rows]
+        widest = float(max(lens))
+        cand = (sum(ys) / len(ys), sum(xs) / len(xs) + widest / 2.0, widest, len(rows))
+        if best is None or (cand[3], cand[2]) > (best[3], best[2]):
+            best = cand
+    return best
 
 
 def template_rect(bar, frame_shape):

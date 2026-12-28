@@ -22,7 +22,10 @@ class RestartFixture(unittest.TestCase):
         task = self.task = object.__new__(FarmEchoTask)
         task.tr = str
         task.send_key = Mock()
-        task.click = Mock()
+        task.click = Mock(side_effect=self.on_click)
+        task.sleep = Mock()
+        task.log_info = Mock()
+        task.log_warning = Mock()
         task.wait_in_team_and_world = Mock()
         task.in_world = lambda: self.screen == 'world'
         task.in_realm = lambda: self.screen in ('realm', 'reconnect')
@@ -31,6 +34,11 @@ class RestartFixture(unittest.TestCase):
         task.ocr = self.ocr
         task.wait_until = self.wait_until
         self.button = Box(580, 650, 130, 45, name='重新挑战')
+
+    def on_click(self, *args, **kwargs):
+        # 点中「重新挑战」后按钮消失, 进入加载态(#1992: 点击后要复查按钮是否消失才确认生效)
+        if self.screen == 'prompt':
+            self.screen = 'loading'
 
     def ocr(self, *args, match):
         text = {'reconnect': '网络异常，正在重新连接中', 'prompt': '重新挑战',
@@ -49,7 +57,7 @@ class TestFarmEchoRestart(RestartFixture):
         self.frames = iter(['reconnect', 'realm', 'reconnect', 'prompt'])
         self.task.restart_in_realm()
         self.task.send_key.assert_called_once()
-        self.task.click.assert_called_once_with(self.button, after_sleep=1)
+        self.task.click.assert_called_once_with(self.button, after_sleep=0)
         self.task.wait_in_team_and_world.assert_called_once()
 
     def test_escape_retried_once_only_after_reconfirming_realm(self):
@@ -133,7 +141,7 @@ class TestExplorerRestart(RestartFixture):
     def test_delayed_spawn_after_verified_rechallenge(self):
         self.frames = iter(['realm', 'prompt', 'unknown', 'spawn'])
         self.task._handle_unnamed_explorer()
-        self.task.click.assert_called_once_with(self.button, after_sleep=1)
+        self.task.click.assert_called_once_with(self.button, after_sleep=0)
         self.task.run_until.assert_called_once()
         self.assertEqual('spawn', self.screen)
 

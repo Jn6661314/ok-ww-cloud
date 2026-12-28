@@ -185,7 +185,8 @@ BOOK_SUB_TAB_TEXTS = {
     'zhange': ('战歌重奏', '战歌'),
     'wuyin': ('无音清剿', '无音'),
     'canxiang': ('残象聚落', '残象'),
-    'mengyan': ('梦魇',),
+    # 字形接近, OCR 常把「魇」读成「魔/魘」; 只认「梦魇」会让点分类后白等 5×5s。
+    'mengyan': ('梦魇', '梦魔', '梦魘'),
 }
 # 列表行尾的挑战按钮: 移动端是「直接挑战」, PC 是「前往挑战」。
 BOOK_PROCEED_TEXTS = ('直接挑战', '前往挑战', '挑战', '前往')
@@ -1153,12 +1154,25 @@ class BaseWWTask(BaseTask):
         return False
 
     def handle_claim_button(self):
-        while self.wait_until(self.has_claim, raise_if_not_found=False, time_out=1.5):
-            self.sleep(0.5)
+        """关掉误触出来的「领取奖励 / 消耗结晶波片」双按钮弹窗 (#1992 ESC 失误判断)。
+
+        按 F 时画面若停在奖励界面会弹领取确认窗。以前只按一次 ESC 就当关掉了;
+        云游戏丢键时 ESC 没生效, 弹窗一路挂着, 后面全被打断。现在按完 ESC
+        复查一遍: 还挂着就再按, 最多 2 次, 仍关不掉就记警告。
+        """
+        if not self.wait_until(self.has_claim, raise_if_not_found=False, time_out=1.5):
+            return False
+        self.sleep(0.5)
+        for attempt in range(2):
             self.send_key('esc')
             self.sleep(0.5)
-            logger.info(f"handle_claim_button found a claim reward")
-            return True
+            if not self.has_claim():
+                logger.info('handle_claim_button found a claim reward, esc closed it')
+                return True
+            logger.info(f'handle_claim_button: esc 之后领取弹窗还在, 再按一次 ({attempt + 1}/2)')
+            self.sleep(0.3)
+        logger.warning('handle_claim_button: 领取弹窗 ESC 两次仍未关掉')
+        return True
 
     def has_claim_stamina(self):
         return not self.in_team()[0] and self.find_one('claim_stamina_sign')
@@ -3334,7 +3348,7 @@ class BaseWWTask(BaseTask):
                 self.sleep(0.5)
             self._touch_click_box(box, after_sleep=1.5)
             ready = self.wait_until(
-                lambda: self.find_book_text(('梦魇',), box=BOOK_LIST_SEARCH_BOX),
+                lambda: self.find_book_text(BOOK_SUB_TAB_TEXTS['mengyan'], box=BOOK_LIST_SEARCH_BOX),
                 time_out=5, settle_time=0.5)
             if ready is not None:
                 return True

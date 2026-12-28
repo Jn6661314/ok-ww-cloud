@@ -668,7 +668,7 @@ config = {
         # 配置备份/迁移已内嵌到「设置」页（可搜索），不再单独注册「游戏」分组页签，
         # 避免同一个功能在两处重复出现。UserDataTab.UserDataActions 仍供设置页复用。
         # 自动打本页与深塔/矩阵/海墟任务改由 ok_import/ok_coco_battle 插件注册；
-        # 宿主不再直接注册，插件停用时任务与页签都不加载。
+        # 主主不再直接注册，插件停用时任务与页签都不加载。
         # 减特征设置：界面勾选框写 stealth_lite.json，重启生效（默认全关）
         ["src.gui.StealthLiteTab", "StealthLiteTab"],
     ],
@@ -834,3 +834,49 @@ config = {
     }
 
 }
+
+
+# ---------------------------------------------------------------------------
+# 单电脑双机 (Single-PC Dual Machine)
+#   主主电脑跑 tools/dualpc/host_screen_bridge.py 暴露主屏桥; 小虚拟机里的本程序
+#   读 configs/dualpc.json 决定是否切到「双机远程主屏」设备:
+#     {"enabled": true, "url": "http://192.168.x.1:8766", "token": "", "monitor": 0}
+#   也可以用环境变量 OKWW_REMOTE_DESKTOP=http://... 直接开启(优先于文件)。
+#   关闭时(无文件或 enabled=false)对原有逻辑零影响。
+# ---------------------------------------------------------------------------
+def _load_dualpc_config():
+    import json
+
+    data = {}
+    path = os.environ.get('OKWW_DUALPC_CONFIG') or os.path.join('configs', 'dualpc.json')
+    try:
+        if os.path.isfile(path):
+            with open(path, 'r', encoding='utf-8') as f:
+                data = json.load(f) or {}
+    except Exception as e:
+        logger.warning(f'读取双机配置失败 {path}: {e}')
+        data = {}
+    env_url = os.environ.get('OKWW_REMOTE_DESKTOP')
+    if env_url:
+        data['url'] = env_url
+        data['enabled'] = True
+    config_out = {
+        'enabled': bool(data.get('enabled')),
+        'url': str(data.get('url') or '').strip(),
+        'token': str(data.get('token') or ''),
+        'monitor': int(data.get('monitor') or 0),
+        'timeout': float(data.get('timeout') or 5.0),
+        'jpeg_quality': int(data.get('jpeg_quality') or 85),
+    }
+    if config_out['enabled'] and config_out['url']:
+        # 双机模式: 游戏在主主上跑, 本机(虚拟机)不要尝试启动鸣潮客户端。
+        windows_cfg = config.get('windows')
+        if isinstance(windows_cfg, dict):
+            windows_cfg['start_exe'] = False
+        logger.info(f'单电脑双机已开启: 主主主屏桥 {config_out["url"]}')
+    else:
+        config_out['enabled'] = False
+    return config_out
+
+
+config['remote_desktop'] = _load_dualpc_config()

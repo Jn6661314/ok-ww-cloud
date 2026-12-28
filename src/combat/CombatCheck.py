@@ -67,6 +67,11 @@ ANDROID_RETARGET_TIMEOUT = 8    # 无血条时重锁定耐心 3 -> 8 秒
 ANDROID_RETARGET_RETRY = 6      # 重锁定失败后先重试一次再退出战斗
 ANDROID_NO_ENEMY_EXIT = 4.0     # 连续无敌人退出窗口 2 -> 4 秒
 ANDROID_FRAME_DEAD_MAX = 20     # 整帧全黑(抓屏故障)最多坚持秒数, 超过走正常判定
+# 投屏脱战前多确认几次: 击杀后血条确实会消失, 但大招特效/波次切换那几帧里
+# 血条、锁定、boss 名字条会一起漏检, 一次确认就收工会把"还有 30% 血的 BOSS"
+# 判成打完了(实测 run10)。3 次 1.2 秒 = 最多多等 3.6 秒, 代价很小。
+PHONE_MIRROR_GIVEUP_CONFIRM_TRIES = 3
+PHONE_MIRROR_GIVEUP_CONFIRM_INTERVAL = 1.2
 # ---- 顶部 boss 名字条兜底(辅助证据, 不是找怪的判据) ----
 # 场景: 云游戏里中键丢包 -> 只按一次就以为"锁上了", 而 has_target 读的是锁定金圈,
 # 于是金圈不来、红血条又被技能特效/串流压缩盖住(has_health_bar 还要求恰好 1 块),
@@ -92,6 +97,34 @@ BOSS_BANNER_INTERVAL = 2.0
 # 上限: 只有名字条一项证据时最多续命这么久, 之后照常脱战 —— 防止某个常驻 UI
 # 文字把战斗判据永远撑住(表现为怪死了也不去拾取)。
 BOSS_BANNER_MAX_HOLD = 20.0
+
+# ---------------------------------------------------------------------------
+# 顶部 Boss 名字 OCR (反色兜底)
+# 实机反馈: 名字是纯白字, 背景花点一多正常 OCR 就整条读不出来("丢判断")。
+# 方案: 先正常读; 读到的有效字符太少(< BOSS_NAME_OCR_MIN_CHARS)就把同一块
+# 裁图反色(白字→黑字)再读一遍, 取字符更多的那份当结果。正常读得到时零额外开销,
+# 反色只作兜底, 不参与进战/找怪, 只用来给 check_boss_name / 等首领出现提供文字证据。
+# ---------------------------------------------------------------------------
+BOSS_NAME_OCR_BOX = (1269 / 3840, 10 / 2160, 2533 / 3840, 140 / 2160)
+BOSS_NAME_OCR_MIN_CHARS = 2
+
+
+def _invert_for_ocr(image):
+    """OCR 反色预处理: 白字→黑字, 亮花背景→暗背景, 提高纯白字识别率。"""
+    if image is None:
+        return image
+    return 255 - image
+
+
+def ocr_text_chars(texts):
+    """OCR 文本框列表里的有效字符数(去空白)。"""
+    total = 0
+    for box in texts or []:
+        name = getattr(box, 'name', None)
+        if name is None and isinstance(box, str):
+            name = box
+        total += len(str(name or '').strip())
+    return total
 
 
 class CombatCheck(BaseWWTask):
@@ -599,10 +632,26 @@ class CombatCheck(BaseWWTask):
             if getattr(getattr(self, 'touch', None), 'is_phone_mirror', False) is True:
                 # 手游击杀后血条会消失, 但波次切换/敌人潜地/解放特效期间血条也会
                 # 短暂不可见。投屏没有锁定图标可读, 只能多等一会儿再确认一次。
-                self.sleep(2.0)
-                if self.has_health_bar() or self.target_visible():
-                    logger.debug('phone mirror retarget retry succeeded')
+                # 实测(2026-12-28 run10): 二段大特效那几帧里血条/锁定/boss 名字条
+                # 会同时漏检, 原来只确认一次(2 秒)就直接脱战 —— BOSS 还有约 30% 血
+                # 却被判"打完了", 脚本收工走人, 留在原地的角色随后被打死, 用户看到
+                # 的就是"自动战斗打得赢却老是输"。改成连读 3 次, 任意一次读到
+                # 血条/目标/boss 名字条就继续打。
+                kept = False
+                for retry in range(PHONE_MIRROR_GIVEUP_CONFIRM_TRIES):
+                    self.sleep(PHONE_MIRROR_GIVEUP_CONFIRM_INTERVAL)
+                    if self.has_health_bar() or self.target_visible():
+                        logger.debug(f'phone mirror retarget retry {retry} succeeded')
+                        kept = True
+                        break
+                    if self.boss_banner_present():
+                        logger.info(f'phone mirror retarget retry {retry}: boss banner still there, keep fighting')
+                        kept = True
+                        break
+                if kept:
+                    self.reset_no_enemy_timers()
                     return self.scene.set_in_combat()
+                logger.info('phone mirror: 连续确认都没有敌人, 结束战斗')
             if self.is_adb():
                 # 一次失败不直接退出: 重试一轮, 避免血条短暂消失误判结束战斗。
                 self.sleep(1.5)
@@ -1076,6 +1125,27 @@ class CombatCheck(BaseWWTask):
                     logger.error(f'keep_boss_text_white cant find text with the correct color')
                     return None, 0
         return cropped, mask
+
+    def ocr_boss_name(self, box=None):
+        """读顶部首领名字条: 正常 OCR 读不到字时反色兜底再读一遍。
+
+        名字是纯白字, 花背景/亮背景一多正常 OCR 经常整条读不出来。先正常读;
+        有效字符 < BOSS_NAME_OCR_MIN_CHARS 才把同一块裁图反色(frame_processor)
+        再读一遍, 取字符更多的结果。正常读得到时不发起第二次 OCR。
+        """
+        if box is None:
+            box = self.box_of_screen(*BOSS_NAME_OCR_BOX, hcenter=True)
+        texts = self.ocr(box=box, target_height=540, name='boss_lv_text') or []
+        chars = ocr_text_chars(texts)
+        if chars >= BOSS_NAME_OCR_MIN_CHARS:
+            return texts
+        inverted = self.ocr(box=box, target_height=540, name='boss_lv_text',
+                            frame_processor=_invert_for_ocr) or []
+        inv_chars = ocr_text_chars(inverted)
+        if inv_chars > chars:
+            logger.info(f'boss name OCR: 正常读到 {chars} 字, 反色兜底读到 {inv_chars} 字')
+            return inverted
+        return texts
 
 
 count_down_re = re.compile(r'\d\d')

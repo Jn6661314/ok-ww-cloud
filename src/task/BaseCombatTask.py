@@ -48,6 +48,21 @@ PHONE_MIRROR_LIB_ANIM_WAIT = 1.2
 # 实测单场战斗 12 次切人累计 87 秒(约 41% 时间在等识别, 期间零输出), 表现为
 # "打得动但 Boss 血条不动"。超过该秒数就放弃这次切人, 留在当前角色继续输出。
 PHONE_MIRROR_SWITCH_BUDGET = 3.5
+# 切人熔断: 队伍栏头像识别在投屏下极不稳定(实测一场战斗 28 次"队伍栏未识别"),
+# 每次失败的切人仍要花 1~3.5 秒重试, 期间一次普攻都没有 —— 三分钟战斗里
+# 85 秒(46%)耗在切人上, 表现就是"角色站着不动, 打不赢"。
+# 连续失败到该次数就熔断一段时间: 不切人, 留在场上把连招打完。
+PHONE_MIRROR_SWITCH_FUSE_FAILS = 2
+PHONE_MIRROR_SWITCH_FUSE_SECONDS = 8.0
+# 熔断/放弃切人时这一轮输出打多久: 要够长才打得出伤害, 又不能长到漏判脱战。
+PHONE_MIRROR_FUSE_ATTACK_SECONDS = 1.2
+# 无 intro 时投屏下的辅助冷却: 手游画面读不到协奏环 -> 辅助永远"没上 buff",
+# 选人逻辑就会 main dps <-> 辅助 1.5~2 秒一次地横跳, 主 DPS 根本留不住场。
+# 同一辅助在该秒数内最多被切进去一次, 其余时间留在主 DPS 上输出。
+PHONE_MIRROR_UNBUFFED_SUPPORT_COOLDOWN = 6.0
+# 投屏读队伍栏要做多帧重试: 战场特效/伤害数字经常盖住待命头像, 单帧失败率极高。
+PHONE_MIRROR_TEAM_READ_TRIES = 3
+PHONE_MIRROR_TEAM_READ_INTERVAL = 0.12
 
 
 class NotInCombatException(Exception):
@@ -886,6 +901,8 @@ class BaseCombatTask(CombatCheck):
             self.load_chars()
             self.switch_healer()
         self.info['Combat Count'] = self.info.get('Combat Count', 0) + 1
+        # 每场战斗重新计切人失败次数: 上一场残留的熔断不该带进下一场。
+        self._pm_switch_fuse_reset()
         try:
             # 战斗期间才给浏览器按键连发(修"掉包")，见 src/browser_key_repeat.py。
             # 只包住真正的战斗循环: 等待/收尾阶段的按键仍单发, 免得切人键连切两人。
@@ -902,6 +919,26 @@ class BaseCombatTask(CombatCheck):
         self.wait_in_team_and_world(time_out=10, raise_if_not_found=False)
         return result
 
+    def _handle_revive_popup_in_combat(self):
+        """战斗循环里发现「选择复苏物品」弹窗就点确认。
+
+        实测(2026-12-28 run8): 队友倒下弹出该框后, 战斗循环还在 while
+        self.in_combat() 里转, 但没有任何一步去接这个框 —— 画面里 BOSS 血条
+        一分钟不动, 最后 CombatCheck 判 boss banner held too long (48.7s),
+        直接把这一轮当"打完了"退出(实际是团灭)。点确认 = 用复苏道具把人拉起来,
+        比空等/退出划算得多。
+        """
+        now = time.time()
+        if now - (getattr(self, '_revive_popup_checked_at', 0.0) or 0.0) < 0.5:
+            return False
+        self._revive_popup_checked_at = now
+        if not self.find_one('revive_confirm_hcenter_vcenter', threshold=0.8):
+            return False
+        logger.info('combat loop: 检测到复苏弹窗, 点确认复活继续打')
+        self.close_revive_popup()
+        self.sleep(0.5)
+        return True
+
     def _combat_loop(self):
         """战斗主循环（原 combat_once 的内层 while，拆出来便于包按键连发作用域）。"""
         if self.combat_axis_enabled():
@@ -915,28 +952,62 @@ class BaseCombatTask(CombatCheck):
             except Exception as error:
                 # 排轴本身出错不能把整场战斗赔进去：记一行日志，回退到角色脚本继续打
                 logger.warning(f'排轴战斗异常，回退角色脚本: {error}', exc_info=True)
-        while self.in_combat():
-            logger.debug(f'combat_once loop {self.chars}')
-            current_char = self.get_current_char()
-            if current_char is None:
-                # 角色对象还没就绪(安卓端偶发 load_chars 尚未标记当前角色),
-                # 重新加载一次再试, 不要直接 .perform() 抛 AttributeError 打断战斗。
-                self.log_warning('combat_once: no current char, reload chars and retry')
-                self.load_chars()
-                self.sleep(0.1)
-                continue
-            if _is_phone_mirror(self):
-                self.phone_mirror_try_liberation()
-            current_char.perform()
-        self._revive_popup_after_combat()
+        while True:
+            while self.in_combat():
+                if self._handle_revive_popup_in_combat():
+                    continue
+                logger.debug(f'combat_once loop {self.chars}')
+                current_char = self.get_current_char()
+                if current_char is None:
+                    # 角色对象还没就绪(安卓端偶发 load_chars 尚未标记当前角色),
+                    # 重新加载一次再试, 不要直接 .perform() 抛 AttributeError 打断战斗。
+                    self.log_warning('combat_once: no current char, reload chars and retry')
+                    self.load_chars()
+                    self.sleep(0.1)
+                    continue
+                if _is_phone_mirror(self):
+                    self.phone_mirror_try_liberation()
+                current_char.perform()
+            # 战斗循环退出后再看一眼复苏弹窗: 投屏下队友倒下时队伍 HUD 还在,
+            # 老逻辑的 not in_team() 条件永远不成立 -> 弹窗没人接, 30 秒后挑战失败。
+            if not self._revive_popup_after_combat():
+                break
+            # 点确认复活成功: 等战斗判定重新成立(复活有 1~2 秒起身动画), 再接着打
+            resumed = False
+            for _ in range(16):
+                if self.in_combat():
+                    resumed = True
+                    break
+                self.sleep(0.5)
+            if not resumed:
+                break
 
     def _revive_popup_after_combat(self):
+        """战斗循环结束后处理复苏弹窗。
+
+        Returns:
+            bool: True 表示弹窗还在且已经点掉(角色已被复活, 应该继续打);
+                  False 表示没有弹窗, 这一场确实结束了。
+        """
         # v3.8.19: 复活弹窗交给刷声骸任务处理, 别在战斗里误判成脱战。
         revive_popup = 'revive_confirm_hcenter_vcenter'
-        if self.find_one(revive_popup, threshold=0.8) and not self.in_team()[0]:
+        if not self.find_one(revive_popup, threshold=0.8):
+            return False
+        if _is_phone_mirror(self):
+            # 投屏(手游)里"选择复苏物品"是黑底白字确认框, 队伍 HUD 不会被收起来,
+            # in_team() 仍是 True; 原来那句 `and not self.in_team()[0]` 导致永远进不去,
+            # 弹窗一直挂着 -> 角色躺尸 -> 挑战失败(用户看到的"打不赢")。
+            self.next_frame()
+            if not self.find_one(revive_popup, threshold=0.8):
+                return False
+            logger.info('combat end: 投屏检测到复苏弹窗, 点确认复活继续打')
+            self.close_revive_popup()
+            return True
+        if not self.in_team()[0]:
             self.next_frame()
             if self.find_one(revive_popup, threshold=0.8) and not self.in_team()[0]:
                 self.raise_not_in_combat('combat_once ended with revive popup')
+        return False
 
     # ---------------- 排轴（战斗时间轴）模式 ----------------
     def combat_axis_enabled(self):
@@ -1213,6 +1284,16 @@ class BaseCombatTask(CombatCheck):
 
         chain_limited = self._support_chain_limit_reached(current_char)
         target = self._choose_switch_target_by_buff_time(current_char, candidates)
+        if (_is_phone_mirror(self) and target != current_char and not target.is_main_dps
+                and not target.has_buff()):
+            # 投屏画面读不到协奏环 -> 辅助永远"没上 buff", 选人逻辑会在
+            # 主 DPS <-> 无 buff 辅助之间 1.5~2 秒一次横跳(run5 实测 31 次切人,
+            # 85 秒耗在切人上), 主 DPS 根本留不住场。同一辅助冷却期内不再被切进去。
+            since = time.time() - (getattr(target, 'last_switch_in_time', 0) or 0)
+            if since < PHONE_MIRROR_UNBUFFED_SUPPORT_COOLDOWN:
+                return self._log_switch_choice(
+                    current_char, current_char, has_intro,
+                    f'phone_mirror_support_cooldown_keep_field({target} {since:.1f}s)')
         if chain_limited and target.is_main_dps:
             reason = 'support_chain_limit_return_to_main_dps'
         elif target != current_char and not target.is_main_dps and not target.has_buff():
@@ -1236,6 +1317,52 @@ class BaseCombatTask(CombatCheck):
             return False
         return True
 
+    def _pm_switch_fused(self):
+        """投屏切人熔断中? 熔断期间一律不切人, 留在场上输出。"""
+        return time.time() < (getattr(self, '_pm_switch_fuse_until', 0.0) or 0.0)
+
+    def _pm_switch_fuse_hit(self, reason):
+        """记一次切人失败; 连续失败到阈值就熔断一段时间。"""
+        streak = (getattr(self, '_pm_switch_fail_streak', 0) or 0) + 1
+        self._pm_switch_fail_streak = streak
+        if streak < PHONE_MIRROR_SWITCH_FUSE_FAILS:
+            return
+        self._pm_switch_fail_streak = 0
+        self._pm_switch_fuse_until = time.time() + PHONE_MIRROR_SWITCH_FUSE_SECONDS
+        logger.warning(f'手机投屏: 连续 {streak} 次切人失败({reason}), 熔断 '
+                       f'{PHONE_MIRROR_SWITCH_FUSE_SECONDS}s 不切人, 留在场上把连招打完')
+
+    def _pm_switch_fuse_reset(self):
+        """切人成功: 失败计数与熔断一起清掉。"""
+        self._pm_switch_fail_streak = 0
+        self._pm_switch_fuse_until = 0.0
+
+    def _pm_switch_target_readable(self):
+        """投屏切人前先确认队伍栏读得出当前出战角色。
+
+        读不出还硬切, 只能盲按固定键位(键 1/2 是固定屏幕点, 谁站在那儿就切到谁),
+        切完又没法复核, 脚本只好把下标改成目标角色 —— 之后就拿错角色的连招轴
+        打怪, 用户看到的就是"角色代码不匹配、像在乱打"。
+        返回 (是否可读, 原因)。
+        """
+        # 实战画面里待命头像经常被伤害数字/特效/技能动画盖住, 单帧几乎必然失败
+        # (run9/run10 日志: "可见 1 人"/"头像都认不出" 占了绝大多数)。多抓几帧
+        # 重试能显著提高可读率 —— 只要有一帧认全就够切人用, 代价是几十毫秒。
+        last_reason = '队伍栏未识别出当前角色'
+        for attempt in range(PHONE_MIRROR_TEAM_READ_TRIES):
+            try:
+                state = self.android_team_state(allow_learn=False)
+            except Exception as e:
+                last_reason = f'读队伍栏失败 {e}'
+                state = {}
+            if state.get('current_index') is not None:
+                return True, 'ok'
+            last_reason = state.get('reason') or last_reason
+            if attempt + 1 < PHONE_MIRROR_TEAM_READ_TRIES:
+                self.next_frame()
+                self.sleep(PHONE_MIRROR_TEAM_READ_INTERVAL)
+        return False, last_reason
+
     def switch_next_char(self, current_char, post_action=None, free_intro=False, target_low_con=False):
         """切换到下一个最优角色。
 
@@ -1251,6 +1378,11 @@ class BaseCombatTask(CombatCheck):
             if getattr(self, 'in_liberation', False):
                 logger.info('switch_next_char(phone mirror): 大招动画中，等结束再切人')
                 self.phone_mirror_wait_liberation_end()
+            if self._pm_switch_fused():
+                # 刚连着切人失败过: 这段时间不切人, 把当前角色的连招打完再试。
+                logger.debug('switch_next_char(phone mirror): 切人熔断中, 留在场上输出')
+                current_char.continues_normal_attack(PHONE_MIRROR_FUSE_ATTACK_SECONDS)
+                return
         has_intro = free_intro
         current_con = 0
         self.update_lib_portrait_icon()
@@ -1281,6 +1413,22 @@ class BaseCombatTask(CombatCheck):
             logger.warning(f"{current_char} can't find next char to switch to, performing too fast add a normal attack")
             current_char.continues_normal_attack(0.2)
             return
+        if (not has_intro and _is_phone_mirror(self)
+                and not switch_to.is_main_dps and not switch_to.is_sub_dps):
+            readable, why = self._pm_switch_target_readable()
+            if not readable:
+                # 切辅助/治疗时, 队伍栏读不出当前出战角色就只能盲按固定键位:
+                # 键 1/2 是固定屏幕点, 谁站在那儿就切到谁, 切完也没法复核 ->
+                # 后面拿错角色的连招轴打怪。这种"为了上 buff 而盲切"的收益是负的,
+                # 宁可这一轮不切人。
+                # 切回主 DPS / 副 DPS 不放这个门禁: 那时留在治疗身上才是最亏的
+                # (实测卡在维里奈身上整场不放输出), 盲切过去就算落错人也是输出了的
+                # 角色, 等队伍栏认出来再纠正下标。
+                logger.info(f'switch_next_char(phone mirror): 队伍栏认不出当前角色({why}), '
+                            f'本次不切辅助, 留在 {current_char} 继续输出')
+                self._pm_switch_fuse_hit(f'队伍栏不可读: {why}')
+                current_char.continues_normal_attack(PHONE_MIRROR_FUSE_ATTACK_SECONDS)
+                return
         self._apply_intro_flags(current_char, switch_to, has_intro)
         logger.info(
             f'switch_next_char {current_char}({current_char.char_type}) -> {switch_to}({switch_to.char_type}) '
@@ -1300,7 +1448,8 @@ class BaseCombatTask(CombatCheck):
                 logger.warning(
                     f'switch_next_char(phone mirror): 切人超预算 {PHONE_MIRROR_SWITCH_BUDGET}s 仍未切到 '
                     f'{switch_to}, 放弃本次切人, 留在 {current_char} 继续输出')
-                current_char.continues_normal_attack(0.25)
+                self._pm_switch_fuse_hit('切人超预算')
+                current_char.continues_normal_attack(0.6)
                 return
             in_team, current_index, _ = self.in_team()
             already_switched = in_team and current_index == switch_to.index
@@ -1386,6 +1535,16 @@ class BaseCombatTask(CombatCheck):
                             logger.warning(
                                 f'switch_next_char(android): 切人键 {switch_key} 没发出去, '
                                 f'不推进当前角色下标(仍是 {getattr(self, "_android_current_index", 0)})')
+                            if _is_phone_mirror(self):
+                                # 键位被校准到和别人的头像重合时输入层会直接拒发
+                                # (见 phone_mirror_desktop._switch_key_blocked)。
+                                # 再循环下去只是把 3.5 秒预算耗完, 期间零输出,
+                                # 所以立刻放弃这次切人, 留在场上打。
+                                logger.warning('switch_next_char(phone mirror): 切人键不可用'
+                                               '(校准重合/未校准), 放弃本次切人')
+                                self._pm_switch_fuse_hit('切人键不可用')
+                                current_char.continues_normal_attack(0.6)
+                                return
                             continue
                         # 发出去也要验: 键位映射是按编队推导的, 两个键可能落在同一个
                         # 头像上, 发成功不等于切成功。验不过就换另一颗键, 不推进下标。
@@ -1437,6 +1596,7 @@ class BaseCombatTask(CombatCheck):
                     self.raise_not_in_combat('failed switch chars')
             else:
                 self.in_liberation = False
+                self._pm_switch_fuse_reset()
                 if not has_intro:
                     current_char.f_break(check_f_on_switch=True)
                 current_char.switch_out(con_full=has_intro)

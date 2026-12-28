@@ -18,11 +18,27 @@ from src.task.BaseWWTask import FIELD_BOSS_COUNT, RECHALLENGE_TEXT, TEAM_SCREEN_
 from src.task.WWOneTimeTask import WWOneTimeTask
 from ok import find_boxes_by_name
 from src.combat.lock_settings import apply_lock_settings
+from src.combat.CombatCheck import BOSS_NAME_OCR_BOX, BOSS_NAME_OCR_MIN_CHARS, ocr_text_chars
 from src.task.task_icons import task_icon
 
 logger = Logger.get_logger(__name__)
 DIRECT_REALM = object()
 DIRECT_WORLD = object()
+
+# ---------------------------------------------------------------------------
+# #1992 快速流程 + 失误判断 (只取有界、可回退的部分)
+# ---------------------------------------------------------------------------
+# 等首领名字条 / 战斗判据出现的上限(秒)。名字条一出就能进战, 不用干等固定秒数;
+# 读不到名字条(纯白字被花背景吃掉)时到头会自动回退原来的 wait_combat_time 兜底。
+BOSS_APPEAR_TIMEOUT = 20
+BOSS_APPEAR_POLL_INTERVAL = 1.0
+# 点「重新挑战」后多久复查一次按钮还在不在(秒)。
+RECHALLENGE_CHECK_INTERVAL = 0.8
+# 每组重试次数(同一次状态里按钮一直挂着就补点), 以及最多容错几组。
+RECHALLENGE_RETRIES_PER_GROUP = 2
+RECHALLENGE_MAX_FAILED_GROUPS = 3
+# 连续确认几次「按钮已消失」才算点击生效(云游戏单帧抖动/转场黑屏会误判消失)。
+RECHALLENGE_VANISH_CONFIRMS = 2
 
 
 class RealmRestartError(WaitFailedException):
@@ -52,6 +68,8 @@ PHONE_MIRROR_MINIMAP_CLICK = (0.103, 0.141)
 #     2026-12-15 实机标定：2560x1494 客户区的 (2379,960) → 画面区 (0.933,0.685)。
 PHONE_MIRROR_MAP_ZOOM_OUT_CLICK = (0.933, 0.685)
 PHONE_MIRROR_MAP_ZOOM_RETRIES = 4
+# 投屏下 find_echos(YOLO) 命中后隔这么久复检一次, 防技能特效/闪光单帧误报脱战。
+PHONE_ECHO_CONFIRM_DELAY = 0.6
 
 # 投屏地图上的首领徽章 = 白色描边 + 暗色内芯 + 白色怪物剪影。
 # 实机 2026-12-15 抓帧：无音区是六边形徽章(46x52)，凝滞虚影是菱形(48x47)，
@@ -135,7 +153,7 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         self.boss_list = ['Other', 'Hyvatia', 'Fallacy of No Return', 'Sentry Construct', 'Lorelei', 'Lioness of Glory',
                           'Nightmare: Hecate', 'Fenrico', 'Nameless Explorer']
         self.config_type['Boss'] = {'type': "drop_down", 'options': self.boss_list}
-        self.combat_end_condition = self.find_echos
+        self.combat_end_condition = self.combat_end_condition_echo_found
         self.total_weekly_number = len(boss_picker.NAMES[boss_picker.WEEKLY])
         self.total_boss_number = FIELD_BOSS_COUNT
         # F2 Nightmare Purification list: nightmare nests, then special nightmares
@@ -181,6 +199,37 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             return bool(getattr(getattr(self, 'touch', None), 'is_phone_mirror', False))
         except Exception:
             return False
+
+    def combat_end_condition_echo_found(self):
+        """场上出现声骸图标(YOLO) = 这一把打完了。
+
+        手机投屏下多加两道门禁(2026-12-28 run14: BOSS 还剩约 38% 血、顶部名字
+        条还挂着, 15:15:51 就判 `end condition reached` 提前脱战, 脚本收工走
+        人, 角色留在原地被 BOSS 打死):
+
+        1. 顶部 BOSS 名字条还像字 -> 不算打完(直接读 `_boss_banner_metrics`,
+           不受「顶部Boss文字兜底」开关影响);
+        2. 单帧命中不算, 隔 PHONE_ECHO_CONFIRM_DELAY 秒再抓一帧仍然有才算 ——
+           金色技能特效/掉落闪光一闪就没了, 真掉在地上的声骸会一直亮着。
+
+        PC/云游戏不受影响, 保持官方原判据。
+        """
+        found = self.find_echos()
+        if not found or not self._is_phone_mirror():
+            return found
+        try:
+            if self.boss_banner_is_text(self._boss_banner_metrics()):
+                self.log_info('手机投屏: 看到疑似声骸但 BOSS 名字条还在, 不算战斗结束')
+                return []
+        except Exception as e:
+            self.log_debug(f'boss banner metrics failed: {e}')
+        self.sleep(PHONE_ECHO_CONFIRM_DELAY)
+        self.next_frame()
+        again = self.find_echos()
+        if not again:
+            self.log_info('手机投屏: 上一帧疑似声骸是特效误报(复检已消失), 继续战斗')
+            return []
+        return again
 
     def open_map(self):
         """打开大地图。PC/云游戏用 M 键（原逻辑）；手机投屏点左上角小地图。
@@ -510,9 +559,11 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
 
                 self.sleep(self.combat_wait_time)
                 self.log_info(self.tr('combat_wait_time: {combat_wait_time}').format(combat_wait_time=self.combat_wait_time))
-                self.check_boss_name()
-
-                self.combat_once(wait_combat_time=5, raise_if_not_found=False)
+                # #1992 快速流程: 首领名字条/战斗判据一成立就进战, 不用干等固定 5 秒;
+                # 名字条读不出来时最多等到 BOSS_APPEAR_TIMEOUT, 返回 False 后照旧用
+                # wait_combat_time=5 兜底, 不会把一轮战斗丢掉。
+                appeared = self.wait_for_boss_appearance()
+                self.combat_once(wait_combat_time=0.1 if appeared else 5, raise_if_not_found=False)
 
                 if self.skip_echo_absorb:
                     # 「刷4C不自动吸收声骸」: 打完只把视角回正, 不找也不点「吸收」。
@@ -645,6 +696,47 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         if allow_realm and self.in_realm() and self.in_team()[0]:
             return 'realm'
 
+    def click_rechallenge_and_wait(self, button):
+        """点「重新挑战」并确认点击真的生效 (#1992 失误判断)。
+
+        云游戏丢输入很常见: 点了一下按钮还挂着, 旧流程直接 wait_in_team_and_world(120)
+        干等两分钟超时。这里每 RECHALLENGE_CHECK_INTERVAL 秒复查一次按钮还在不在:
+        - 连续 RECHALLENGE_VANISH_CONFIRMS 次看不到按钮 → 生效, 返回 True;
+        - 按钮还在 → 补点(每组 RECHALLENGE_RETRIES_PER_GROUP 次);
+        - 连续 RECHALLENGE_MAX_FAILED_GROUPS 组都还在 → 返回 False, 交回调用方
+          (restart_in_realm 只记警告继续刷, 不再空等 120 秒)。
+        """
+        self.click(button, after_sleep=0)
+        vanish = 0
+        retries = 0
+        failed_groups = 0
+        while failed_groups < RECHALLENGE_MAX_FAILED_GROUPS:
+            self.sleep(RECHALLENGE_CHECK_INTERVAL)
+            still = self.realm_restart_state(allow_realm=False)
+            box = still if still and not isinstance(still, str) else None
+            if box is None:
+                vanish += 1
+                self.log_info(self.tr('rechallenge click: button gone {vanish}/{total}').format(
+                    vanish=vanish, total=RECHALLENGE_VANISH_CONFIRMS))
+                if vanish >= RECHALLENGE_VANISH_CONFIRMS:
+                    return True
+                continue
+            vanish = 0
+            if retries < RECHALLENGE_RETRIES_PER_GROUP:
+                retries += 1
+                self.log_info(self.tr('rechallenge click: button still there, retry {retries}/{total}').format(
+                    retries=retries, total=RECHALLENGE_RETRIES_PER_GROUP))
+                self.click(box, after_sleep=0)
+                continue
+            failed_groups += 1
+            self.log_info(self.tr('rechallenge click: group failed {groups}/{total}').format(
+                groups=failed_groups, total=RECHALLENGE_MAX_FAILED_GROUPS))
+            if failed_groups >= RECHALLENGE_MAX_FAILED_GROUPS:
+                return False
+            retries = 0
+            self.click(box, after_sleep=0)
+        return False
+
     def restart_in_realm(self):
         """进本后断线/卡住时，显式识别"重新挑战"并重进本；验证失败就停 (#1649)。"""
         state = self.wait_until(self.realm_restart_state, time_out=30)
@@ -658,7 +750,11 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                 state = self.wait_until(self.realm_restart_state, time_out=30)
         if not state or state in ('world', 'realm'):
             raise RealmRestartError(self.tr('Could not verify the Rechallenge button. Stopped.'))
-        self.click(state, after_sleep=1)
+        if not self.click_rechallenge_and_wait(state):
+            # #1992: 补点几组都还停在原地, 不再空等 120 秒(以前会误报重进失败);
+            # 记警告交回主循环, 下一轮会重新识别状态并再点。
+            self.log_warning(self.tr('rechallenge click did not take effect, continue farming'))
+            return
         try:
             self.wait_in_team_and_world(time_out=120)
         except WaitFailedException as exc:
@@ -1403,12 +1499,17 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                                 click_after_delay=0.5, threshold=0.8)
 
     def check_boss_name(self):
+        """读顶部首领名字条，设置 aim_boss；读到有效文字(>=2 字)返回 True。
+
+        #121: 名字是纯白字，背景花点一多正常 OCR 会整条读不出来（“丢判断”）。
+        改走 ocr_boss_name()：正常读不到时反色兜底再读一遍，取字符更多的结果。
+        """
         # self.combat_wait_time = self.config.get("Combat Wait Time", 0)
         # self.set_night = self.config.get('Change Time to Night')
-        if self.game_lang != 'zh_CN':
-            return
-        texts = self.ocr(box=self.box_of_screen(1269 / 3840, 10 / 2160, 2533 / 3840, 140 / 2160, hcenter=True),
-                         target_height=540, name='boss_lv_text')
+        if getattr(self, 'game_lang', 'zh_CN') != 'zh_CN':
+            return False
+        texts = self.ocr_boss_name(box=self.box_of_screen(
+            *BOSS_NAME_OCR_BOX, hcenter=True))
         for key, value in self.boss_dict.items():
             s = value.get('name')
             fps_text = find_boxes_by_name(texts, re.compile(s, re.IGNORECASE))
@@ -1423,6 +1524,38 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             logger.info(f'combat with {self.aim_boss}')
         else:
             logger.info(f"boss_string is {find_boxes_by_name(texts, [re.compile(r'(?i)^L[Vv].*')])}")
+        return ocr_text_chars(texts) >= BOSS_NAME_OCR_MIN_CHARS
+
+    def wait_for_boss_appearance(self, time_out=BOSS_APPEAR_TIMEOUT):
+        """等首领名字条出现(或战斗判据成立)就立刻进战, 返回是否已确认可以开打。
+
+        #1992 快速流程里的核心提速点: 旧流程固定 sleep(combat_wait_time) 后再
+        combat_once(wait_combat_time=5)，名字条其实早就出来了还要干等。这里每秒看一次:
+        - self.in_combat() 成立(血条/锁定/自动索敌读到) → 顺手 check_boss_name 记下
+          是谁, 立刻返回 True;
+        - 名字条 OCR 读到 >=2 字 → 置 in_combat 返回 True;
+        - 读不到(纯白字被花背景吃掉) → 最多等 time_out 秒后返回 False, 调用方
+          退回原来的 wait_combat_time=5 兜底, 不会因为读不出名字把一轮战斗丢掉。
+        """
+        if getattr(self, 'game_lang', 'zh_CN') != 'zh_CN':
+            return False
+        started_at = time.monotonic()
+        deadline = started_at + max(0.0, float(time_out or 0))
+        while True:
+            if self.in_combat():
+                self.check_boss_name()
+                return True
+            if self.check_boss_name():
+                self._in_combat = True
+                scene = getattr(self, 'scene', None)
+                if scene is not None:
+                    scene.set_in_combat()
+                self.log_info(self.tr('boss name appeared, enter combat'))
+                return True
+            now = time.monotonic()
+            if now >= deadline:
+                return False
+            self.sleep(min(BOSS_APPEAR_POLL_INTERVAL, deadline - now))
 
 
 from ok import run_task

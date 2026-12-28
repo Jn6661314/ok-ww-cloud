@@ -57,6 +57,17 @@ try:
 except Exception:  # pragma: no cover - 只在旧版本目录里才会发生
     DesktopPhoneMirrorInteraction = None
 
+# 单电脑双机: 抓宿主主屏 + 向宿主注入键鼠(经 host_screen_bridge.py)。
+try:
+    from ok.device.capture_methods.remote_desktop import RemoteDesktopCaptureMethod
+except Exception:  # pragma: no cover
+    RemoteDesktopCaptureMethod = None
+
+try:
+    from ok.device.interaction_methods.remote_desktop import RemoteDesktopInteraction
+except Exception:  # pragma: no cover
+    RemoteDesktopInteraction = None
+
 # 安卓设备(真机/模拟器)启动流程里用 adb 拉起游戏的节流参数。
 # 模拟器开机后游戏不会自动运行, 需要显式发 LAUNCHER intent;
 # 而 do_start 在"等待设备就绪"的循环里会被反复调用, 所以两次拉起之间要留冷却。
@@ -129,6 +140,10 @@ class DeviceManager:
         # 点击直接变成手机上的触点(不再需要安装 NectarLink 桌面端)。
         self.phone_mirror_engine_mode = False
         self.phone_mirror_engine = None
+        # 单电脑双机: 虚拟机里的 ok-ww 通过宿主主屏桥(host_screen_bridge.py)
+        # 抓宿主主屏、向宿主注入键鼠。设备是 windows 伪设备, 不走窗口匹配。
+        self.remote_desktop_config = app_config.get('remote_desktop') or {}
+        self.remote_desktop_mode = bool(self.remote_desktop_config.get('enabled'))
         # 本次会话里用户是否明确选了云游戏。启动时 devices.json 里残留的
         # preferred=browser 不算 —— 那是上次退出时留下的状态, 不能让后台刷新
         # 一直守着它, 否则投屏窗口在线也刷不出"在线/选中"。
@@ -708,6 +723,32 @@ class DeviceManager:
         self.device_dict.update(pc_devices)
 
     def update_pc_device(self):
+        if getattr(self, 'remote_desktop_mode', False):
+            # 单电脑双机: 画面来自宿主主屏桥, 本机没有窗口; 同样造一个常驻伪设备。
+            imei = 'pc_remote_desktop'
+            width, height = 1920, 1080
+            try:
+                api = RemoteDesktopCaptureMethod(self.remote_desktop_config.get('url') or '',
+                                                 exit_event=self.exit_event,
+                                                 token=self.remote_desktop_config.get('token', ''),
+                                                 timeout=self.remote_desktop_config.get('timeout', 5.0))
+                info = api.info()
+                screen = (info or {}).get('screen') or {}
+                width = int(screen.get('width') or width)
+                height = int(screen.get('height') or height)
+                api.close()
+            except Exception as e:  # noqa: BLE001
+                logger.debug(f'双机远程主屏: 读取宿主主屏尺寸失败(用默认 {width}x{height}): {e}')
+            pc_device = {"address": "", "imei": imei, "device": "windows",
+                         "model": "", "nick": "双机远程主屏",
+                         "width": width, "height": height,
+                         "hwnd": "双机远程主屏", "capture": "windows",
+                         "connected": True, "full_path": "",
+                         "real_hwnd": 0, "exe": None,
+                         "remote_desktop": True,
+                         "resolution": f"{width}x{height}"}
+            self._replace_pc_devices({imei: pc_device})
+            return imei
         if getattr(self, 'phone_mirror_engine_mode', False):
             # 内置投屏引擎没有窗口, 但框架需要一个"设备"来挂抓屏和输入。
             imei = 'pc_phone_mirror'
@@ -989,7 +1030,8 @@ class DeviceManager:
         try:
             # 手机投屏只用投屏通道, 没有必要再花十几秒去连 ADB / 模拟器。
             if not (getattr(self, 'phone_mirror_mode', False)
-                    or getattr(self, 'phone_mirror_engine_mode', False)):
+                    or getattr(self, 'phone_mirror_engine_mode', False)
+                    or getattr(self, 'remote_desktop_mode', False)):
                 self.refresh_emulators(current)
                 self.refresh_phones(current)
         except Exception as e:
@@ -1245,6 +1287,8 @@ class DeviceManager:
         """
         if getattr(self, 'phone_mirror_mode', False) or getattr(self, 'phone_mirror_engine_mode', False):
             return False
+        if getattr(self, 'remote_desktop_mode', False):
+            return False
         preferred = self.get_preferred_device()
         return (bool(getattr(self, 'child_session_config', None)) and preferred is not None
                 and preferred.get('device') == 'windows'
@@ -1301,6 +1345,8 @@ class DeviceManager:
             return []
         kind = device.get('device')
         if kind == 'windows':
+            if getattr(self, 'remote_desktop_mode', False):
+                return ['RemoteDesktop']
             configured = (self.windows_capture_config or {}).get('capture_method', [])
             methods = configured if isinstance(configured, list) else [configured]
             return [method_name(item) for item in (methods or ['windows']) if item]
@@ -1328,6 +1374,8 @@ class DeviceManager:
             return []
         kind = device.get('device')
         if kind == 'windows':
+            if getattr(self, 'remote_desktop_mode', False):
+                return ['RemoteDesktop']
             configured = (self.windows_capture_config or {}).get('interaction', [])
             methods = configured if isinstance(configured, list) else [configured]
             # The ChildSession capture only works with the ChildSession interaction, and
@@ -1416,6 +1464,9 @@ class DeviceManager:
             self.hwnd_window.update_window(title, exe, frame_width, frame_height, player_id, hwnd_class, top_hwnd_class)
 
     def use_windows_capture(self):
+        if getattr(self, 'remote_desktop_mode', False):
+            self._use_remote_desktop_capture()
+            return
         if getattr(self, 'phone_mirror_engine_mode', False):
             self._use_phone_mirror_engine_capture()
         selected_method = self._active_capture()
@@ -1447,6 +1498,30 @@ class DeviceManager:
             logger.info(f'capture method {type(self.capture_method)}')
             if self.interaction:
                 self.interaction.capture = self.capture_method
+
+    def _use_remote_desktop_capture(self):
+        """单电脑双机: 抓宿主主屏 + 向宿主注入键鼠 (host_screen_bridge.py)。"""
+        cfg = self.remote_desktop_config or {}
+        url = (cfg.get('url') or '').rstrip('/')
+        old = self.capture_method
+        if (isinstance(old, RemoteDesktopCaptureMethod) and old.base_url == url
+                and getattr(self, 'remote_desktop_interaction', None) is not None):
+            self.interaction = self.remote_desktop_interaction
+            self.interaction.capture = old
+            return
+        if old is not None:
+            try:
+                old.close()
+            except Exception:
+                pass
+        self.capture_method = RemoteDesktopCaptureMethod(
+            url, exit_event=self.exit_event, token=cfg.get('token', ''),
+            timeout=cfg.get('timeout', 5.0), monitor=cfg.get('monitor', 0),
+            jpeg_quality=cfg.get('jpeg_quality', 85))
+        self.remote_desktop_interaction = RemoteDesktopInteraction(
+            self.capture_method, token=cfg.get('token', ''), timeout=cfg.get('timeout', 5.0))
+        self.interaction = self.remote_desktop_interaction
+        logger.info(f'单电脑双机: 采集/操作 = RemoteDesktop → {url or "(未配置 url)"}')
 
     def _use_phone_mirror_engine_capture(self):
         """内置投屏引擎: 画面从本机 socket 收, 不抓窗口。"""
@@ -1558,7 +1633,12 @@ class DeviceManager:
                 communicate.adb_devices.emit(True)
             return
 
-        if preferred['device'] == 'windows':
+        if preferred['device'] == 'windows' and getattr(self, 'remote_desktop_mode', False):
+            # 单电脑双机: 没有本机窗口要定位/裁剪, 直接上宿主主屏桥。
+            self.use_windows_capture()
+            preferred['connected'] = bool(
+                self.capture_method is not None and self.capture_method.connected())
+        elif preferred['device'] == 'windows':
             title = self.windows_capture_config.get('title')
             exe = self.windows_capture_config.get('exe')
             if not exe and not title and preferred.get('real_hwnd'):
