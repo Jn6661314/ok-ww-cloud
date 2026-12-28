@@ -15,6 +15,10 @@ class FakeFarmEchoTask:
     farm_once = FarmEchoTask.farm_once
     incr_drop = BaseWWTask.incr_drop
 
+    def cloud_auto_restart_enabled(self):
+        # run() 先问云游戏自动重启开关；这里当纯本地跑，走原有的弹窗重试路径
+        return False
+
     def __init__(self, fail_first=False):
         self.start_time = 0  # ok-script default; only the executor sets it when it starts a task
         self.info = {}
