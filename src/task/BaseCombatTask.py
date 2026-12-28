@@ -904,17 +904,6 @@ class BaseCombatTask(CombatCheck):
 
     def _combat_loop(self):
         """战斗主循环（原 combat_once 的内层 while，拆出来便于包按键连发作用域）。"""
-        if self.combat_axis_enabled():
-            try:
-                if self._combat_loop_axis():
-                    # 排轴打完这一场也要走同一套收尾判定，别让复活弹窗被漏掉
-                    self._revive_popup_after_combat()
-                    return
-            except (CharDeadException, NotInCombatException):
-                raise
-            except Exception as error:
-                # 排轴本身出错不能把整场战斗赔进去：记一行日志，回退到角色脚本继续打
-                logger.warning(f'排轴战斗异常，回退角色脚本: {error}', exc_info=True)
         while self.in_combat():
             logger.debug(f'combat_once loop {self.chars}')
             current_char = self.get_current_char()
@@ -928,91 +917,12 @@ class BaseCombatTask(CombatCheck):
             if _is_phone_mirror(self):
                 self.phone_mirror_try_liberation()
             current_char.perform()
-        self._revive_popup_after_combat()
-
-    def _revive_popup_after_combat(self):
         # v3.8.19: 复活弹窗交给刷声骸任务处理, 别在战斗里误判成脱战。
         revive_popup = 'revive_confirm_hcenter_vcenter'
         if self.find_one(revive_popup, threshold=0.8) and not self.in_team()[0]:
             self.next_frame()
             if self.find_one(revive_popup, threshold=0.8) and not self.in_team()[0]:
                 self.raise_not_in_combat('combat_once ended with revive popup')
-
-    # ---------------- 排轴（战斗时间轴）模式 ----------------
-    def combat_axis_enabled(self):
-        """设置 → 云游戏 → 战斗排轴Enable。读不到就当关闭，配置问题不能打断战斗。"""
-        try:
-            from src.combat.axis_settings import axis_enabled
-            return bool(axis_enabled())
-        except Exception as error:
-            logger.debug(f'combat axis switch read failed: {error}')
-            return False
-
-    def _combat_loop_axis(self):
-        """按固定排轴打完这一场：返回 True 表示本场已由排轴接管。"""
-        from src.combat import axis_settings
-        from src.combat.axis_driver import (AxisDriver, AXIS_ATTACK_CLICK_INTERVAL,
-                                            AXIS_HEAVY_HOLD_MS, AXIS_COMBAT_CHECK_INTERVAL)
-        from src.task import CombatAxis as axis
-
-        mode = axis_settings.mode_for_task(self)
-        store = axis_settings.load_axis_store()
-        modules = axis.active_modules(store, mode)
-        driver = AxisDriver(self)
-        clock = axis.RotationClock(
-            modules, driver.now(), AXIS_ATTACK_CLICK_INTERVAL,
-            axis.active_slot_times(store, mode), axis.active_slot_order(store, mode),
-            background_idle=True, start_slot=driver.current_slot())
-        runner = axis.AxisRunner(driver, clock, heavy_hold_ms=AXIS_HEAVY_HOLD_MS,
-                                 on_event=lambda name, *args: logger.debug(
-                                     f'axis event {name} {args}'))
-        self.log_info(f'排轴: 按 {mode} 轴开打（{len(modules)} 个模块）')
-        next_combat_check = 0.0
-        try:
-            while True:
-                now = driver.now()
-                if now >= next_combat_check:
-                    # 战斗判定走原逻辑（含云游戏弱判据/重锁），每秒一次，别拖慢输入节奏
-                    if not self.in_combat():
-                        break
-                    next_combat_check = now + AXIS_COMBAT_CHECK_INTERVAL
-                if not runner.step(now):
-                    break
-                self.sleep(axis.AxisRunner.TICK)
-        finally:
-            driver.release()
-        return True
-
-    def _axis_select_slot(self, slot):
-        """切到指定角色位并确认。排轴的关键前提：确认不到就不许拿这个位子的轴开打。"""
-        index = slot - 1
-        try:
-            if self.is_adb() or _is_phone_mirror(self):
-                if not self.android_switch_by_avatar(index):
-                    logger.info(f'排轴: 点{slot}号位头像失败，跳过本轮')
-                    return False
-                verdict = self.android_confirm_switch(index, timeout=1.8)
-                if verdict is True:
-                    return True
-                if verdict is False:
-                    return False
-                # 头像被动画/特效挡住时不下结论，用队伍栏整体状态再复核一次
-                try:
-                    _, current, _ = self.in_team()
-                except Exception:
-                    return False
-                return current == index
-            # PC / 云桌面：队伍快捷键 + 头像复核
-            self.send_key(str(slot), 65, after_sleep=0.05)
-            self.next_frame()
-            try:
-                _, current, _ = self.in_team()
-            except Exception:
-                return True
-            return current is None or current == index
-        except Exception as error:
-            logger.warning(f'排轴切人异常 slot={slot}: {error}')
-            return False
 
     def run_in_circle_to_find_echo(self, circle_count=3):
         """通过绕圈移动来尝试拾取声骸。
@@ -1910,6 +1820,12 @@ class BaseCombatTask(CombatCheck):
         if image is None or image.size == 0 or ring_index < 0:
             return 0
         h, w = image.shape[:2]
+        if h < CON_REFERENCE_HEIGHT:
+            # Below 1080p the band is too thin to put enough pixels in every bin,
+            # so a full ring would never read as full.
+            scale = CON_REFERENCE_HEIGHT / h
+            image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_LINEAR)
+            h, w = image.shape[:2]
         center_y, center_x = (h - 1) / 2, (w - 1) / 2
         hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
         yy, xx = np.mgrid[0:h, 0:w]
@@ -2012,6 +1928,7 @@ CON_HUE_TOLERANCE = 8
 CON_MIN_SATURATION = 100  # filled arc ~130-160; the empty grey track is ~40-65
 CON_MIN_VALUE = 170  # filled arc ~215-235; the empty track is ~120-170
 CON_MIN_PIXELS_PER_BIN = 3
+CON_REFERENCE_HEIGHT = 63  # con box height at 1080p, where the values above were calibrated
 
 # 云鸣潮(浏览器)抓的是 WebRTC 视频流, 4:2:0 色度抽稀 + 有损压缩会让协奏环颜色偏移,
 # 原本只有约 30 宽的 RGB 区间极易漏检/误检 -> 协奏值算错 -> intro 预判错 -> 乱切人。

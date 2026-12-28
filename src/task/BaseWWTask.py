@@ -61,6 +61,12 @@ UPDATE_ERROR = re.compile(
 UPDATE_RESTART = re.compile(r'游戏即将重启|遊戲即將重啟|game (?:will|is about to) restart', re.IGNORECASE)
 UPDATE_CONFIRM = re.compile(r'^(确认|確認|确定|確定|Confirm|OK)$', re.IGNORECASE)
 RECHALLENGE_TEXT = re.compile(r'^\s*(?:重新挑战|重新挑戰|再次挑战|再次挑戰|Rechallenge)\s*$', re.IGNORECASE)
+CONTINUE_PROMPT_PATTERN = re.compile(
+    r'点击(?:任意)?空白处(?:继续|关闭)|點擊(?:任意)?空白處(?:繼續|關閉)|'
+    r'(?:click|tap)\s+(?:anywhere|(?:the\s+)?blank\s+(?:area|space))\s+to\s+(?:continue|close)|'
+    r'(?:click|tap)\s+to\s+continue',
+    re.IGNORECASE,
+)
 # 云游戏网页弹窗, 如 【云服务错误：1020】检测到您已长时间未进行操作，已和服务器断开连接。
 # 1020 弹窗按钮是"退出游戏", 4012 只有"确定"; 两者都会回到云游戏首页。
 CLOUD_DISCONNECT_TEXTS = re.compile(r'云服务错误|服务器断开|断开连接')
@@ -276,6 +282,10 @@ WIDE_MODE_UI_SCALE = 0.75
 # 编队界面的判据。team_close 是可交互按钮, 鼠标悬停时会放大变形, 匹配分数掉到 0.62;
 # team_start_challenge 在同一帧不随悬停变化, 且下一步本来就要点它。
 TEAM_SCREEN_FEATURES = ('team_start_challenge', 'team_close')
+BOOK_SCROLL_X = 0.973
+BOOK_SCROLL_BOTTOM = 0.8806
+BOOK_VISIBLE_ROWS = 4
+FIELD_BOSS_COUNT = 25
 
 
 def _login_window(task):
@@ -872,9 +882,11 @@ class BaseWWTask(BaseTask):
         return "w" if delta_y > 0 else "s"
 
     def find_treasure_icon(self):
-        return self.find_one('treasure_icon', box=self.box_of_screen(0.03, 0.1, 0.97, 0.81, hcenter=True, vcenter=True),
-                             threshold=0.8,
-                             target_height=720)
+        box = self.box_of_screen(0.03, 0.1, 0.97, 0.81, hcenter=True, vcenter=True)
+        # Downscaling blurs the thin icon when it starts on odd pixels (0.79 instead of 0.99 at 1440p),
+        # and a still scene never changes that. Check at full size before reporting it missing.
+        return (self.find_one('treasure_icon', box=box, threshold=0.8, target_height=720)
+                or self.find_one('treasure_icon', box=box, threshold=0.8))
 
     # 手游(安卓/MuMu)HUD 的普攻按钮中心, 相对截图 1920x1080 的比例。
     # 实测 MuMu 1500x845 截图上攻击按钮中心约 (1200, 655) -> (0.80, 0.775)。
@@ -3844,6 +3856,109 @@ class BaseWWTask(BaseTask):
         self.draw_boxes(boxes=bar, color="red")
         return bar.y / self.height
 
+    def _field_boss_target(self, serial_number):
+        # F2 4.0.1, normalized to 1080p. Section breaks add ~68px to the
+        # usual 153px pitch. A track click aligns the near edge of the thumb.
+        headers = sum(serial_number >= row for row in (2, 3, 5, 9, 16, 17))
+        row_y = 357 + (serial_number - 1) * 153 + headers * 68
+
+        def locate(frame):
+            # None means this layout cannot use thumb-based navigation.
+            # A pair of nulls means a recognized but ambiguous target.
+            if frame is None:
+                return None
+            height, width = frame.shape[:2]
+            if abs(width / height - 16 / 9) > .02:
+                return None
+            track = cv2.resize(frame[:, :, :3], (1920, 1080))[214:951, 1867:1871]
+            bright = np.flatnonzero(track.min(axis=2).mean(axis=1) > 165)
+            if not 120 <= len(bright) <= 129 or bright[-1] - bright[0] > len(bright) + 3:
+                return None
+            # Moving the thumb ~612px scrolls the list ~3555px.
+            expected = row_y - bright[0] * 5.81
+            if 240 <= expected <= 950:
+                buttons = self.find_feature('boss_proceed', box=self.box_of_screen(.9113, .217, .9613, .881),
+                                            threshold=.8, frame=frame)
+                matches = [b for b in buttons if abs((b.y + b.height / 2) * 1080 / height - expected) < 53]
+                if len(matches) == 1:
+                    return matches[0], None
+                if len(matches) > 1:
+                    return None, None
+            edge = bright[-1] if expected > 590 else bright[0]
+            return None, float(np.clip(214 + edge + (expected - 590) / 5.81, 216, 950))
+
+        frame = self.frame
+        initial = locate(frame)
+        if initial is None:
+            # The original page is still intact, so normal paging is safe.
+            return None
+        button, destination = initial
+        if destination is not None:
+            self.click(BOOK_SCROLL_X, destination / 1080, move=True, after_sleep=.5)
+            frame = self.frame
+            button, _ = locate(frame) or (None, None)
+        if button is not None:
+            fresh = self.next_frame()
+            confirmed, _ = locate(fresh) or (None, None)
+            if confirmed is not None and frame.shape == fresh.shape and abs(button.y - confirmed.y) <= 3:
+                return confirmed
+        raise Exception(self.tr("can't find boss_proceed after scroll"))
+
+    def _book_proceed_buttons(self, frame=None):
+        buttons = self.find_feature('boss_proceed', box=self.box_of_screen(0.9113, 0.229, 0.9613, 0.861),
+                                    threshold=0.8, frame=frame)
+        return sorted(buttons, key=lambda button: button.y)
+
+    def _first_scroll_target(self, serial_number, scroll_y, item_h):
+        # The first scroll can leave row four at the bottom, or expose a row
+        # beyond the requested one. Track the last visible title across frames.
+        frame = self.frame
+        if frame is None:
+            return None
+        buttons = self._book_proceed_buttons(frame)
+        centers = [b.y + b.height // 2 for b in buttons]
+        gaps = np.diff(centers)
+        if serial_number == BOOK_VISIBLE_ROWS and len(buttons) == BOOK_VISIBLE_ROWS - 1:
+            # F2 can show three rows separated by section headers. At 1080p
+            # adjacent centers are ~153 or ~220 px apart. Reject missed rows.
+            height = frame.shape[0]
+            if not (0.31 <= centers[0] / height <= 0.40 and
+                    np.all((gaps >= height * 0.13) & (gaps <= height * 0.215))):
+                return None
+            pitch = height * 0.17
+        else:
+            if len(buttons) < BOOK_VISIBLE_ROWS:
+                return None
+            pitch = float(np.median(gaps))
+            if pitch < frame.shape[0] * 0.08 or np.any(abs(gaps - pitch) > pitch * 0.2):
+                return None
+        if serial_number <= len(buttons):
+            return buttons[serial_number - 1]
+
+        height, width = frame.shape[:2]
+        left, right = int(width * 0.39), int(width * 0.68)
+        radius = int(pitch * 0.32)
+        anchor = centers[-1]
+        title = frame[anchor - radius:anchor + radius, left:right].copy()
+        for adjustment in (0, 0.55, 1.1):
+            self.click(BOOK_SCROLL_X, min(scroll_y + adjustment * item_h, BOOK_SCROLL_BOTTOM), after_sleep=1)
+            frame = self.frame
+            if frame is None or frame.shape[:2] != (height, width):
+                return None
+            top = int(height * 0.19)
+            strip = frame[top:anchor + radius, left:right]
+            scores = cv2.matchTemplate(strip, title, cv2.TM_CCOEFF_NORMED)[:, 0]
+            peak = int(scores.argmax())
+            other_rows = np.abs(np.arange(len(scores)) - peak) > pitch / 2
+            if scores[peak] < 0.8 or np.any(scores[other_rows] > scores[peak] - 0.05):
+                return None
+            expected = top + peak + radius + (serial_number - len(buttons)) * pitch
+            matches = [b for b in self._book_proceed_buttons(frame)
+                       if abs(b.y + b.height // 2 - expected) < pitch * 0.25]
+            if len(matches) == 1:
+                return matches[0]
+        return None
+
     def swipe_relative(self, x1, y1, x2, y2, duration=0.35, settle_time=0.6):
         """按归一化坐标在触屏上滑动(手机投屏的列表滚动用)。
 
@@ -3980,6 +4095,8 @@ class BaseWWTask(BaseTask):
             return cross_count
 
         self.sleep(0.5)
+        if not 1 <= serial_number <= total_number:
+            raise IndexError(self.tr('Index out of range, max is {total_number}').format(total_number=total_number))
         if getattr(self.touch, 'is_touch', False):
             # 移动端: 点「直接挑战」后直接进队伍界面(底部「快速编队/开启挑战」),
             # 没有 PC 的快速旅行弹窗。所以先按文字判队伍界面, 判到就算 is_team。
@@ -4008,58 +4125,41 @@ class BaseWWTask(BaseTask):
             screen = self.wait_feature(list(TEAM_SCREEN_FEATURES), time_out=20,
                                        settle_time=0.5, raise_if_not_found=False)
             return screen is not None
-        bar_bottom = 0.8806
-        bar_x = 0.9730
         header_h = 0.028  # calibrated header height (~40px @1440), replaces separator=0.01
-        cross_count = 0
-        container_max_rows = 4
-        target_index = -1
-
         bar_top = self._find_book_scroll_top()
-
-        if serial_number <= container_max_rows:
-            target_index = serial_number - 1
-        else:
-            calib_cross = get_cross_count(structure, serial_number) if structure else 0
-            calib_container_h = (bar_bottom - bar_top - (len(structure) - 1) * header_h) if structure else (
-                        bar_bottom - bar_top)
-            calib_item_h = calib_container_h / total_number if total_number else 0
-            calib_y = min(bar_top + calib_item_h * serial_number + calib_cross * header_h, bar_bottom)
-            to_click_y = calib_y
-            item_h = calib_item_h
-            self.click(bar_x, to_click_y, after_sleep=1)
-        btns = self.find_feature('boss_proceed', box=self.box_of_screen(0.9113, 0.229, 0.9613, 0.861), threshold=0.8)
-        # adaptive retry: closed-loop correction for residual underscroll (found 3/4 with low max_y)
-        if not target_index > -1 and btns and len(btns) in (3, 4) and structure and serial_number > container_max_rows:
-            max_y = max(b.y / self.height for b in btns)
-            if max_y < 0.73:
-                retry_y = min(to_click_y + item_h * 0.55, bar_bottom) if 'item_h' in locals() and item_h else min(
-                    to_click_y + 0.018, bar_bottom)
-                self.click(bar_x, retry_y, after_sleep=1)
-                btns = self.find_feature('boss_proceed', box=self.box_of_screen(0.9113, 0.229, 0.9613, 0.861),
-                                         threshold=0.8)
-        if not btns:
-            raise Exception(self.tr("can't find boss_proceed"))
-        if target_index > -1:
-            if target_index < len(btns):
-                target = btns[target_index]
-            else:
-                # Fallback: not enough visible rows, scroll with calibrated header
-                calib_cross2 = get_cross_count(structure, serial_number) if structure else 0
-                calib_h2 = (bar_bottom - bar_top - (len(structure) - 1) * header_h) if structure else (
-                            bar_bottom - bar_top)
-                calib_y2 = min(bar_top + (calib_h2 / total_number) * serial_number + calib_cross2 * header_h,
-                               bar_bottom) if total_number else bar_bottom
-                self.click(bar_x, calib_y2, after_sleep=1)
-                btns = self.find_feature('boss_proceed', box=self.box_of_screen(0.9113, 0.229, 0.9613, 0.861),
-                                         threshold=0.8)
-                if not btns:
-                    raise Exception(self.tr("can't find boss_proceed after scroll"))
-                target = max(btns, key=lambda box: box.y)
-        else:
-            target = max(btns, key=lambda box: box.y)
+        cross = get_cross_count(structure, serial_number) if structure else 0
+        headers = len(structure) - 1 if structure else 0
+        item_h = (BOOK_SCROLL_BOTTOM - bar_top - headers * header_h) / total_number
+        scroll_y = min(bar_top + item_h * serial_number + cross * header_h, BOOK_SCROLL_BOTTOM)
+        target = None
+        if structure is None and total_number == FIELD_BOSS_COUNT:
+            target = self._field_boss_target(serial_number)
+        if target is None and serial_number <= BOOK_VISIBLE_ROWS:
+            buttons = self._book_proceed_buttons()
+            if serial_number <= len(buttons):
+                target = buttons[serial_number - 1]
+        # If row four is below the fold, the last button after scrolling
+        # can already belong to row five. Track the previous title instead.
+        fourth_below_fold = serial_number == BOOK_VISIBLE_ROWS and not structure and target is None
+        if target is None and (fourth_below_fold or (BOOK_VISIBLE_ROWS < serial_number <= BOOK_VISIBLE_ROWS + 2 and not cross)):
+            target = self._first_scroll_target(serial_number, scroll_y, item_h)
+            if target is None:
+                raise Exception(self.tr("can't find boss_proceed after scroll"))
+        if target is None:
+            self.click(BOOK_SCROLL_X, scroll_y, after_sleep=1)
+            buttons = self._book_proceed_buttons()
+            if (serial_number > BOOK_VISIBLE_ROWS and structure and len(buttons) in (3, 4)
+                    and buttons[-1].y / self.height < 0.73):
+                self.click(BOOK_SCROLL_X, min(scroll_y + item_h * 0.55, BOOK_SCROLL_BOTTOM), after_sleep=1)
+                buttons = self._book_proceed_buttons()
+            if not buttons:
+                raise Exception(self.tr("can't find boss_proceed"))
+            target = buttons[-1]
         self.draw_boxes(boxes=target, color="red")
         self.click(target, after_sleep=1)
+        return self._wait_book_destination(serial_number, structure)
+
+    def _wait_book_destination(self, serial_number, structure):
         feature = self.wait_feature(['fast_travel_custom', 'gray_teleport', 'remove_custom', *TEAM_SCREEN_FEATURES],
                                     time_out=10, settle_time=0.5, raise_if_not_found=True)
         return feature.name in TEAM_SCREEN_FEATURES

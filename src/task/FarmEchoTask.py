@@ -13,13 +13,16 @@ from src.challenge_entry import (
     team_page_visible,
 )
 from src.task.BaseCombatTask import BaseCombatTask, CharDeadException, CharRevivedException, white_color
-from src.task.BaseWWTask import RECHALLENGE_TEXT
+from src.task import boss_picker
+from src.task.BaseWWTask import FIELD_BOSS_COUNT, RECHALLENGE_TEXT, TEAM_SCREEN_FEATURES
 from src.task.WWOneTimeTask import WWOneTimeTask
 from ok import find_boxes_by_name
 from src.combat.lock_settings import apply_lock_settings
 from src.task.task_icons import task_icon
 
 logger = Logger.get_logger(__name__)
+DIRECT_REALM = object()
+DIRECT_WORLD = object()
 
 
 class RealmRestartError(WaitFailedException):
@@ -29,6 +32,9 @@ class RealmRestartError(WaitFailedException):
     旧逻辑会 esc + 关双按钮弹窗，但认不出的双按钮弹窗会被当成领奖弹窗关掉，
     重进后又弹，陷入无限循环。这里改为显式识别重挑战状态，验证失败就停。
     """
+
+    # 重挑战有没有进本没确认时不能重启浏览器：重启会把上下文丢掉，等于把「未确认」当「没进本」重来。
+    no_cloud_restart = True
 
 # ---------------------------------------------------------------------------
 # 手机投屏兼容（NectarLink 真机投屏）
@@ -90,6 +96,7 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             'Which Weekly Boss to Teleport': 1,
             'Which Boss Challenge to Teleport': 1,
             'Which Special Nightmare to Teleport': 1,
+            'Cloud Error Restarts': '0',
         })
         self.config_description.update({
             'Boss': 'Select boss profile (includes Combat Wait Time)',
@@ -101,6 +108,10 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             'Which Weekly Boss to Teleport': 'From Top to Bottom, Starting with 1',
             'Which Boss Challenge to Teleport': 'From Top to Bottom, Starting with 1',
             'Which Special Nightmare to Teleport': 'From Top to Bottom, Starting with 1',
+            'Cloud Error Restarts': 'Cloud game only: how many times the browser may restart after a freeze, '
+                                    'a disconnect or a screen that keeps timing out, before the task stops. '
+                                    '0 keeps the old behaviour (no restart). Entering the cloud game again can '
+                                    'queue or use play time, so this is off by default.',
         })
         self.find_echo_method = ['Yolo', 'Run in Circle', 'Walk']
         self.config_type['Teleport to Boss'] = {'type': "drop_down",
@@ -115,12 +126,13 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                                                 }}
         self.config_type['Boss Level'] = {'type': "drop_down", 'options': ['50', '60', '70', '80', '90'], }
         self.config_type['Echo Pickup Method'] = {'type': "drop_down", 'options': self.find_echo_method}
+        self.config_type['Cloud Error Restarts'] = {'type': "drop_down", 'options': ['0', '1', '3', '5']}
         self.boss_list = ['Other', 'Hyvatia', 'Fallacy of No Return', 'Sentry Construct', 'Lorelei', 'Lioness of Glory',
                           'Nightmare: Hecate', 'Fenrico', 'Nameless Explorer']
         self.config_type['Boss'] = {'type': "drop_down", 'options': self.boss_list}
         self.combat_end_condition = self.find_echos
-        self.total_weekly_number = 9
-        self.total_boss_number = 20
+        self.total_weekly_number = len(boss_picker.NAMES[boss_picker.WEEKLY])
+        self.total_boss_number = FIELD_BOSS_COUNT
         # F2 Nightmare Purification list: nightmare nests, then special nightmares
         self.nightmare_structure = [5, 10]
         self.add_exit_after_config()
@@ -387,7 +399,42 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             self.log_debug(f'手机投屏: 走了 {steps} 步没看到「吸收」')
         return picked
 
+    def post_init(self):
+        super().post_init()
+        try:
+            locale = self.executor.locale
+            language = locale.name() if hasattr(locale, 'name') else str(locale)
+            if language == 'zh_CN' or self.game_lang == 'zh_CN' or any(
+                    self.config.get(key) for key in boss_picker.IDS.values()):
+                boss_picker.install_ui(self)
+        except (ImportError, AttributeError) as exc:
+            logger.info(f'Boss portrait editor unavailable: {exc}')
+
+    def _boss_profile(self):
+        if self._portrait_target:
+            mode, _, name, _ = self._portrait_target
+            return boss_picker.PROFILES.get(name, 'Other') if mode == boss_picker.FIELD else 'Other'
+        return self.config.get('Boss')
+
+    def _teleport_mode(self):
+        if self._portrait_target:
+            return self._portrait_target[0]
+        return self.config.get('Teleport to Boss', 'No')
+
+    _portrait_target = None
+
     def do_run(self, max_recovery_retries=3):
+        target = boss_picker.selected(self.config)
+        if target and self.game_lang != 'zh_CN':
+            raise RuntimeError('F2 portrait matching requires a Simplified Chinese game client')
+        self._portrait_target = target
+        try:
+            self.aim_boss = None
+            return self._farm_rounds(max_recovery_retries)
+        finally:
+            self._portrait_target = None
+
+    def _farm_rounds(self, max_recovery_retries):
         count = 0
         recovery_retries = 0
         self.realm_entry_at_heal_point = False
@@ -463,7 +510,7 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                         dropped = self.run_in_circle_to_find_echo(circle_count=2)
                         logger.info(f'farm echo walk_circle_find_echo {dropped}')
                     else:
-                        dropped = self.walk_find_echo()
+                        dropped = self._walk_for_farm_echo()
                         logger.info(f'farm echo walk_find_echo {dropped}')
                 if not dropped and self._is_phone_mirror():
                     # 投屏端: PC 那套 yolo/绕圈找人靠模板与鼠标, 手游画面里
@@ -500,6 +547,60 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                     self.teleport_to_configured_boss_and_prepare()
                     continue
                 raise
+
+    def _walk_for_farm_echo(self):
+        if not self._in_realm or self._boss_profile() != 'Fenrico':
+            return self.walk_find_echo()
+        target = self.absorb_echo_text()
+        if target is None:
+            return self.walk_find_echo()
+
+        deadline = time.monotonic() + 10
+
+        def check():
+            if time.monotonic() >= deadline:
+                return 'timeout'
+            if self.in_combat():
+                return 'combat'
+            if self.find_f_with_text(target_text=target):
+                return 'absorb'
+
+        def wait(seconds):
+            # A zero timeout means the framework default, not an immediate return.
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return 'timeout'
+            return self.wait_until(check, time_out=min(seconds, remaining), settle_time=0)
+
+        # do_run has already checked for a nearby echo and centered the camera.
+        for key, seconds in (('w', 7), ('s', 2)):
+            state = check()
+            if not state and time.monotonic() < deadline:
+                logger.info(f'Fenrico: searching for Absorb, {key} for up to {seconds}s')
+                self.send_key_down(key)
+                try:
+                    state = wait(seconds)
+                finally:
+                    try:
+                        self.send_key_up(key)
+                    except TaskDisabledException:
+                        # The normal key-up path checks cancellation before sending.
+                        self.executor.interaction.send_key_up(key)
+                        raise
+            # Recheck after releasing the key, including at the end of each leg.
+            if state not in ('combat', 'timeout'):
+                state = wait(.5)
+            if state == 'combat':
+                logger.info('Fenrico: back in combat, stop searching')
+                return False
+            if state == 'timeout' or time.monotonic() >= deadline:
+                break
+            if state == 'absorb':
+                self.send_key('f')
+                if not self.handle_claim_button():
+                    return True
+        logger.info('Fenrico: no Echo collected within the search window')
+        return False
 
     def realm_restart_state(self, *, allow_realm=True):
         """识别重进本时的画面状态，供 restart_in_realm 驱动。
@@ -549,7 +650,7 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                 self.log_info(self.tr('in_realm: {_in_realm}').format(_in_realm=self._in_realm))
 
     def teleport_to_boss_enabled(self):
-        return self.config.get('Teleport to Boss', 'No') != 'No'
+        return self._teleport_mode() != 'No'
 
     def should_reteleport_after_farm_exception(self):
         return self.teleport_to_boss_enabled() and self._teleport_walk_result == 'combat'
@@ -579,8 +680,56 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         self.init_parameters()
         self.log_info(self.tr('teleport_to_boss prepared as {walk_result}').format(walk_result=walk_result))
 
+    def _early_travel_confirm(self):
+        if not self.find_one('claim_cancel_button_hcenter_vcenter'):
+            return None
+        message = ''.join(b.name for b in self.ocr(0.286, 0.438, 0.714, 0.527))
+        if re.sub(r'[\s,，?？]', '', message) != '提前到达目标位置可能影响剧情体验是否确认前往':
+            return None
+        left = self.ocr(0.23, 0.59, 0.45, 0.67)
+        right = self.ocr(0.55, 0.59, 0.77, 0.67)
+        if len(left) == len(right) == 1 and left[0].name.strip() == '取消' and right[0].name.strip() == '确认':
+            return right[0]
+
+    def _wait_book_destination(self, serial_number, structure):
+        mode = self._teleport_mode()
+        if structure or serial_number != 1 or mode not in ('Weekly Challenge', 'Boss Challenge'):
+            return super()._wait_book_destination(serial_number, structure)
+
+        # The first Boss Challenge can load straight into the arena,
+        # skipping both the map and the team selection screen.
+        direct = mode == 'Boss Challenge'
+        features = ['fast_travel_custom', 'gray_teleport', 'remove_custom', *TEAM_SCREEN_FEATURES]
+
+        def destination(check_story):
+            if check_story and self._early_travel_confirm():
+                return 'story'
+            feature = self.find_one(features)
+            if feature:
+                return feature.name
+            if direct and self.in_team()[0]:
+                if self.in_realm():
+                    return DIRECT_REALM
+                if self.in_world():
+                    return DIRECT_WORLD
+
+        def wait(check_story):
+            return self.wait_until(lambda: destination(check_story), time_out=120 if direct else 10,
+                                   settle_time=0.5, raise_if_not_found=True)
+
+        state = wait(check_story=True)
+        if state == 'story':
+            self.next_frame()
+            button = self._early_travel_confirm()
+            if button:
+                self.click(button, after_sleep=0.6)
+            state = wait(check_story=False)
+        if state is DIRECT_REALM or state is DIRECT_WORLD:
+            return state
+        return state in TEAM_SCREEN_FEATURES
+
     def teleport_to_configured_boss(self):
-        teleport_to_boss = self.config.get('Teleport to Boss', 'No')
+        teleport_to_boss = self._teleport_mode()
         self.ensure_main(time_out=180)
         # 注意: 手机投屏也必须走索拉指南(F2)书页 —— 大地图上的首领图标只能
         # 传到附近信标, 到不了真正的刷取点(用户实机确认 2026-12-15)。所以这里
@@ -603,7 +752,8 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         else:
             raise RuntimeError(self.tr('Unknown Teleport to Boss config: {teleport_to_boss}').format(teleport_to_boss=teleport_to_boss))
 
-        self.info_set('Teleport to Boss', f'{teleport_to_boss} {serial_number - 1}')
+        label = self._portrait_target[2] if self._portrait_target else serial_number
+        self.info_set('Teleport to Boss', f'{teleport_to_boss} {label}')
         # 特殊梦魇(大世界 4C)点「直接挑战」直接进队伍界面, 没有推荐等级详情页,
         # 让 click_on_book_target 跳过等级选择, 别白等 12 秒超时。
         self._skip_book_level_select = teleport_to_boss == 'Special Nightmare'
@@ -611,7 +761,19 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         self.open_boss_book(feature)
         # special nightmares are listed after the nightmare nests
         book_serial = serial_number + sum(structure[:-1]) if structure else serial_number
-        is_team = self.click_on_book_target(book_serial, total_number, structure)
+        if self._portrait_target:
+            mode, code, name, sample = self._portrait_target
+            button = boss_picker.BossRows.select(self, mode, name, sample)
+            self.draw_boxes(boxes=button, color='red')
+            self.click(button, after_sleep=.8)
+            is_team = self._wait_book_destination(code, structure)
+        else:
+            is_team = self.click_on_book_target(book_serial, total_number, structure)
+        if is_team is DIRECT_WORLD:
+            self.realm_entry_at_heal_point = False
+            return False
+        if is_team is DIRECT_REALM:
+            return True
         if is_team:
             if teleport_to_boss == 'Weekly Challenge' and not getattr(
                     self, '_book_challenge_level_selected', False):
@@ -708,7 +870,7 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             self.scroll_and_click_buttons()
 
     def manage_boss_parameters(self):
-        boss = self.config.get('Boss')
+        boss = self._boss_profile()
         if boss in ('Sentry Construct', 'Lioness of Glory', 'Fallacy of No Return'):
             self.combat_wait_time = self.config.get("Combat Wait Time", 0) or 5
         elif boss in ('Hyvatia'):
@@ -728,7 +890,7 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
     def manage_boss_interactions(self):
         if self.in_combat():
             return
-        boss = self.config.get('Boss')
+        boss = self._boss_profile()
         if boss != 'Other':
             if boss in ('Lorelei'):
                 night_elapsed = time.time() - self.last_night_change
@@ -1072,10 +1234,10 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             self.ensure_main(time_out=60)
         self.open_map()
 
-        boss = self.config.get('Boss')
+        boss = self._boss_profile()
         # 上层地图切换是 PC 固定坐标；投屏的地图徽章识别已经覆盖这个场景。
         if boss == 'Nameless Explorer' and not self._is_phone_mirror():
-            self.click(0.06, 0.50, after_sleep=0.5)
+            self.click(0.06, 0.50, after_sleep=0.5)  # 无铭探索者图标在上层地图，切换到上层
 
         if self._is_phone_mirror():
             # 投屏: 候选徽章逐个点开验证, 详情页确实有「快速旅行/前往」才确认传送。

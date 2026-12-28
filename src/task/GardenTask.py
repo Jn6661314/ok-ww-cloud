@@ -13,10 +13,13 @@ logger = Logger.get_logger(__name__)
 
 
 class GardenTask(WWOneTimeTask, BaseWWTask):
-    GARDEN_TARGET_POINTS = re.compile('6000')
+    GARDEN_TARGET_POINTS = 6000
+    GARDEN_TARGET_POINTS_RE = re.compile('6000')
     # 手机端只读底部进度条上独立的 6000；不能把卡片说明里的 3000-6000
     # 当成“已达上限”，否则周常会被误判成已完成。
     GARDEN_POINTS_EXACT_RE = re.compile(r'^\s*6000\s*$|已达到上限|已達到上限')
+    GARDEN_LABEL = re.compile(r'(?:本[周週])?[游遊][历歷]值|Weekly\s*(?:Points|Progress)', re.I)
+    GARDEN_CAP = re.compile(r'已[达達]到?上限|Limit\s*Reached', re.I)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -262,25 +265,76 @@ class GardenTask(WWOneTimeTask, BaseWWTask):
         return True
 
     def is_weekly_garden_completed(self):
-        # 实机复核：底部游历值的独立 6000 在画面更靠下的位置；之前只扫
-        # 0.50~0.75 会漏掉它，于是“已满”仍被当成未满继续启动周常。
-        phone = self._is_phone_mirror()
-        regions = ([(0.05, 0.70, 0.45, 0.98), (0.05, 0.50, 0.40, 0.75)]
-                   if phone else [(0.102, 0.793, 0.284, 0.956)])
-        for region in regions:
-            current = self.ocr(
-                *region,
-                match=self.GARDEN_POINTS_EXACT_RE if phone else self.GARDEN_TARGET_POINTS,
-                name='phone_garden_points' if phone else None)
-            if current:
-                self.log_info(self.tr('Garden current: {current}').format(current=current))
-                return True
-        self.log_info(self.tr('Garden current: []'))
-        return False
+        if self._is_phone_mirror():
+            # 实机复核：底部游历值的独立 6000 在画面更靠下的位置；之前只扫
+            # 0.50~0.75 会漏掉它，于是“已满”仍被当成未满继续启动周常。
+            regions = [(0.05, 0.70, 0.45, 0.98), (0.05, 0.50, 0.40, 0.75)]
+            for region in regions:
+                current = self.ocr(*region, match=self.GARDEN_POINTS_EXACT_RE,
+                                   name='phone_garden_points')
+                if current:
+                    self.log_info(self.tr('Garden current: {current}').format(current=current))
+                    return True
+            self.log_info(self.tr('Garden current: []'))
+            return False
+        current = self.ocr(0.102, 0.793, 0.284, 0.956)
+        self.log_info(self.tr('Garden current: {current}').format(current=current))
+        return self.is_garden_done(current, guide=True)
 
-    def is_garden_done(self, texts):
-        text = " ".join(str(getattr(box, "name", box)) for box in texts)
-        return text.count(self.GARDEN_TARGET_POINTS.pattern) != 1
+    def is_garden_done(self, texts, *, guide=False):
+        done = self._garden_status(texts, guide=guide)
+        if done is None:
+            raise RuntimeError(self.tr('Failed to read {label}. Stopped. Check the game screen and retry.').format(
+                label=self.tr('Check Weekly Garden')))
+        return done
+
+    @staticmethod
+    def _garden_pair_matches(a, b, *, stacked, wide):
+        if not hasattr(a, 'x') or not hasattr(b, 'x'):
+            return True  # Text-only observations have no layout.
+        height = max(a.height, b.height)
+        overlap = min(a.y + a.height, b.y + b.height) - max(a.y, b.y)
+        if overlap >= min(a.height, b.height) / 2:
+            return a.x < b.x and (wide or b.x <= a.x + a.width + height)
+        # Only the guide puts a label below its value. The two must share a column.
+        return (stacked and a.y < b.y <= a.y + a.height + height
+                and max(a.x, b.x) < min(a.x + a.width, b.x + b.width))
+
+    @classmethod
+    def _garden_status(cls, texts, *, guide=False):
+        """Only a confirmed score can authorize a run or restart. This says nothing about claimed rewards."""
+        boxes = list(texts or ())
+        parts = [str(getattr(box, 'name', box)).strip().replace('／', '/') for box in boxes]
+        # OCR may split the fraction at the slash. Never join numbers across rows.
+        for i in range(1, len(parts)):
+            split = parts[i - 1].endswith('/') or parts[i].startswith('/')
+            if guide or split or cls.GARDEN_LABEL.fullmatch(parts[i - 1].rstrip(' :：')):
+                if not cls._garden_pair_matches(boxes[i - 1], boxes[i],
+                                                stacked=guide and not split, wide=not guide and not split):
+                    return None
+
+        text = re.sub(r'\s*/\s*', '/', ' '.join(parts)).strip()
+        fields = cls.GARDEN_LABEL.split(text)
+        if len(fields) > 2 or text.count('/') > 1:
+            return None
+        if len(fields) == 2:
+            before, after = (field.strip(' :：') for field in fields)
+            # The results screen has other statistics before the weekly points row.
+            if before and after and (guide or '/' in before or cls.GARDEN_CAP.search(before)
+                                     or re.fullmatch(r'[\d., +\-]+', before)):
+                return None
+            text = after or before
+            if cls.GARDEN_CAP.fullmatch(text):
+                return True
+
+        # The guide shows a score above its label. A bare 6000 can be the last reward threshold.
+        suffix = rf'/{cls.GARDEN_TARGET_POINTS}'
+        if guide and len(fields) == 2:
+            suffix = rf'(?:{suffix})?'
+        score = re.fullmatch(rf'(0|[1-9][0-9]{{0,3}}){suffix}', text)
+        if not score or int(score[1]) > cls.GARDEN_TARGET_POINTS:
+            return None
+        return int(score[1]) == cls.GARDEN_TARGET_POINTS
 
     def find_best_garden_feature(self):
         matches = []

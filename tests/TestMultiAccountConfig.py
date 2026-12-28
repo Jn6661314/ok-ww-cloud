@@ -1,14 +1,3 @@
-# 定制环境引导：本仓库是 overlay，只有 working 里有完整的 src/ 与 ok/ 包。
-import os
-import sys
-
-_WORK = os.environ.get('OKWW_WORK',
-                       r'C:/Users/Jn/AppData/Local/ok-ww/data/apps/ok-ww/working')
-if _WORK not in sys.path:
-    sys.path.insert(0, _WORK)
-os.chdir(_WORK)
-
-
 import os
 import tempfile
 import time
@@ -414,9 +403,6 @@ class TestMultiAccountConfig(unittest.TestCase):
         runner.ensure_main = Mock()
         runner._switch_to_login = Mock()
         runner._login_target_account = Mock()
-        # 运行目录里的 MultiAccountConfigTask 会对非每日任务先兑换一次码；
-        # 这个测试只验证配置隔离，兑换用空实现顶掉即可。
-        runner.redeem_codes_once = Mock()
         runner.get_task_by_class = executor.get_task_by_class
         runner.run_task_by_class = lambda cls: BaseTask.run_task_by_class(runner, cls)
         return runner
@@ -511,6 +497,7 @@ class TestMultiAccountConfig(unittest.TestCase):
                 with patch.object(og, 'my_app', state, create=True), patch.object(WWOneTimeTask, 'run'):
                     runner.run()
                     runner.run()
+                    runner._monthly_card_deadline = 0  # AutoLoginTask state on a borrowed runner
                     AutoLoginTask.run(runner)
 
                 self.assertEqual(runner._login_target_account.call_count, 2)
@@ -766,28 +753,6 @@ class TestMultiAccountConfigUI(unittest.TestCase):
                 dialog.deleteLater()
                 window.deleteLater()
 
-    def test_dialog_is_wide_enough_for_account_columns(self):
-        with tempfile.TemporaryDirectory() as folder:
-            runner = daily_runner()
-            task = ExampleTask()
-            runner._executor = executor_for([runner, task], folder)
-            store = MultiAccountConfigStore(folder)
-            store.save([account(task=task)])
-            window = QWidget()
-            window.resize(1920, 1080)
-            window.show()
-            dialog = MultiAccountConfigDialog(window, runner)
-            try:
-                dialog.open()
-                self.app.processEvents()
-                # 旧版把 panel 钉死在 1040，账号/任务列全被挤窄。
-                self.assertGreaterEqual(dialog.panel.width(), 1300)
-                self.assertLess(dialog.panel.width(), window.width())
-            finally:
-                dialog.close()
-                dialog.deleteLater()
-                window.deleteLater()
-
     def test_dialog_close_discards_edits_and_locks_to_outer_task(self):
         with tempfile.TemporaryDirectory() as folder:
             runner = daily_runner()
@@ -807,6 +772,8 @@ class TestMultiAccountConfigUI(unittest.TestCase):
                     window.resize(width, height)
                     self.app.processEvents()
                     bounds = dialog.panel.geometry()
+                    # Dialog._fit used to shrink the panel to its default 440 (#1979).
+                    self.assertEqual(min(1040, width - 48), bounds.width())
                     self.assertGreaterEqual(bounds.x(), 0)
                     self.assertLess(bounds.right(), window.width())
                     self.assertLess(bounds.bottom(), window.height())
@@ -944,6 +911,24 @@ class TestMultiAccountConfigUI(unittest.TestCase):
         finally:
             card.close()
             card.deleteLater()
+
+    def test_target_buttons_only_edit_account_drafts(self):
+        from src.gui.TargetEditor import account_types
+
+        original = {'target': 1}
+        draft = {'target': 2}
+        types = {
+            'shared': {'type': 'button', 'global_only': True},
+            'target': {'type': 'button', 'callback': Mock(),
+                       'account_action': lambda config: config.update(target=3)},
+        }
+        actions = account_types(types, draft)
+        self.assertNotIn('shared', actions)
+        actions['target']['callback'](False)
+        self.assertEqual(draft['target'], 3)
+        self.assertEqual(original['target'], 1)
+        types['target']['callback'].assert_not_called()
+        self.assertIn('shared', types)
 
     def test_real_daily_config_uses_identical_widgets_and_subconfig_rules(self):
         executor = SimpleNamespace(scene=None, text_fix={},

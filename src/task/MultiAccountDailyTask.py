@@ -13,7 +13,7 @@ from src.cloud_recovery import FatalTaskError, run_with_cloud_recovery, wait_clo
 from src.task.DailyTask import DailyTask
 from src.task.WWOneTimeTask import WWOneTimeTask
 from src.task.BaseCombatTask import BaseCombatTask
-from src.task.BaseWWTask import LOGIN_TEXTS
+from src.task.BaseWWTask import CONTINUE_PROMPT_PATTERN, LOGIN_TEXTS
 from src.task.MouseResetTask import MouseResetTask
 from src.task.account.MultiAccountConfigStore import (
     MultiAccountConfigStore, display_account, resolve_task, validate_accounts,

@@ -2,6 +2,9 @@ import re
 import time
 import unicodedata
 from dataclasses import dataclass, replace
+from functools import cache
+
+from opencc import OpenCC
 
 from ok import CannotFindException, TaskDisabledException, WaitFailedException
 from src.challenge_entry import ChallengeEntryStuck, ensure_team_page, find_solo_button, stuck_message
@@ -14,6 +17,16 @@ from src.task.task_icons import task_icon
 
 def compact_text(text):
     return re.sub(r'\s+', '', unicodedata.normalize('NFKC', text))
+
+
+@cache
+def _simplifier():
+    return OpenCC('t2s')
+
+
+def material_name(text):
+    """OCR may read the same glyph as 決 on one page and 决 on another; compare one form."""
+    return _simplifier().convert(compact_text(text))
 
 
 def parse_quantity(text):
@@ -102,7 +115,6 @@ class CultivationTask(DomainTask):
         self.icon = task_icon('forgery')
         self.group_name = 'Daily Activities'
         self.group_icon = task_icon('category-daily')
-        self.supported_languages = ['zh_CN']
         self.default_config = {
             'Ascension Materials': True,
             'Skill Materials': True,
@@ -243,7 +255,7 @@ class CultivationTask(DomainTask):
         if not titles or len(owned) != 1:
             return None
         title = max(titles, key=lambda b: b.y)
-        return compact_text(title.name), owned[0]
+        return material_name(title.name), owned[0]
 
     def close_item_detail(self):
         self.click(0.5, 0.94, after_sleep=0.3)
@@ -317,7 +329,7 @@ class CultivationTask(DomainTask):
             if goal.material_type == material_type and goal.weekly_left is not None:
                 goal.weekly_left -= 1
 
-    def challenge_destination(self):
+    def challenge_destination(self, early_access=True):
         if self.find_one('team_start_challenge'):
             return 'team', None
         buttons = self.ocr(0.55, 0.82, 0.96, 0.98)
@@ -331,6 +343,16 @@ class CultivationTask(DomainTask):
         solo_box = find_solo_button(self)
         if solo_box is not None:
             return 'detail', solo_box
+        if early_access and (confirm := self.early_access_confirm()):
+            return 'early_access', confirm
+
+    def early_access_confirm(self):
+        """Return the confirm button of the "area opened early" story notice."""
+        texts = self.ocr(0.2, 0.3, 0.8, 0.7)
+        if not any('提前开放' in compact_text(b.name) for b in texts):
+            return None
+        confirm = [b for b in texts if compact_text(b.name) == '确认']
+        return confirm[0] if len(confirm) == 1 else None
 
     def enter_challenge(self, material_type):
         row = self.read_target_row(material_type)
@@ -352,6 +374,11 @@ class CultivationTask(DomainTask):
                 label=self.material_label(material_type)))
         self.click(buttons[0], after_sleep=1)
         destination, solo = self.wait_until(self.challenge_destination, time_out=20) or (None, None)
+        if destination == 'early_access':
+            # Confirm once; the notice may still be fading out on the next frames.
+            self.click(solo, after_sleep=1)
+            destination, solo = self.wait_until(
+                lambda: self.challenge_destination(early_access=False), time_out=20) or (None, None)
         if destination == 'map':
             raise CultivationError(self.tr('The map opened instead of the challenge. Check the cultivation target.'))
         team_ready = destination == 'team'
@@ -449,20 +476,29 @@ class CultivationTask(DomainTask):
 
     def read_reward_slot(self):
         # Small multipliers can disappear in a full-screen OCR pass. Require
-        # a centered, evenly spaced row before using its count to locate slot 5.
+        # an evenly spaced row before using its count to locate slot 5.
         for region in ((0.12, 0.40, 0.89, 0.68), (0.15, 0.54, 0.85, 0.60), (0.18, 0.55, 0.82, 0.595)):
             slots = []
             for box in self.ocr(*region):
                 if match := re.fullmatch(r'[xX×]([1-9]\d{0,6})', compact_text(box.name)):
-                    slots.append((box.center()[0] / self.width, int(match[1])))
+                    slots.append((box.center()[0] / self.width, int(match[1]), (box.x + box.width) / self.width))
             if not self.REWARD_SLOT_INDEX < len(slots) <= 12:
                 continue
             slots.sort()
             first = 0.5 - (len(slots) - 1) / 2 * self.REWARD_SLOT_SPACING
             # Quantities are right-aligned inside each card.
             if all(-0.01 <= x - (first + i * self.REWARD_SLOT_SPACING) <= 0.04
-                   for i, (x, _) in enumerate(slots)):
+                   for i, (x, _, _) in enumerate(slots)):
                 return first + self.REWARD_SLOT_INDEX * self.REWARD_SLOT_SPACING, slots[self.REWARD_SLOT_INDEX][1]
+
+            # #1985: in the clipped eight-card layout only seven quantities
+            # are visible. Check every right edge, independent of digit count,
+            # so a missing middle card cannot shift the target by one slot.
+            if len(slots) == 7:
+                first_visible = 0.209
+                if all(0.024 <= right - (first_visible + i * self.REWARD_SLOT_SPACING) <= 0.039
+                       for i, (_, _, right) in enumerate(slots)):
+                    return first_visible + self.REWARD_SLOT_INDEX * self.REWARD_SLOT_SPACING, slots[self.REWARD_SLOT_INDEX][1]
 
     def read_reward_inventory(self, material_type):
         targets = [g for g in self.goals if g.material_type == material_type]
@@ -637,20 +673,42 @@ class CultivationTask(DomainTask):
         rows = []
         for label in right:
             text = compact_text(label.name)
-            if text.endswith('无音区'):
+            cy = label.center()[1]
+            y_anchor = label.y
+            if text.endswith('无音区') and len(text) > 3:
                 kind = 'tacet'
-            elif text.endswith('聚落') and not text.startswith('产出'):
+            elif text.endswith('聚落') and len(text) > 2 and not text.startswith('产出'):
                 kind = 'nightmare'  # OCR may read 梦魇 as 梦魔, so match the suffix only
             else:
-                continue
-            cy = label.center()[1]
+                # Long echo row names (e.g. 加拉尔冠阶无音\n区) can wrap onto two OCR boxes.
+                continuations = [
+                    b for b in right
+                    if b is not label
+                    and 0 < b.y - label.y < self.height * 0.065
+                    and abs(b.x - label.x) < self.width * 0.05
+                    and compact_text(b.name) != '直接挑战'
+                    and not self.DEFEATED_PATTERN.search(compact_text(b.name))
+                ]
+                if not continuations:
+                    continue
+                next_box = min(continuations, key=lambda b: b.y - label.y)
+                merged = text + compact_text(next_box.name)
+                if merged.endswith('无音区'):
+                    kind = 'tacet'
+                elif merged.endswith('聚落') and not merged.startswith('产出'):
+                    kind = 'nightmare'
+                else:
+                    continue
+                text = merged
+                cy = (cy + next_box.center()[1]) / 2
+                y_anchor = next_box.y
             near = [b for b in buttons if abs(b.center()[1] - cy) < self.height * 0.06]
             if not near:
                 continue
             row = EchoRow(kind, text, min(near, key=lambda b: abs(b.center()[1] - cy)))
             if kind == 'nightmare':
                 for box in right:
-                    if 0 < box.y - label.y < self.height * 0.08:
+                    if 0 < box.y - y_anchor < self.height * 0.08:
                         if match := self.DEFEATED_PATTERN.search(compact_text(box.name)):
                             row.defeated, row.total = int(match[1]), int(match[2])
             rows.append(row)
