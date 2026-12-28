@@ -536,9 +536,11 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                     else:
                         dropped = self._walk_for_farm_echo()
                         logger.info(f'farm echo walk_find_echo {dropped}')
-                if not dropped and self._is_phone_mirror():
+                if not dropped and self._is_phone_mirror() and not self.skip_echo_absorb:
                     # 投屏端: PC 那套 yolo/绕圈找人靠模板与鼠标, 手游画面里
                     # 掉落是屏幕按钮触发, 统一走"走两步 -> OCR 认吸收 -> 点"。
+                    # 开了「不自动吸收声骸」时这里也要跳过(否则 dropped=False 会掉进这条
+                    # 分支, 照样走位 + 认「吸收」并点掉, 开关等于没开)。
                     dropped = self.pick_echo_phone_mirror()
                     logger.info(f'farm echo phone mirror find {dropped}')
                 self.incr_drop(dropped)

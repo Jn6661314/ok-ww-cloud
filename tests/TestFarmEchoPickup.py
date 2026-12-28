@@ -180,6 +180,34 @@ class TestSkipEchoAbsorb(unittest.TestCase):
                 task.middle_click.assert_called_once_with(after_sleep=0.2)
                 task.incr_drop.assert_called_once_with(False)
 
+    def test_skip_echo_absorb_skips_phone_mirror_pickup(self):
+        # 投屏端: skip 分支把 dropped 置 False 后, 早先会掉进 pick_echo_phone_mirror
+        # (走位 + OCR 认「吸收」并点掉), 开关等于没开。这里锁住: 开着就一步都不走。
+        task = make_task({"Repeat Farm Count": 1, "Skip Echo Absorb": True})
+        task.touch = Mock(is_phone_mirror=True)
+        task.pick_echo_phone_mirror = Mock(return_value=True)
+        self.assertTrue(task.skip_echo_absorb)
+
+        task.do_run()
+
+        task.pick_echo.assert_not_called()
+        task.pick_echo_phone_mirror.assert_not_called()
+        task.middle_click.assert_called_once_with(after_sleep=0.2)
+        task.incr_drop.assert_called_once_with(False)
+
+    def test_phone_mirror_pickup_still_runs_when_switch_off(self):
+        task = make_task({"Repeat Farm Count": 1, "Echo Pickup Method": "Walk",
+                          "Skip Echo Absorb": False})
+        task.touch = Mock(is_phone_mirror=True)
+        task.pick_echo.return_value = False
+        task.walk_find_echo.return_value = False
+        task.pick_echo_phone_mirror = Mock(return_value=True)
+
+        task.do_run()
+
+        task.pick_echo_phone_mirror.assert_called_once_with()
+        task.incr_drop.assert_called_once_with(True)
+
     def test_disabled_keeps_original_pickup_behaviour(self):
         task = make_task({"Repeat Farm Count": 1, "Echo Pickup Method": "Walk",
                           "Skip Echo Absorb": False})
