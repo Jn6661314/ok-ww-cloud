@@ -10,9 +10,9 @@ os.chdir(_WORK)
 
 """ok_cube_duel(命运博弈) 失败自动重开（定制版增量）测试。
 
-上游 1.2.1 的失败结算只点「确定」，输完就停在结算/详情页。定制版加了
-「失败自动重开」：输了先点结算页的「再次挑战」，再在挑战详情页点「开始挑战」；
-赢了不点。这里只测这条增量逻辑，不动插件原有算法。
+随包插件已变基到上游 v1.2.5（上游所有版本都没有失败自动重开）。定制版在 1.2.5 上
+重新打了「失败自动重开」：输了先点结算页的「再次挑战」，再在挑战详情页点「开始挑战」；
+赢了不点；并禁止插件页「更新插件」用上游整包覆盖掉这条增量。
 """
 import json
 import time
@@ -49,12 +49,16 @@ class FakeActuator:
         self.debug_dump = None
         self.confirm_clicks = 0
         self.watchdog_resets = 0
+        self.tutorial_closes = 0
 
     def click_result_confirm(self, task):
         self.confirm_clicks += 1
 
     def reset_watchdog(self):
         self.watchdog_resets += 1
+
+    def click_tutorial_close(self, task):
+        self.tutorial_closes += 1
 
 
 class FakeRecognizer:
@@ -66,7 +70,8 @@ class FakeRecognizer:
         return self.phase
 
 
-def make_task(phase, config=None, ocr_boxes=None):
+def make_task(phase, config=None, ocr_boxes=None, raw_boxes=None):
+    """ocr_boxes: 带 match= 的精确匹配返回；raw_boxes: 不带 match 的整块 OCR 返回。"""
     task = object.__new__(plugin.CubeDuelBattleTask)
     task.config = dict(config or {})
     task._actuator = FakeActuator()
@@ -75,7 +80,15 @@ def make_task(phase, config=None, ocr_boxes=None):
     task.logs = []
     task.log_info = lambda *a, **k: task.logs.append(a[0] if a else '')
     task.sleep = lambda *a, **k: None
-    task.ocr = lambda *a, **k: list(ocr_boxes or [])
+
+    def fake_ocr(*a, **k):
+        if 'match' in k:
+            return list(ocr_boxes or [])
+        if raw_boxes is not None:
+            return list(raw_boxes)
+        return []
+
+    task.ocr = fake_ocr
     task.click_box = lambda box, **k: task.clicks.append(box)
     task.info_set = lambda *a, **k: None
 
@@ -86,6 +99,7 @@ def make_task(phase, config=None, ocr_boxes=None):
     task._weather_inspected = True
     task._pending_auto_retry = False
     task._pending_auto_retry_since = 0.0
+    task._auto_retry_last_click = 0.0
     return task
 
 
@@ -107,6 +121,26 @@ class OkCubeDuelAutoRetryTest(unittest.TestCase):
         self.assertEqual(task._actuator.confirm_clicks, 0)
         self.assertTrue(task._pending_auto_retry)
         self.assertFalse(task._in_battle)
+
+    def test_defeat_retry_found_by_raw_ocr_when_match_misses(self):
+        # 精确 match 没命中时，整块 OCR 里含「再次」等字样也要能点中（覆盖按钮在右侧/OCR 拆字）
+        confirm = FakeBox('确定')
+        retry = FakeBox('再次挑战')
+        task = make_task(BattlePhase.DEFEAT, {'失败自动重开': True},
+                         ocr_boxes=[], raw_boxes=[confirm, retry])
+        plugin.CubeDuelBattleTask.run(task)
+        self.assertEqual(task.clicks, [retry])
+        self.assertEqual(task._actuator.confirm_clicks, 0)
+        self.assertTrue(task._pending_auto_retry)
+
+    def test_defeat_raw_ocr_ignores_confirm_only(self):
+        confirm = FakeBox('确定')
+        task = make_task(BattlePhase.DEFEAT, {'失败自动重开': True},
+                         ocr_boxes=[], raw_boxes=[confirm])
+        plugin.CubeDuelBattleTask.run(task)
+        self.assertEqual(task.clicks, [])
+        self.assertEqual(task._actuator.confirm_clicks, 1)
+        self.assertTrue(task._pending_auto_retry)
 
     def test_defeat_falls_back_to_confirm_when_retry_missing(self):
         task = make_task(BattlePhase.DEFEAT, {'失败自动重开': True}, [])
@@ -131,7 +165,7 @@ class OkCubeDuelAutoRetryTest(unittest.TestCase):
         self.assertEqual(task._actuator.confirm_clicks, 1)
         self.assertFalse(task._pending_auto_retry)
 
-    def test_out_of_battle_clicks_start_challenge(self):
+    def test_out_of_battle_clicks_start_challenge_and_waits_for_battle(self):
         start_box = FakeBox('开始挑战')
         task = make_task(BattlePhase.OUT_OF_BATTLE, {'失败自动重开': True}, [start_box])
         task._in_battle = False
@@ -140,7 +174,33 @@ class OkCubeDuelAutoRetryTest(unittest.TestCase):
         task._try_passive_challenge_scan = lambda: None
         plugin.CubeDuelBattleTask.run(task)
         self.assertEqual([box.name for box in task.clicks], ['开始挑战'])
+        # 点完还停在详情页（淡出/加载中），待办保留到真正进战再清
+        self.assertTrue(task._pending_auto_retry)
+        self.assertGreater(task._auto_retry_last_click, 0.0)
+
+    def test_start_challenge_click_has_cooldown(self):
+        start_box = FakeBox('开始挑战')
+        task = make_task(BattlePhase.OUT_OF_BATTLE, {'失败自动重开': True}, [start_box])
+        task._in_battle = False
+        task._pending_auto_retry = True
+        task._pending_auto_retry_since = time.monotonic()
+        task._try_passive_challenge_scan = lambda: None
+        plugin.CubeDuelBattleTask.run(task)
+        plugin.CubeDuelBattleTask.run(task)
+        self.assertEqual([box.name for box in task.clicks], ['开始挑战'])
+
+    def test_entering_battle_clears_pending_retry(self):
+        task = make_task(BattlePhase.POPUP_TUTORIAL, {'失败自动重开': True})
+        task._in_battle = False
+        task._pending_auto_retry = True
+        task._pending_auto_retry_since = time.monotonic()
+        task._reset_battle_session_state = lambda: None
+        task._load_last_loadout = lambda: None
+        task._get_core_badge = lambda: plugin.CoreBadgeArchetype.FATE
+        plugin.CubeDuelBattleTask.run(task)
         self.assertFalse(task._pending_auto_retry)
+        self.assertEqual(task._auto_retry_last_click, 0.0)
+        self.assertTrue(task._in_battle)
 
     def test_start_challenge_timeout_gives_up(self):
         start_box = FakeBox('开始挑战')
@@ -159,13 +219,34 @@ class OkCubeDuelAutoRetryTest(unittest.TestCase):
         x1, y1, x2, y2 = rect
         self.assertTrue(0.0 <= x1 < x2 <= 1.0)
         self.assertTrue(0.0 <= y1 < y2 <= 1.0)
-        # 「确定」按钮在 y 0.83~0.94，搜索带必须把它连同左侧按钮一起覆盖住
+        # 「确定」在 0.64~0.79、「下一步」在 0.79~0.94，搜索带要整条底栏都盖住
         self.assertLessEqual(y1, 0.83)
         self.assertGreaterEqual(y2, 0.94)
+        self.assertLessEqual(x1, 0.64)
+        self.assertGreaterEqual(x2, 0.94)
+
+    def test_detect_phase_recognizes_defeat_from_retry_button(self):
+        from vision.battle_recognizer import BattleRecognizer
+        recognizer = object.__new__(BattleRecognizer)
+        retry_rect = tuple(BattleRegions.RESULT_RETRY_SEARCH)
+
+        class PhaseTask:
+            def ocr(self, x, y, to_x, to_y, **k):
+                if (x, y, to_x, to_y) == retry_rect:
+                    return [FakeBox('再次挑战')]
+                return []
+
+        self.assertEqual(recognizer.detect_phase(PhaseTask()), BattlePhase.DEFEAT)
+
+    def test_updater_refuses_to_overwrite_custom_build(self):
+        import plugin_updater
+        ok, message = plugin_updater.check_and_stage_update()
+        self.assertFalse(ok)
+        self.assertIn('定制版', message)
 
     def test_manifest_version_matches_release(self):
         manifest = json.loads((PLUGIN / 'manifest.json').read_text(encoding='utf-8'))
-        self.assertEqual(manifest['version'], '1.2.1')
+        self.assertEqual(manifest['version'], '1.2.5')
 
 
 if __name__ == '__main__':

@@ -19,8 +19,8 @@ class BattleRegions:
     # Enemy top-board turn score banner (appears during enemy turn)
     ENEMY_TURN_SCORE_LABEL: Rect = (0.40, 0.10, 0.60, 0.21)
 
-    # Active dice row & diamond pip badges below each die
-    DICE_ROW_Y: float = 0.45
+    # Active dice row & diamond pip badges below each die (0.462 = exact 3D die center for both 1-die & 6-die layouts)
+    DICE_ROW_Y: float = 0.462
     PIP_BAND: Rect = (0.24, 0.515, 0.76, 0.575)
     KEPT_DICE_STACK: Rect = (0.22, 0.12, 0.28, 0.44)
 
@@ -43,6 +43,11 @@ class BattleRegions:
         (0.0760, 0.879, 0.1020, 0.927),
         (0.1012, 0.879, 0.1272, 0.927),
     )
+    # Non-overlapping click centers for 2-slot probing: 10px inside 2-slot hexes & 10px OUTSIDE 1-slot Center [0.0886, 0.1146]
+    PLAYER_BADGE_2SLOT_SAFE_CLICKS: Tuple[Point, ...] = (
+        (0.0835, 0.9030),
+        (0.1197, 0.9030),
+    )
 
     # Bottom-right circular action buttons
     ROLL_BTN: Rect = (0.77, 0.78, 0.88, 0.91)
@@ -53,6 +58,8 @@ class BattleRegions:
 
     SETTLE_BTN: Rect = (0.77, 0.78, 0.88, 0.91)
     SETTLE_CLICK: Point = (0.82, 0.84)
+    # Top-right percentage pill on the 结算 button (e.g. "-30%", "-20%", "+10%")
+    SETTLE_MOD_BADGE: Rect = (0.790, 0.770, 0.880, 0.842)
 
     # Victory / Defeat settlement screens
     VICTORY_BANNER: Rect = (0.25, 0.40, 0.65, 0.71)
@@ -63,8 +70,8 @@ class BattleRegions:
     RESULT_CONFIRM_BTN: Rect = (0.64, 0.83, 0.79, 0.94)
     RESULT_CONFIRM_CLICK: Point = (0.718, 0.900)
     RESULT_NEXT_BTN: Rect = (0.79, 0.83, 0.94, 0.94)
-    # 定制版增量（失败自动重开）：失败结算页「再次挑战」按文案搜索，不写死坐标
-    RESULT_RETRY_SEARCH: Rect = (0.20, 0.76, 0.82, 0.98)
+    # 定制版增量（失败自动重开）：「再次挑战」可能在按钮行任意一侧，整条底栏一起找
+    RESULT_RETRY_SEARCH: Rect = (0.18, 0.74, 0.97, 0.99)
 
     # Battle-start special effect popup ("点击任意空白处继续") & top-left icon & tutorial modal ("X")
     WEATHER_ICON_LABEL: Rect = (0.04, 0.06, 0.16, 0.12)

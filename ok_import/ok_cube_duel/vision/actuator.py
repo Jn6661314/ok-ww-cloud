@@ -23,9 +23,28 @@ class UiActuator:
         if callable(fn):
             fn()
 
-    def click_norm(self, task, point: Point, after_sleep: float = 0.25) -> None:
-        task.click_relative(point[0], point[1], after_sleep=after_sleep)
-        self.refresh_frame(task)
+    @staticmethod
+    def is_post_message(task) -> bool:
+        """Return True when OK-WW is driving a local PC client via PostMessageInteraction."""
+        executor = getattr(task, "executor", None)
+        interaction = getattr(executor, "interaction", None) if executor is not None else None
+        return interaction is not None and "PostMessage" in type(interaction).__name__
+
+    def click_norm(
+        self,
+        task,
+        point: Point,
+        after_sleep: float = 0.25,
+        down_time: Optional[float] = None,
+        refresh: bool = True,
+    ) -> None:
+        dt = (0.045 if self.is_post_message(task) else 0.02) if down_time is None else down_time
+        try:
+            task.click_relative(point[0], point[1], after_sleep=after_sleep, down_time=dt)
+        except TypeError:
+            task.click_relative(point[0], point[1], after_sleep=after_sleep)
+        if refresh:
+            self.refresh_frame(task)
 
     def ensure_speed_2x(self, task, is_speed_2x: Optional[bool]) -> bool:
         if is_speed_2x is False:
@@ -58,9 +77,19 @@ class UiActuator:
     def click_weather_icon(self, task) -> None:
         self.click_norm(task, BattleRegions.WEATHER_ICON_CLICK, after_sleep=0.45)
 
-    def select_dice(self, task, centers: Iterable[Point], click_delay: float = 0.18) -> None:
+    def select_dice(
+        self,
+        task,
+        centers: Iterable[Point],
+        click_delay: Optional[float] = None,
+        down_time: Optional[float] = None,
+    ) -> None:
+        is_pm = self.is_post_message(task)
+        delay = (0.18 if is_pm else 0.14) if click_delay is None else click_delay
+        dt = (0.045 if is_pm else 0.02) if down_time is None else down_time
+        # Skip redundant per-die refresh_frame() during a multi-die batch; caller refreshes once after all clicks!
         for pt in centers:
-            self.click_norm(task, pt, after_sleep=click_delay)
+            self.click_norm(task, pt, after_sleep=delay, down_time=dt, refresh=False)
 
     def reset_watchdog(self) -> None:
         self._last_state_key = ""

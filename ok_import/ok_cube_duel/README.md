@@ -14,7 +14,7 @@ _✨ OK-WW「命运博弈」插件 · 方块对决自动对局托管 / 全徽记
   <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="license">
 </a>
 <a href="https://github.com/Ryshcyn/ok-cube-duel/releases">
-  <img src="https://img.shields.io/badge/version-v1.2.1-orange.svg" alt="release">
+  <img src="https://img.shields.io/badge/version-v1.2.5-orange.svg" alt="release">
 </a>
 <img src="https://img.shields.io/badge/OK--WW-v3.8.4%2B-brightgreen.svg" alt="ok-ww">
 <img src="https://img.shields.io/badge/platform-Windows-blue.svg" alt="platform">
@@ -170,3 +170,12 @@ D:\ok-ww\data\apps\ok-ww\python\python.exe scripts\build_plugin.py --install
 ## 📄 许可证
 
 本插件基于 [OK-WW](https://ok-script.com/ok-ww) 与 [ok-script](https://ok-script.com) 开发，采用 **MIT** 开源许可证，详见 [LICENSE](LICENSE)。
+
+---
+
+## ok-ww-cloud 定制版增量
+
+- 本目录基于上游 **v1.2.5**，额外内置「**失败自动重开**」开关（默认开）：输掉对局时在结算页自动点
+  「再次挑战」，回到挑战详情页再自动点「开始挑战」；赢了不点。开关名 `失败自动重开`，可在插件设置里关闭。
+- 定制版插件页的「更新插件」按钮不会再用上游整包覆盖（会冲掉失败自动重开增量）；
+  上游新版由 ok-ww 本体发版时合入，上游作者更新见 https://github.com/Ryshcyn/ok-cube-duel 。

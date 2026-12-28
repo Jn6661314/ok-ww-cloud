@@ -13,6 +13,9 @@ import threading
 from pathlib import Path
 
 DEFAULT_REPO = "Ryshcyn/ok-cube-duel"
+# 定制版增量：本仓库随包插件含「失败自动重开」，不能再用上游压缩包整包覆盖（会冲掉增量）
+CUSTOM_BUILD = True
+CUSTOM_BUILD_REASON = "这是 ok-ww 定制版内置插件（含失败自动重开），请随 ok-ww 版本更新"
 PLUGIN_DIR = Path(__file__).resolve().parent
 PLUGIN_NAMESPACE = PLUGIN_DIR.name
 _HOOK_MARKER = f"_ok_plugin_updater_{PLUGIN_NAMESPACE}"
@@ -44,6 +47,8 @@ def check_and_stage_update(
         read_plugin_source,
     )
 
+    if CUSTOM_BUILD:
+        return False, CUSTOM_BUILD_REASON
     if pending_plugin_changes().get(namespace):
         return False, "已有下载好的更新，重启 OK-WW 生效"
 
@@ -106,7 +111,7 @@ def install_updater_ui() -> None:
         else:
             button.setEnabled(True)
             button.setText("更新插件")
-            label.setText(f"v{version}" if version else "")
+            label.setText(f"v{version}（定制版）" if version else "")
 
     def _start_update(tab, button, label) -> None:
         button.setEnabled(False)

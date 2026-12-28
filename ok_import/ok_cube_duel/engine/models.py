@@ -149,6 +149,9 @@ class WeatherModifiers:
     prefer_single_die: bool = False
     odd_turn_penalty: bool = False
     early_turns_penalty: bool = False
+    odd_turn_penalty_pct: float = 0.0
+    early_turns_penalty_pct: float = 0.0
+    no_hot_dice_penalty_pct: float = 0.0
     disable_badges: bool = False
     damage_cap_active: bool = False
     select_self_damage: bool = False
@@ -172,6 +175,9 @@ class WeatherModifiers:
             or self.prefer_single_die
             or self.odd_turn_penalty
             or self.early_turns_penalty
+            or self.odd_turn_penalty_pct > 0.0
+            or self.early_turns_penalty_pct > 0.0
+            or self.no_hot_dice_penalty_pct > 0.0
             or self.disable_badges
             or self.damage_cap_active
             or self.select_self_damage
@@ -236,6 +242,7 @@ class BattleState:
     equipped_dice_pool: Tuple[int, ...] = ()
     remaining_dice_pool: Tuple[int, ...] = ()
     turn_trackers: TurnTrackers = field(default_factory=TurnTrackers)
+    settle_mod_pct: Optional[float] = None
 
 
 @dataclass(frozen=True)

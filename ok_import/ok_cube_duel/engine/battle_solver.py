@@ -1,4 +1,5 @@
 """Expected-value and risk-aware BattleSolver for FateDice (Farkle-style) combat."""
+import math
 from typing import Dict, Optional, Tuple
 
 from .dp_solver import (
@@ -66,6 +67,40 @@ DP_RISK_MULT: Dict[str, float] = {
 }
 
 
+def compute_net_settle_multiplier(
+    weather: Optional[WeatherModifiers] = None,
+    equipped_badge_ids: Tuple[int, ...] = (),
+    turn_number: int = 1,
+    hot_dice_triggered: bool = False,
+    player_hp: Optional[int] = None,
+    enemy_hp: Optional[int] = None,
+    settle_mod_pct: Optional[float] = None,
+) -> float:
+    """Compute the additive settle-time score multiplier (applied when clicking 结算).
+
+    Matches verified FateDice settlement mechanics (e.g. 丰饶·XII -30% + 气泡陷阱 +10% = -20% -> 0.80x).
+    When `settle_mod_pct` is directly OCR'd from the 结算 button badge (-30%/-20%/+10%), prefer it as ground truth.
+    """
+    if settle_mod_pct is not None:
+        return max(0.10, 1.0 + float(settle_mod_pct))
+
+    mod = 0.0
+    w = weather or WeatherModifiers()
+    if w.early_turns_penalty and turn_number <= 2:
+        mod -= w.early_turns_penalty_pct if w.early_turns_penalty_pct > 0.0 else 0.30
+    if w.odd_turn_penalty and turn_number % 2 == 1:
+        mod -= w.odd_turn_penalty_pct if w.odd_turn_penalty_pct > 0.0 else 0.15
+    if w.no_hot_dice_penalty_pct > 0.0 and not hot_dice_triggered:
+        mod -= w.no_hot_dice_penalty_pct
+
+    badge_set = set(equipped_badge_ids or ())
+    if 80895027 in badge_set and turn_number <= 2:  # 气泡陷阱: 前两回合分数+10% (结算时叠加)
+        mod += 0.10
+    if 80895016 in badge_set and player_hp is not None and enemy_hp is not None and player_hp < enemy_hp:
+        mod += 0.10
+    return max(0.10, 1.0 + mod)
+
+
 class BattleSolver:
     """Decides which dice subset to select and whether to REROLL or SETTLE."""
 
@@ -111,8 +146,14 @@ class BattleSolver:
         remaining_dice: int = -1,
         picked_pips_mask: int = 0,
         walkman_used: bool = False,
+        weather: Optional[WeatherModifiers] = None,
+        turn_number: int = 1,
+        hot_dice_triggered: bool = False,
+        player_hp: Optional[int] = None,
+        enemy_hp: Optional[int] = None,
+        settle_mod_pct: Optional[float] = None,
     ) -> Tuple[int, int, float]:
-        """Compute (effective_settle_score, hot_dice_bonus, bust_keep_ratio) from Collectibles & Core Badge."""
+        """Compute (effective_settle_score, hot_dice_bonus, bust_keep_ratio) from Collectibles, Core Badge & Weather."""
         bonus = 0
         hot_bonus = 0
         bust_keep = 0.0
@@ -136,7 +177,7 @@ class BattleSolver:
         # 随身听 (80895023): 连击时额外获得当前得分的 10% (每回合限1次)
         if 80895023 in badge_set and not walkman_used and projected_score > 0:
             hot_bonus += int(round(projected_score * 0.10))
-        for b_id in equipped_badge_ids or ():
+        for b_id in dict.fromkeys(equipped_badge_ids or ()):
             b = self.scoring.rules.badges.get(b_id)
             if not b or not b.effect_spec:
                 continue
@@ -147,7 +188,17 @@ class BattleSolver:
                 bonus += int(round(projected_score * es.settle_high_mult))
             hot_bonus += es.hot_dice_bonus
             bust_keep = max(bust_keep, es.bust_keep_ratio)
-        return projected_score + bonus, hot_bonus, bust_keep
+        settle_mult = compute_net_settle_multiplier(
+            weather=weather,
+            equipped_badge_ids=equipped_badge_ids,
+            turn_number=turn_number,
+            hot_dice_triggered=hot_dice_triggered,
+            player_hp=player_hp,
+            enemy_hp=enemy_hp,
+            settle_mod_pct=settle_mod_pct,
+        )
+        eff_total = int(round((projected_score + bonus) * settle_mult))
+        return eff_total, hot_bonus, bust_keep
 
     def evaluate_reroll_vs_settle(
         self,
@@ -164,10 +215,21 @@ class BattleSolver:
         benefit_marks: int = 0,
         picked_pips_mask: int = 0,
         turn_trackers: Optional[TurnTrackers] = None,
+        turn_number: int = 1,
+        settle_mod_pct: Optional[float] = None,
     ) -> Tuple[ActionType, float, str]:
         """Compare settling `projected_score` now vs rerolling `remaining_dice`."""
         w = weather or WeatherModifiers()
         tr = turn_trackers or TurnTrackers()
+        settle_mult = compute_net_settle_multiplier(
+            weather=w,
+            equipped_badge_ids=equipped_badge_ids,
+            turn_number=turn_number,
+            hot_dice_triggered=hot_dice_triggered,
+            player_hp=player_hp,
+            enemy_hp=enemy_hp,
+            settle_mod_pct=settle_mod_pct,
+        )
         eff_settle, hot_bonus, bust_keep = self._settle_effective_score(
             projected_score,
             equipped_badge_ids,
@@ -177,6 +239,12 @@ class BattleSolver:
             remaining_dice=remaining_dice,
             picked_pips_mask=picked_pips_mask,
             walkman_used=tr.walkman_used,
+            weather=w,
+            turn_number=turn_number,
+            hot_dice_triggered=hot_dice_triggered,
+            player_hp=player_hp,
+            enemy_hp=enemy_hp,
+            settle_mod_pct=settle_mod_pct,
         )
         hot_kill_blocked = w.require_hot_dice_to_kill and (not hot_dice_triggered)
 
@@ -232,6 +300,7 @@ class BattleSolver:
                 weather=w,
                 equipped_badge_ids=equipped_badge_ids,
                 turn_trackers=tr,
+                settle_mult=settle_mult,
             )
 
         # Fallback heuristic path (used when >6 dice e.g. 丰饶·V or dp_tables.npz unavailable)
@@ -304,6 +373,7 @@ class BattleSolver:
         weather: WeatherModifiers,
         equipped_badge_ids: Tuple[int, ...] = (),
         turn_trackers: Optional[TurnTrackers] = None,
+        settle_mult: float = 1.0,
     ) -> Tuple[ActionType, float, str]:
         assert self._dp is not None
         dp = self._dp
@@ -338,7 +408,10 @@ class BattleSolver:
 
         # Add salvage value (噩梦泳圈) & subtract weather HP penalties
         hp_weight = 1.35 if (player_hp is not None and player_hp <= 1200) else 1.0
-        bust_salvage = p_bust * carry * bust_keep
+        # Scale continuation raw score by net settle multiplier (e.g. 丰饶·XII -30% -> 0.70x)
+        # Note: on 40110 (no_hot_dice_penalty_pct), triggering Hot Dice removes the penalty!
+        cont_mult = 1.0 if (remaining_dice == 0 and weather.no_hot_dice_penalty_pct > 0.0 and settle_mult < 1.0) else settle_mult
+        bust_salvage = p_bust * carry * bust_keep * cont_mult
         bust_cost = (500.0 * p_bust * hp_weight) if weather.high_bust_penalty else 0.0
         self_dmg_cost = (110.0 * (1.0 - p_bust) * hp_weight) if weather.select_self_damage else 0.0
 
@@ -346,7 +419,7 @@ class BattleSolver:
         if player_hp is not None and enemy_hp is not None and player_hp <= 450 and enemy_hp > player_hp + 400:
             risk_mult *= 1.08
 
-        ev_reroll = (raw_r + bust_salvage - bust_cost - self_dmg_cost) * risk_mult
+        ev_reroll = (raw_r * cont_mult + bust_salvage - bust_cost - self_dmg_cost) * risk_mult
 
         if remaining_dice == 0:
             if eff_settle >= 2400 and self.risk_profile == "conservative":
@@ -470,6 +543,17 @@ class BattleSolver:
                 benefit_marks=state.benefit_marks,
                 picked_pips_mask=choice_pips_mask,
                 turn_trackers=state.turn_trackers,
+                turn_number=state.turn_number,
+                settle_mod_pct=state.settle_mod_pct,
+            )
+            settle_mult_choice = compute_net_settle_multiplier(
+                weather=w,
+                equipped_badge_ids=state.equipped_badge_ids,
+                turn_number=state.turn_number,
+                hot_dice_triggered=state.hot_dice_triggered,
+                player_hp=state.player_hp,
+                enemy_hp=state.enemy_hp,
+                settle_mod_pct=state.settle_mod_pct,
             )
             eff_settle_proj, hot_b_proj, bust_keep_proj = self._settle_effective_score(
                 projected,
@@ -480,6 +564,12 @@ class BattleSolver:
                 remaining_dice=choice.remaining_dice,
                 picked_pips_mask=choice_pips_mask,
                 walkman_used=state.turn_trackers.walkman_used,
+                weather=w,
+                turn_number=state.turn_number,
+                hot_dice_triggered=state.hot_dice_triggered,
+                player_hp=state.player_hp,
+                enemy_hp=state.enemy_hp,
+                settle_mod_pct=state.settle_mod_pct,
             )
             is_lethal = (
                 (not (w.require_hot_dice_to_kill and not state.hot_dice_triggered))
@@ -536,25 +626,31 @@ class BattleSolver:
                 if 80895031 in badge_set and state.blazing_state:
                     reroll_b += 75
                 carry_ex = float(projected + reroll_b)
+                raw_lethal_hp = (
+                    int(math.ceil(state.enemy_hp / settle_mult_choice))
+                    if (state.enemy_hp is not None and state.enemy_hp > 0 and settle_mult_choice > 0)
+                    else state.enemy_hp
+                )
                 if w.reroll_halve_risk:
                     ex_v1, ex_bp, ex_lp1 = evaluate_remaining_dice_exact(
                         self._dp, self.scoring, rem_dice, carry_ex, state.core_badge, state.core_badge_level,
                         state.blazing_state, state.elixir_pip, state.benefit_marks, state.hot_dice_triggered,
-                        state.equipped_badge_ids, w, state.enemy_hp, hot_b_proj, bust_keep_proj, state.turn_trackers,
+                        state.equipped_badge_ids, w, raw_lethal_hp, hot_b_proj, bust_keep_proj, state.turn_trackers,
                     )
                     ex_v2, _, ex_lp2 = evaluate_remaining_dice_exact(
                         self._dp, self.scoring, rem_dice, carry_ex * 0.5, state.core_badge, state.core_badge_level,
                         state.blazing_state, state.elixir_pip, state.benefit_marks, state.hot_dice_triggered,
-                        state.equipped_badge_ids, w, state.enemy_hp, hot_b_proj, bust_keep_proj, state.turn_trackers,
+                        state.equipped_badge_ids, w, raw_lethal_hp, hot_b_proj, bust_keep_proj, state.turn_trackers,
                     )
-                    ex_v = 0.70 * ex_v1 + 0.30 * ex_v2
+                    ex_v = (0.70 * ex_v1 + 0.30 * ex_v2) * settle_mult_choice
                     ex_lp = 0.70 * ex_lp1 + 0.30 * ex_lp2
                 else:
                     ex_v, ex_bp, ex_lp = evaluate_remaining_dice_exact(
                         self._dp, self.scoring, rem_dice, carry_ex, state.core_badge, state.core_badge_level,
                         state.blazing_state, state.elixir_pip, state.benefit_marks, state.hot_dice_triggered,
-                        state.equipped_badge_ids, w, state.enemy_hp, hot_b_proj, bust_keep_proj, state.turn_trackers,
+                        state.equipped_badge_ids, w, raw_lethal_hp, hot_b_proj, bust_keep_proj, state.turn_trackers,
                     )
+                    ex_v *= settle_mult_choice
                 hp_w = 1.35 if (state.player_hp is not None and state.player_hp <= 1200) else 1.0
                 if w.high_bust_penalty:
                     ex_v -= 500.0 * ex_bp * hp_w

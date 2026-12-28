@@ -36,6 +36,7 @@ RELEASES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 
 # git tag -> (release 标题, 目标 commit)
 PLAN = [
+('v1.10.33', 'v1.10.33 · 命运博弈失败自动重开修复（变基上游 1.2.5；整条底栏搜「再次挑战」+ 原始 OCR 包含匹配 + 底栏文案判 DEFEAT + 进战清待办；插件页「更新插件」不再覆盖定制增量） / Cube Duel auto-retry after defeat fixed on upstream v1.2.5 (full-width retry search, raw-OCR fallback, defeat detection from retry button, pending cleared on battle entry; plugin updater no longer overwrites the custom build)', 'HEAD'),
     ('v1.10.32', 'v1.10.32 · 投屏自动战斗不再站桩/乱打（切人熔断、队伍栏认不出不盲切、复苏弹窗接住、残血短血条补回、卡提希娅 E 限一次）+ Boss 名字 OCR 反色兜底 + #1992 快速进战与 ESC/重新挑战失误判断 + 单电脑双机（实验性：宿主主屏桥 + ok web 无界面 core） / Projection combat stops standing idle or swinging at the wrong character (switch fuse, no blind switches when the team bar is unreadable, revive popup handled, partial HP bars recovered, Cartethyia E throttled), inverted-OCR fallback for the boss name, fast enter-combat plus ESC / rechallenge mis-input detection (#1992), and an experimental single-PC dual-machine mode (host screen bridge + headless ok web core)', 'HEAD'),
     ('v1.10.31', 'v1.10.31 · 合入官方 v4.0.2+（4C 按头像选 Boss、聚落多选、声骸融合连续确认，含我们被采纳的 #1958/#1967）+ 刷 4C 不吸声骸开关 + 修回被合并盖掉的战斗排轴 / Rebase onto official v4.0.2+ (avatar boss picker, multi-select targets, echo fusion, including our merged #1958/#1967), add a "skip echo absorb" switch, and restore the axis combat loop the merge had overwritten', 'HEAD'),
     ('v1.10.30', 'v1.10.30 · 增量更新在国内真正跑通：被墙也能升，实测 v1.10.26→v1.10.29 只需 29 文件 / 0.95MB，换文件前复核 SHA256 / Incremental updates verified end to end from mainland China: works with GitHub blocked, v1.10.26→v1.10.29 needs just 29 files / 0.95 MB, and staged files are re-verified before applying', 'HEAD'),
@@ -154,6 +155,10 @@ PLAN = [
 # tag -> [(本地文件, 附件显示名)]; 只在发布时上传, 同名附件已存在会先删后传(幂等)。
 # 路径相对仓库根目录, 允许 ../ 指到仓库外(成品包不放进 git)。
 ASSETS = {
+    'v1.10.33': [
+        ('../_pkg/ok-ww-custom-v1.10.33-full.7z', 'ok-ww-custom-v1.10.33-full.7z'),
+        ('dist/update-manifest.json', 'update-manifest.json'),
+    ],
     'v1.10.32': [
         ('../_pkg/ok-ww-custom-v1.10.32-full.7z', 'ok-ww-custom-v1.10.32-full.7z'),
         ('dist/update-manifest.json', 'update-manifest.json'),

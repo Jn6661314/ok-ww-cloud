@@ -40,7 +40,7 @@ class ScoringEngine:
             "triple_bonus": 0,
             "all_score_mult": 0.0,
         }
-        for b_id in equipped_badge_ids or ():
+        for b_id in dict.fromkeys(equipped_badge_ids or ()):
             b = self.rules.badges.get(b_id)
             if not b or not b.effect_spec:
                 continue
@@ -92,16 +92,14 @@ class ScoringEngine:
             and tr.is_first_roll_of_turn
         )
 
-        # Conditional global score multipliers from Collectibles (P3)
+        # Conditional per-pick global score multipliers from Collectibles (P3)
+        # Note: 气泡陷阱(80895027) & 便携炊具(80895016) apply additively at SETTLE time (alongside 丰饶·XII -30%),
+        # so they are handled in compute_net_settle_multiplier() rather than inflating raw UI 本回合得分.
         extra_mult = 0.0
         if 80895024 in badge_set and tr.camera_active:  # 口袋相机: 连击后后续组合+10%
             extra_mult += 0.10
         if 80895019 in badge_set and tr.prev_turn_busted and tr.select_count == 0:  # 收录仪: 上回合空掷首轮+30%
             extra_mult += 0.30
-        if 80895027 in badge_set and turn_number <= 2:  # 气泡陷阱: 前两回合+10%
-            extra_mult += 0.10
-        if 80895016 in badge_set and player_hp is not None and enemy_hp is not None and player_hp < enemy_hp:  # 便携炊具
-            extra_mult += 0.10
 
         def _apply_collectible_post_bonuses(score_val: int, lbls: Tuple[str, ...]) -> int:
             out = int(round(score_val * (1.0 + extra_mult)))

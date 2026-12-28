@@ -50,6 +50,9 @@ def parse_weather(name_text: str, desc_text: str = "") -> WeatherModifiers:
     prefer_single_die = False
     odd_turn_penalty = False
     early_turns_penalty = False
+    odd_turn_penalty_pct = 0.0
+    early_turns_penalty_pct = 0.0
+    no_hot_dice_penalty_pct = 0.0
     disable_badges = False
     damage_cap_active = False
     select_self_damage = False
@@ -96,21 +99,28 @@ def parse_weather(name_text: str, desc_text: str = "") -> WeatherModifiers:
         penalized_pips = (1, 5)
         penalized_mult = 0.55
 
-    # 11. 未触发连击结算降低 / 连击额外提高 (含丰饶·X)
+    # 11. 未触发连击结算降低 / 连击额外提高 (含丰饶·X、40110)
     if ("未能触发" in d and "连击" in d) or n in ("丰饶X", "丰饶10"):
         prefer_hot_dice = True
+        if "未能触发" in d and "降低" in d:
+            m_nh = re.search(r"降低(\d{1,2})%", d)
+            no_hot_dice_penalty_pct = (int(m_nh.group(1)) / 100.0) if m_nh else 0.40
 
     # 12. 单方块基础分提高、其他组合降低
     if "单方块" in d and "其他分数组合" in d and "降低" in d:
         prefer_single_die = True
 
-    # 13. 律令·Ⅺ: 奇数回合获得的所有分数降低
+    # 13. 律令·Ⅺ: 奇数回合获得的所有分数降低15% (结算时生效)
     if n in ("律令XI", "律令11") or ("奇数回合" in d and "降低" in d):
         odd_turn_penalty = True
+        m_odd = re.search(r"奇数回合.*?降低(\d{1,2})%", d)
+        odd_turn_penalty_pct = (int(m_odd.group(1)) / 100.0) if m_odd else 0.15
 
-    # 14. 丰饶·XII: 前两回合所有分数降低
+    # 14. 丰饶·XII: 前两回合所有分数降低30% (结算时生效)
     if n in ("丰饶XII", "丰饶12") or ("前两回合" in d and "降低" in d):
         early_turns_penalty = True
+        m_early = re.search(r"前两回合.*?降低(\d{1,2})%", d)
+        early_turns_penalty_pct = (int(m_early.group(1)) / 100.0) if m_early else 0.30
 
     # 15. 倾覆·Ⅳ: 对手无视我方装备的「残象徽记」和「收藏品」效果
     if n in ("倾覆IV", "倾覆4") or ("无视我方" in d and ("徽记" in d or "收藏品" in d)):
@@ -128,9 +138,12 @@ def parse_weather(name_text: str, desc_text: str = "") -> WeatherModifiers:
     if ("同点" in d and "对子" in d and "自身受到" in d and "伤害" in d):
         avoid_pair_triple_damage = True
 
-    # Extract concise display name if name_text was noisy
+    # Extract concise display name if name_text has leading/trailing OCR noise (e.g. "44衡平·IV" -> "衡平·IV")
     display_name = raw_name
-    if not display_name and d:
+    m_name = re.search(r"(衡平|倾覆|律令|焚燃|丰饶)[·・.]?[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩIVX\d]+", raw_name or "")
+    if m_name:
+        display_name = m_name.group(0)
+    elif not display_name and d:
         m = re.search(r"(衡平|倾覆|律令|焚燃|丰饶)[·・.]?[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩIVX\d]+", d)
         if m:
             display_name = m.group(0)
@@ -152,6 +165,9 @@ def parse_weather(name_text: str, desc_text: str = "") -> WeatherModifiers:
         prefer_single_die=prefer_single_die,
         odd_turn_penalty=odd_turn_penalty,
         early_turns_penalty=early_turns_penalty,
+        odd_turn_penalty_pct=odd_turn_penalty_pct,
+        early_turns_penalty_pct=early_turns_penalty_pct,
+        no_hot_dice_penalty_pct=no_hot_dice_penalty_pct,
         disable_badges=disable_badges,
         damage_cap_active=damage_cap_active,
         select_self_damage=select_self_damage,
