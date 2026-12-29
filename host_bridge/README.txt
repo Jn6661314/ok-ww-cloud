@@ -37,3 +37,27 @@ ok-ww 进程存活。
 * 请求体限制 256 KiB；
 * POST /shutdown 需要同一访问令牌；
 * bridge_token.txt 含访问令牌，不要发给无关人员。
+
+五、伪装启动（UU远程 / Moonlight / ToDesk）
+在 ok-ww「双机模式」页签的「被控端伪装」下拉框选档位后点「启动被控端」即可；
+完全脱离 ok-ww 独立部署时，在被控机运行：
+
+    python disguise_launcher.py --profile todesk --bind 0.0.0.0 --port 8766
+    python disguise_launcher.py --profile uu --bind 0.0.0.0 --port 8766
+    python disguise_launcher.py --profile moonlight --bind 0.0.0.0 --port 8766
+    python disguise_launcher.py --profile todesk --stop --bind 0.0.0.0 --port 8766
+
+可选参数：--tray 显示托盘图标，--install-only 只生成伪装 exe 不启动，
+--token 指定访问令牌（不传且对外监听时自动生成到对应软件的数据目录）。
+
+伪装层次：
+  1. 进程映像：在 %LOCALAPPDATA%\<对应软件目录> 生成 ToDeskService.exe /
+     UURemoteSvc.exe / MoonlightStreamer.exe 副本，写入文件说明、产品名、公司名、
+     版本信息和图标；运行时 DLL 用硬链接共用，不复制大体积标准库；
+  2. 命令行：入口脚本为 svc_core.py，参数不含 python / ok-ww / 令牌；
+  3. 窗口与托盘：隐藏窗口类名、标题、托盘提示与控制台标题按档位设置；
+  4. HTTP 指纹：Server 头、扩展头、健康/错误响应格式与路径别名按档位变化；
+  5. 令牌落点：写入对应软件的数据目录（如 device.secret / pairing.key / device.auth）。
+
+协议与鉴权完全不变，虚拟机里仍填同样的地址和 X-Bridge-Token；--disguise none
+（默认）保持 v1.10.39 原始行为。若目标目录只读或资源更新失败，自动降级为纯软件层伪装。

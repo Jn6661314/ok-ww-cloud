@@ -137,6 +137,23 @@ Web 控制台包含：
 | 画面尺寸 / 坐标不对 | 「显示器编号」选对屏幕（0=主屏，1/2=扩展屏）；避免游戏窗口横跨多块屏幕或高 DPI 缩放导致坐标偏差。 |
 | 关闭 ok-ww 后还能用吗 | 能。被控端是独立进程，不随 ok-ww 退出；在双机页签点「停止被控端」或运行 `okww_host_bridge.py --stop` 停止。 |
 | 启动被控端失败 | 确认版本为 v1.10.39 及以上且 `working\host_bridge\okww_host_bridge.py` 存在；查看 `working\logs\host_bridge.log`；端口被占用时换端口。 |
+| 开了伪装后怎么停止 | 桌面端点「停止被控端」，或运行 `python host_bridge\disguise_launcher.py --profile <档位> --stop --bind 0.0.0.0 --port <端口>`；伪装只改外观，鉴权令牌与 `/shutdown` 逻辑不变。 |
+
+## 被控端伪装（可选）
+
+宿主被控端支持把自身外观伪装成 **UU远程 / Moonlight / ToDesk** 等常见远控软件，
+仅改变身份特征与 HTTP 指纹，不改变截图与键鼠注入协议，也不改变 `X-Bridge-Token` 鉴权。
+
+- 桌面端「双机模式」页签第 1 步新增「被控端伪装」下拉框，选档位后点「启动被控端」即可；
+  配置保存在 `configs/dualpc.json` 的 `disguise` 字段（`none` / `uu` / `moonlight` / `todesk`）。
+- 完全脱离 ok-ww 独立部署时，在被控机运行
+  `python host_bridge\disguise_launcher.py --profile todesk --bind 0.0.0.0 --port 8766`
+  （可选 `--tray` 显示托盘、`--install-only` 只生成 exe、`--stop` 停止）。
+- 伪装覆盖五层：进程映像名与 PE 版本/图标、命令行与入口脚本名、隐藏窗口/托盘/控制台标题、
+  HTTP `Server` 头/扩展头/错误响应/路径别名、令牌文件落点（对应软件的数据目录）。
+- 伪装 exe 放在 `%LOCALAPPDATA%\<对应软件目录>`，通过硬链接共用 Python 运行时 DLL；
+  不会修改 `python.exe` 本体，也不复制大体积标准库。目标目录不可写时自动降级为软件层伪装。
+- `disguise = none`（默认）保持原样，老配置与老测试完全兼容。
 
 ## 接口与安全
 

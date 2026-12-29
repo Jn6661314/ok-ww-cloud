@@ -23,6 +23,19 @@ DEFAULT_WEB_HOST = '0.0.0.0'
 DEFAULT_WEB_PORT = 8800
 DEFAULT_TIMEOUT = 5.0
 DEFAULT_JPEG_QUALITY = 85
+DEFAULT_DISGUISE = 'none'
+DISGUISE_CHOICES = ('none', 'uu', 'moonlight', 'todesk')
+DISGUISE_LABELS = (
+    ('不伪装（原始）', 'none'),
+    ('UU远程', 'uu'),
+    ('Moonlight', 'moonlight'),
+    ('ToDesk', 'todesk'),
+)
+
+
+def normalize_disguise(value) -> str:
+    k = str(value or 'none').strip().lower()
+    return k if k in DISGUISE_CHOICES else DEFAULT_DISGUISE
 
 WEB_LAUNCHER_NAME = '启动-双机Web控制台.cmd'
 
@@ -110,6 +123,7 @@ def normalize_settings(data, validate: bool = False) -> dict:
         'jpeg_quality': _to_int(data.get('jpeg_quality'), DEFAULT_JPEG_QUALITY, 30, 95),
         'web_port': web_port,
         'web_token': web_token,
+        'disguise': normalize_disguise(data.get('disguise')),
     }
 
 

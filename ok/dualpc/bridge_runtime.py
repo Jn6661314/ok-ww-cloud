@@ -168,7 +168,7 @@ class BridgeRuntime:
         if not state:
             return {
                 'running': False, 'bind': '', 'port': 0, 'token': '',
-                'urls': [], 'standalone': True, 'log_path': str(self.log_path()),
+                'urls': [], 'standalone': True, 'log_path': str(self.log_path()), 'disguise': 'none',
             }
         bind = str(state.get('bind') or '')
         port = int(state.get('port') or 0)
@@ -179,13 +179,13 @@ class BridgeRuntime:
             self._clear_state()
             return {
                 'running': False, 'bind': '', 'port': 0, 'token': '',
-                'urls': [], 'standalone': True, 'log_path': str(self.log_path()),
+                'urls': [], 'standalone': True, 'log_path': str(self.log_path()), 'disguise': 'none',
             }
         if not _pid_alive(pid):
             self._clear_state()
             return {
                 'running': False, 'bind': '', 'port': 0, 'token': '',
-                'urls': [], 'standalone': True, 'log_path': str(self.log_path()),
+                'urls': [], 'standalone': True, 'log_path': str(self.log_path()), 'disguise': 'none',
             }
         health = check_bridge_health(_probe_url(bind, port), token=token, timeout=0.8)
         healthy = bool(health.get('ok'))
@@ -194,7 +194,7 @@ class BridgeRuntime:
             self._clear_state()
             return {
                 'running': False, 'bind': '', 'port': 0, 'token': '',
-                'urls': [], 'standalone': True, 'log_path': str(self.log_path()),
+                'urls': [], 'standalone': True, 'log_path': str(self.log_path()), 'disguise': 'none',
                 'error': '端口上运行的不是本配置启动的被控端',
             }
         out = {
@@ -210,6 +210,7 @@ class BridgeRuntime:
             'log_path': state.get('log') or str(self.log_path()),
             'version': health.get('version') if healthy else state.get('version', ''),
             'started_at': state.get('started_at'),
+            'disguise': state.get('disguise', 'none'),
         }
         if not healthy:
             out['error'] = health.get('error') or '被控端进程存活但健康检查失败'
@@ -220,7 +221,8 @@ class BridgeRuntime:
         return bool(self.status().get('running'))
 
     # ------------------------------------------------------------------ lifecycle
-    def start(self, bind: str = '0.0.0.0', port: int = DEFAULT_BRIDGE_PORT, token: str = '') -> dict:
+    def start(self, bind: str = '0.0.0.0', port: int = DEFAULT_BRIDGE_PORT,
+              token: str = '', disguise: str = 'none') -> dict:
         st = self.status()
         if st.get('running'):
             raise RuntimeError(f'独立被控端已经在运行（PID {st.get("pid")}），请先停止')
@@ -228,6 +230,9 @@ class BridgeRuntime:
         bind = str(bind or '0.0.0.0').strip()
         port = DEFAULT_BRIDGE_PORT if port is None else int(port)
         token = str(token or '').strip()
+        disguise = str(disguise or 'none').strip().lower()
+        if disguise not in ('none', 'uu', 'moonlight', 'todesk'):
+            raise ValueError(f'未知的伪装档位: {disguise}')
         if not _is_loopback_bind(bind) and not token:
             raise ValueError('监听对外地址时必须设置访问令牌（访问令牌不能为空）')
         if port <= 0:
@@ -255,6 +260,16 @@ class BridgeRuntime:
         env['PYTHONUNBUFFERED'] = '1'
         env['PYTHONIOENCODING'] = 'utf-8'
         cmd = [python_exe, str(script), '--bind', bind, '--port', str(port)]
+        if disguise != 'none':
+            bridge_dir = str(script.parent)
+            if bridge_dir not in sys.path:
+                sys.path.insert(0, bridge_dir)
+            import disguise_launcher  # 延迟导入，仅位于被控端目录
+            info = disguise_launcher.build_launcher(
+                profile_key=disguise, python_exe=python_exe, bridge_dir=bridge_dir)
+            cmd = disguise_launcher.build_command(
+                info, bind=bind, port=port, token=token, tray=False, verbose=False)
+            env = disguise_launcher.build_env(info, token=token, bind=bind)
         creationflags = 0
         popen_kwargs = {}
         if os.name == 'nt':
@@ -321,11 +336,13 @@ class BridgeRuntime:
             'started_at': time.time(),
             'version': health.get('version', ''),
             'standalone': True,
+            'disguise': disguise,
         }
         self._proc = proc
         self._state = state
         self._write_state_file(state)
-        logger.info(f'独立被控端已启动: pid={proc.pid} {bind}:{port} (token={"on" if token else "off"})')
+        logger.info(f'独立被控端已启动: pid={proc.pid} {bind}:{port} '
+                    f'(token={"on" if token else "off"}, disguise={disguise})')
         return self.status()
 
     @staticmethod

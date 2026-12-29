@@ -9,6 +9,19 @@
 
 ---
 
+## 2026-12-29 v1.10.40：独立被控端支持 UU远程 / Moonlight / ToDesk 三档伪装
+
+- **五层伪装**：新增 `host_bridge/disguise_profiles.py`、`pe_disguise.py`、`win32_disguise.py`、`disguise_launcher.py`，支持 UU远程 / Moonlight / ToDesk 三档（另有默认 `none`）：
+  - **进程映像**：在 `%LOCALAPPDATA%` 对应软件目录生成伪装解释器副本（`UURemoteSvc.exe` / `MoonlightStreamer.exe` / `ToDeskService.exe`），写入 `RT_VERSION` 版本资源与 `RT_ICON` 图标；运行所需 DLL 用 NTFS 硬链接共用，不动 `python.exe` 本体；目录只读或资源更新失败时降级为软件层伪装。
+  - **命令行/窗口**：入口脚本 `svc_core.py` 参数仅 `--service --bind --port`，不含 `python` / `ok-ww` / 令牌；隐藏窗口类名、标题、托盘提示、控制台标题、线程描述按档位伪装。
+  - **HTTP 指纹**：`Server` 头、扩展头、403/404 错误体、健康响应字段与软件风格路径别名随档位切换；标准路由全部保留，兼容 v1.10.39 控制端。
+  - **文件落点**：令牌写入对应软件目录（`device.auth` / `pairing.key` / `device.secret`），不再出现 `bridge_token.txt`；日志与运行状态路径随档位调整。
+- **桌面端与独立部署**：「双机模式」页签第 1 步新增「被控端伪装」下拉框，选择后点「启动被控端」生效，配置存 `configs/dualpc.json` 的 `disguise`（默认 `none`，完全兼容旧版）；`disguise_launcher.py` 支持 `--profile / --tray / --install-only / --stop` 脱离 ok-ww 独立启停；更新 `host_bridge/README.txt` 与 `docs/dualpc-single-pc.md`。
+- **验证**：新增 `TestHostBridgeDisguise` 10 项全绿；回归 `TestV11037Fixes` 7 项、`TestDualPcUi` 23 项全绿；实机核对 `QueryFullProcessImageNameW`、PE 版本属性与 HTTP `Server` 均匹配档位。
+- **底包说明**：v1.10.39 可直接在线增量（手动增量包 `v1.10.40-update-from-v1.10.39.zip` 以 v1.10.39 为底包）；v1.10.38 可直接在线增量或先升 v1.10.39；v1.10.37 先升 v1.10.38 或用完整包；v1.10.24–v1.10.36 跨盘、v1.10.31–33/v1.10.32–36、v1.10.23 及更早用完整包更新一次。
+
+---
+
 ## 2026-12-29 v1.10.39：被控端（宿主屏幕桥）拆成独立进程 + 安全加固
 
 - **不再跑在 ok-ww 进程内**：新增 `working/host_bridge/` 独立被控端目录（`okww_host_bridge.py` + 启动/停止脚本 + README），不导入 ok-ww 代码，只依赖标准库 + Pillow；可整个目录拷到被控机脱离 ok-ww 运行。`BridgeRuntime` 改为 `DETACHED_PROCESS + CREATE_NEW_PROCESS_GROUP` 启动独立子进程，状态写入 `configs/host_bridge_runtime.json`，通过 `/health` 校验 PID、`/shutdown` 鉴权停止；关闭 ok-ww 不再停掉被控端。旧 `ok/dualpc/host_screen_bridge.py` 仅保留兼容转发。

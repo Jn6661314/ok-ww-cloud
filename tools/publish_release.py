@@ -36,6 +36,7 @@ RELEASES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 
 # git tag -> (release 标题, 目标 commit)
 PLAN = [
+    ('v1.10.40', 'v1.10.40 · 独立被控端支持 UU远程 / Moonlight / ToDesk 三档伪装（进程映像/PE 版本资源与图标/窗口托盘/HTTP 指纹/令牌与日志落点，双机模式页签可选档位；附 v1.10.39→v1.10.40 手动增量包） / Disguise standalone controlled-side host bridge as UU Remote / Moonlight / ToDesk (process image, PE version resource and icon, window/tray, HTTP fingerprint, token/log paths; selectable in Dual-PC tab; manual v1.10.39→v1.10.40 delta zip)', 'HEAD'),
     ('v1.10.39', 'v1.10.39 · 被控端（宿主屏幕桥）拆成独立进程 + 安全加固（不再跑在 ok-ww 进程里，关闭 ok-ww 不中断；附 v1.10.38→v1.10.39 手动增量包） / Standalone controlled-side host bridge process + security hardening (no longer running inside ok-ww; survives ok-ww exit; manual v1.10.38→v1.10.39 delta zip)', 'HEAD'),
     ('v1.10.38', 'v1.10.38 · 单电脑双机完整 UI 与操作全流程教程 + 修复工坊离线代码包缺失（桌面「双机模式」页签 + Web 控制台内嵌设置/预览/教程；附 v1.10.37→v1.10.38 手动增量包） / Full UI and guided workflow for single-PC dual-machine mode + restore missing offline workshop archives (desktop tab + Web console settings/preview/tutorial, manual v1.10.37→v1.10.38 delta zip)', 'HEAD'),
     ('v1.10.37', 'v1.10.37 · 修复单电脑双机宿主屏幕桥损坏（v1.10.32–v1.10.36 成品包里的 host_screen_bridge.py 被 p→y 破坏）+ 宿主本机 ok web / 屏幕桥端到端验证（附 v1.10.36→v1.10.37 手动增量包） / Fix the corrupted single-PC dual-machine host screen bridge in v1.10.32–v1.10.36 packages and verify ok web + screen bridge end to end (manual v1.10.36→v1.10.37 delta zip)', 'HEAD'),
@@ -161,6 +162,10 @@ PLAN = [
 # tag -> [(本地文件, 附件显示名)]; 只在发布时上传, 同名附件已存在会先删后传(幂等)。
 # 路径相对仓库根目录, 允许 ../ 指到仓库外(成品包不放进 git)。
 ASSETS = {
+    'v1.10.40': [
+        ('../_pkg/ok-ww-custom-v1.10.40-full.7z', 'ok-ww-custom-v1.10.40-full.7z'),
+        ('dist/update-manifest.json', 'update-manifest.json'),
+    ],
     'v1.10.39': [
         ('../_pkg/ok-ww-custom-v1.10.39-full.7z', 'ok-ww-custom-v1.10.39-full.7z'),
         ('dist/update-manifest.json', 'update-manifest.json'),
@@ -507,8 +512,8 @@ def incremental_section(tag, prev_tag, asset_name):
 ## 增量更新 / Incremental update
 
 - **可直接在线增量的底包 / Base versions**:
-  - **v1.10.38 及以上**：可直接在线增量到本版（v1.10.39 起被控端为独立进程，关闭 ok-ww 不再停止；换文件同盘原子替换，跨盘走复制+原子替换）。
-  - **v1.10.37**：请先在线升到 v1.10.38，或用本版完整包更新一次；不要直接套用手动增量包（只相对 v1.10.38）。
+  - **v1.10.38 及以上**：可直接在线增量到本版（v1.10.39 起被控端为独立进程、关闭 ok-ww 不再停止；v1.10.40 新增可选伪装档位，默认 `none` 保持原行为；换文件同盘原子替换，跨盘走复制+原子替换）。
+  - **v1.10.37**：请先在线升到 v1.10.38，或用本版完整包更新一次；不要直接套用手动增量包（只相对 v1.10.39）。
   - **v1.10.24–v1.10.36**：只有安装目录与 `%APPDATA%` 在**同一个盘**时旧更新器才能在线升到 v1.10.37+，
     再升到 v1.10.38 / 本版；跨盘旧更新器换文件会报 **WinError 17** 并回滚，请用本版完整包（或先到 v1.10.38）
     更新一次，之后在线增量就正常了。

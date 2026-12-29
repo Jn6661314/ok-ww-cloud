@@ -15,7 +15,7 @@ from pathlib import Path
 from PySide6.QtCore import QUrl, Qt, Signal
 from PySide6.QtGui import QDesktopServices, QPixmap
 from PySide6.QtWidgets import (
-    QApplication, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QSpinBox, QVBoxLayout, QWidget,
+    QApplication, QComboBox, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QSpinBox, QVBoxLayout, QWidget,
 )
 
 from ok import Icon, Logger
@@ -118,6 +118,16 @@ class DualPcTab(CustomTab):
         self.bridge_port_spin = _make_spin(dpc.DEFAULT_BRIDGE_PORT, 1, 65535, 130)
         self.host_group.add_row(SettingRow(
             '被控端端口', '默认 8766；若被占用可换一个，虚拟机里填同样的端口。', self.bridge_port_spin))
+
+        self.disguise_combo = QComboBox(self)
+        for label, key in dpc.DISGUISE_LABELS:
+            self.disguise_combo.addItem(label, key)
+        self.disguise_combo.setFixedWidth(180)
+        self.host_group.add_row(SettingRow(
+            '被控端伪装',
+            '把被控端的进程名、文件属性、图标、窗口、HTTP 指纹伪装成 UU远程 / Moonlight / ToDesk；'
+            '仅改变外观，连接协议与令牌鉴权不变。',
+            self.disguise_combo))
 
         self.bridge_token_edit = _make_edit('', '对外监听必填，可点「生成」', 210)
         self.gen_bridge_btn = Button('生成', 'refresh', size='small', parent=self)
@@ -296,6 +306,10 @@ class DualPcTab(CustomTab):
             ('被控端是否还在 ok-ww 进程里',
              '不是。点「启动被控端」启动的是 host_bridge\\okww_host_bridge.py 独立子进程，界面会显示单独 PID；'
              '也可以把 host_bridge 目录单独拷到被控机运行「启动-宿主屏幕桥.cmd」。'),
+            ('被控端伪装有什么用',
+             '选择 UU远程 / Moonlight / ToDesk 后，被控端会生成对应名称与版本属性的 exe 副本，'
+             '并伪装窗口、托盘、HTTP Server 头与错误响应格式；令牌鉴权和截图/键鼠协议不变，'
+             '虚拟机里的连接信息也不用改。可在被控机单独运行 host_bridge\\disguise_launcher.py --profile todesk。'),
             ('测试连接返回 403 / 令牌不匹配',
              '确认宿主机「访问令牌」和虚拟机「访问令牌」完全一致（不要多带空格）；监听对外地址时令牌必填，'
              '设置令牌后连 /health 也会校验。'),
@@ -329,6 +343,7 @@ class DualPcTab(CustomTab):
             'jpeg_quality': self.quality_spin.value(),
             'web_port': self.web_port_spin.value(),
             'web_token': self.web_token_edit.text(),
+            'disguise': self.disguise_combo.currentData() or dpc.DEFAULT_DISGUISE,
         }
 
     def reload_from_disk(self):
@@ -341,6 +356,8 @@ class DualPcTab(CustomTab):
         self.quality_spin.setValue(int(settings['jpeg_quality']))
         self.web_port_spin.setValue(int(settings['web_port']))
         self.web_token_edit.setText(settings['web_token'])
+        idx = self.disguise_combo.findData(dpc.normalize_disguise(settings.get('disguise')))
+        self.disguise_combo.setCurrentIndex(max(0, idx))
         self._refresh_config_status(settings)
         self._refresh_web_url(settings)
 
@@ -390,6 +407,8 @@ class DualPcTab(CustomTab):
         self.quality_spin.setValue(int(settings['jpeg_quality']))
         self.web_port_spin.setValue(int(settings['web_port']))
         self.web_token_edit.setText(settings['web_token'])
+        idx = self.disguise_combo.findData(dpc.normalize_disguise(settings.get('disguise')))
+        self.disguise_combo.setCurrentIndex(max(0, idx))
         self._refresh_config_status(settings)
         self._refresh_web_url(settings)
         return path
@@ -411,7 +430,12 @@ class DualPcTab(CustomTab):
         bind = self.bind_edit.text().strip() or dpc.DEFAULT_BRIDGE_BIND
         port = int(self.bridge_port_spin.value())
         token = self.bridge_token_edit.text().strip()
-        cmd = f'python host_bridge\\okww_host_bridge.py --bind {bind} --port {port}'
+        disguise = dpc.normalize_disguise(self.disguise_combo.currentData())
+        if disguise == 'none':
+            cmd = f'python host_bridge\\okww_host_bridge.py --bind {bind} --port {port}'
+        else:
+            cmd = (f'python host_bridge\\disguise_launcher.py --profile {disguise}'
+                   f' --bind {bind} --port {port}')
         if token:
             cmd = f'set "OKWW_BRIDGE_TOKEN={token}" && ' + cmd
         return cmd
@@ -440,11 +464,13 @@ class DualPcTab(CustomTab):
                 token = dpc.generate_token()
                 self.bridge_token_edit.setText(token)
                 self._toast('监听对外地址必须设置访问令牌，已自动生成，请把它填到虚拟机。', '已生成访问令牌')
-            status = self._runtime.start(bind, port, token)
+            disguise = dpc.normalize_disguise(self.disguise_combo.currentData())
+            status = self._runtime.start(bind, port, token, disguise=disguise)
             self._refresh_bridge_view()
+            label = dict(dpc.DISGUISE_LABELS).get(disguise, '不伪装')
             self._toast(
-                f'独立被控端已启动（PID {status.get("pid")}），关闭 ok-ww 不会停止它。'
-                '运行任务时请让游戏窗口保持在宿主机最前台。', '被控端已启动')
+                f'独立被控端已启动（PID {status.get("pid")}，伪装：{label}），'
+                '关闭 ok-ww 不会停止它。运行任务时请让游戏窗口保持在宿主机最前台。', '被控端已启动')
         except Exception as e:  # noqa: BLE001
             self._refresh_bridge_view()
             self._toast(f'启动独立被控端失败：{e}', '启动失败', danger=True)
@@ -470,10 +496,12 @@ class DualPcTab(CustomTab):
             self.bind_edit.setText(str(status.get('bind') or ''))
             self.bridge_port_spin.setValue(int(status.get('port') or dpc.DEFAULT_BRIDGE_PORT))
             self.bridge_token_edit.setText(str(status.get('token') or ''))
+            disguise_label = dict(dpc.DISGUISE_LABELS).get(
+                dpc.normalize_disguise(status.get('disguise')), '不伪装')
             self.bridge_state_desc.setText(
                 f'独立进程 PID {pid}  ｜  监听 {status["bind"]}:{status["port"]}'
                 + (f'  ｜  虚拟机可访问：{urls[0]}' if urls else '')
-                + '  ｜  不随 ok-ww 退出')
+                + f'  ｜  伪装：{disguise_label}  ｜  不随 ok-ww 退出')
             if healthy:
                 self.bridge_detail.setText(
                     '可用地址：' + '  /  '.join(urls)

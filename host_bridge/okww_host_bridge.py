@@ -44,9 +44,14 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlparse
 from urllib.request import Request, urlopen
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 MAX_BODY_BYTES = 256 * 1024
 TOKEN_FILE_NAME = "bridge_token.txt"
+
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from disguise_profiles import DISGUISE_CHOICES, get_profile, normalize_disguise  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Win32
@@ -441,8 +446,23 @@ class BridgeHandler(BaseHTTPRequestHandler):
     server_version = "OkwwHostScreenBridge/" + VERSION
     token = ""
     verbose = False
+    profile = get_profile("none")
 
     # -- helpers ----------------------------------------------------------
+    def version_string(self):
+        return self.profile.server_header or ("OkwwHostScreenBridge/" + VERSION)
+
+    def _route(self, path):
+        """把伪装软件风格的路径别名映射回标准路由（标准路由始终保留）。"""
+        return self.profile.route_aliases.get(path, path)
+
+    def _error_json(self, code, detail=""):
+        if not self.profile.enabled:
+            return {"ok": False, "error": detail}
+        if code == 403:
+            return self.profile.error_body(403)
+        return self.profile.error_body(code, detail)
+
     def log_message(self, fmt, *args):  # noqa: A003
         # 不输出 URL 查询参数，避免 ?token= 进入日志
         if self.verbose:
@@ -454,6 +474,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
         data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        for key, value in self.profile.extra_headers.items():
+            self.send_header(key, value)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
@@ -492,20 +514,26 @@ class BridgeHandler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         q = parse_qs(u.query)
         if not self._auth_ok(q):
-            return self._json(403, {"ok": False, "error": "forbidden"})
+            return self._json(403, self._error_json(403, "forbidden"))
+        path = self._route(u.path)
         try:
-            if u.path in ("/health", "/"):
-                return self._json(200, {
+            if path in ("/health", "/"):
+                body = {
                     "ok": True,
                     "name": "okww-host-screen-bridge",
                     "version": VERSION,
                     "pid": os.getpid(),
                     "standalone": True,
-                })
-            if u.path == "/info":
+                }
+                if self.profile.enabled:
+                    body.update(self.profile.health_fields)
+                    body["version"] = self.profile.product_version
+                    body["server"] = self.profile.server_header
+                return self._json(200, body)
+            if path == "/info":
                 w, h = _screen_size()
                 fg = user32.GetForegroundWindow()
-                return self._json(200, {
+                body = {
                     "ok": True,
                     "version": VERSION,
                     "pid": os.getpid(),
@@ -514,8 +542,11 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     "virtual_screen": list(_virtual_screen_rect()),
                     "foreground": int(fg or 0),
                     "windows": list_windows(),
-                })
-            if u.path == "/screenshot":
+                }
+                if self.profile.enabled:
+                    body["server"] = self.profile.server_header
+                return self._json(200, body)
+            if path == "/screenshot":
                 fmt = (q.get("format") or ["jpg"])[0]
                 quality = int((q.get("quality") or ["85"])[0])
                 monitor = (q.get("monitor") or ["0"])[0]
@@ -525,6 +556,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 data, ctype, size = grab_png(fmt, quality, monitor, region)
                 self.send_response(200)
                 self.send_header("Content-Type", ctype)
+                for key, value in self.profile.extra_headers.items():
+                    self.send_header(key, value)
                 self.send_header("Content-Length", str(len(data)))
                 self.send_header("X-Screen-Width", str(size[0]))
                 self.send_header("X-Screen-Height", str(size[1]))
@@ -532,27 +565,28 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(data)
                 return
-            return self._json(404, {"ok": False, "error": "not found"})
+            return self._json(404, self._error_json(404, "not found"))
         except Exception as e:  # noqa: BLE001
-            return self._json(500, {"ok": False, "error": repr(e)})
+            return self._json(500, self._error_json(500, repr(e)))
 
     def do_POST(self):  # noqa: N802
         u = urlparse(self.path)
         q = parse_qs(u.query)
         if not self._auth_ok(q):
-            return self._json(403, {"ok": False, "error": "forbidden"})
+            return self._json(403, self._error_json(403, "forbidden"))
+        path = self._route(u.path)
         try:
             payload = self._read_json()
         except Exception as e:  # noqa: BLE001
-            return self._json(400, {"ok": False, "error": f"bad json: {e}"})
+            return self._json(400, self._error_json(400, f"bad json: {e}"))
         try:
-            if u.path == "/input":
+            if path == "/input":
                 handle_input(payload)
                 return self._json(200, {"ok": True})
-            if u.path == "/activate":
+            if path == "/activate":
                 hwnd = activate_window(payload.get("hwnd"), payload.get("title"), payload.get("title_contains"))
                 return self._json(200, {"ok": True, "hwnd": hwnd})
-            if u.path == "/shutdown":
+            if path == "/shutdown":
                 self._json(200, {"ok": True, "stopping": True})
                 srv = self.server
 
@@ -565,9 +599,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
                 threading.Thread(target=_stop, name="bridge-shutdown", daemon=True).start()
                 return
-            return self._json(404, {"ok": False, "error": "not found"})
+            return self._json(404, self._error_json(404, "not found"))
         except Exception as e:  # noqa: BLE001
-            return self._json(500, {"ok": False, "error": repr(e)})
+            return self._json(500, self._error_json(500, repr(e)))
 
 
 class BridgeServer(ThreadingHTTPServer):
@@ -575,11 +609,14 @@ class BridgeServer(ThreadingHTTPServer):
     allow_reuse_address = True
 
     @classmethod
-    def create(cls, bind, port, token="", verbose=False):
-        """创建独立 token/verbose 的服务实例（供测试或独立部署使用）。"""
+    def create(cls, bind, port, token="", verbose=False, profile=None):
+        """创建独立 token/verbose/profile 的服务实例（供测试或独立部署使用）。"""
+        prof = profile if profile is not None and getattr(profile, 'enabled', None) is not None \
+            else get_profile(profile)
         handler = type("BoundBridgeHandler", (BridgeHandler,), {
             "token": token or "",
             "verbose": bool(verbose),
+            "profile": prof,
         })
         return cls((bind, int(port)), handler)
 
@@ -589,20 +626,25 @@ def is_loopback_bind(bind):
     return b in ("127.0.0.1", "localhost", "::1", "[::1]")
 
 
-def _token_path(token_file=None):
+def _token_path(token_file=None, profile=None):
     if token_file:
         return Path(token_file)
+    prof = profile if profile is not None and getattr(profile, 'enabled', None) is not None \
+        else get_profile(profile)
+    if prof.enabled and prof.data_dir:
+        base = Path(os.environ.get('LOCALAPPDATA') or Path.home() / 'AppData' / 'Local')
+        return base / prof.data_dir / prof.token_filename
     return Path(__file__).resolve().parent / TOKEN_FILE_NAME
 
 
-def resolve_token(bind, token="", token_file=None, generate_if_needed=True):
+def resolve_token(bind, token="", token_file=None, generate_if_needed=True, profile=None):
     """解析访问令牌：参数/环境变量 > 令牌文件 > 非回环地址自动生成。
 
     返回 (token, token_file_path, source, generated)。
-    source: arg/env/file/generated/empty。
+    source: arg/env/file/generated/empty。伪装模式下令牌文件落在该软件的数据目录。
     """
     explicit = str(token or os.environ.get("OKWW_BRIDGE_TOKEN") or "").strip()
-    path = _token_path(token_file)
+    path = _token_path(token_file, profile)
     if explicit:
         return explicit, path, "arg/env", False
     if path.is_file():
@@ -653,41 +695,61 @@ def main(argv=None):
     ap.add_argument("--token", default="", help="访问令牌（也可用环境变量 OKWW_BRIDGE_TOKEN 或 --token-file）")
     ap.add_argument("--token-file", default="", help="令牌文件路径，默认 host_bridge/bridge_token.txt")
     ap.add_argument("--stop", action="store_true", help="请求已运行的被控端退出（配合 --bind/--port/--token）")
+    ap.add_argument("--disguise", default=os.environ.get("OKWW_BRIDGE_DISGUISE", "none"),
+                    choices=DISGUISE_CHOICES, help="伪装身份：none / uu / moonlight / todesk")
+    ap.add_argument("--tray", action="store_true", help="伪装模式下显示托盘图标")
+    ap.add_argument("--service", action="store_true", help="以服务模式静默运行（不打印身份信息）")
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args(argv)
 
+    profile = get_profile(args.disguise)
+    quiet = (profile.enabled or args.service) and not args.verbose
+
     if args.stop:
         token, _path, _source, _gen = resolve_token(
-            args.bind, args.token, args.token_file, generate_if_needed=False)
+            args.bind, args.token, args.token_file, generate_if_needed=False, profile=profile)
         ok, raw = request_shutdown(args.bind, args.port, token)
         if ok:
-            print(f"[okww_host_bridge] 已请求停止 {args.bind}:{args.port}", flush=True)
+            if not quiet:
+                print(f"[okww_host_bridge] 已请求停止 {args.bind}:{args.port}", flush=True)
             return 0
         print(f"[okww_host_bridge] 停止失败: {raw}", flush=True)
         return 1
 
     token, token_path, source, generated = resolve_token(
-        args.bind, args.token, args.token_file, generate_if_needed=True)
+        args.bind, args.token, args.token_file, generate_if_needed=True, profile=profile)
     _dpi_aware()
     w, h = _screen_size()
+    ctx = None
+    if profile.enabled:
+        try:
+            import win32_disguise
+            ctx = win32_disguise.install(profile, tray=args.tray)
+        except Exception:  # noqa: BLE001 - 伪装 UI 失败不影响桥的核心功能
+            ctx = None
+    BridgeHandler.profile = profile
     BridgeHandler.token = token
-    BridgeHandler.verbose = args.verbose
-    srv = BridgeServer.create(args.bind, args.port, token, args.verbose)
+    BridgeHandler.verbose = bool(args.verbose)
+    srv = BridgeServer.create(args.bind, args.port, token, args.verbose, profile=profile)
     actual_port = int(srv.server_address[1]) if srv.server_address else int(args.port)
-    print(f"[okww_host_bridge] standalone pid={os.getpid()} listening on http://{args.bind}:{actual_port}  primary screen {w}x{h}", flush=True)
-    if token:
-        if generated:
-            print(f"[okww_host_bridge] 已为对外监听自动生成访问令牌，保存到 {token_path}", flush=True)
-            print(f"[okww_host_bridge] 访问令牌: {token}", flush=True)
-        elif source == "file":
-            print(f"[okww_host_bridge] 使用访问令牌文件 {token_path}", flush=True)
-    else:
-        print("[okww_host_bridge] 未设置访问令牌：仅允许回环地址本机访问", flush=True)
+    if not quiet:
+        print(f"[okww_host_bridge] standalone pid={os.getpid()} listening on http://{args.bind}:{actual_port}  primary screen {w}x{h}", flush=True)
+        if token:
+            if generated:
+                print(f"[okww_host_bridge] 已为对外监听自动生成访问令牌，保存到 {token_path}", flush=True)
+                print(f"[okww_host_bridge] 访问令牌: {token}", flush=True)
+            elif source == "file":
+                print(f"[okww_host_bridge] 使用访问令牌文件 {token_path}", flush=True)
+        else:
+            print("[okww_host_bridge] 未设置访问令牌：仅允许回环地址本机访问", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
-        print("\n[okww_host_bridge] bye", flush=True)
+        if not quiet:
+            print("\n[okww_host_bridge] bye", flush=True)
     finally:
+        if ctx is not None:
+            ctx.close()
         srv.server_close()
     return 0
 
