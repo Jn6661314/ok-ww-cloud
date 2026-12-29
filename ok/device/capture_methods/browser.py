@@ -284,6 +284,15 @@ BACKGROUND_INPUT_JS = '''() => {
   return true;
 }'''
 
+# 云游戏页面里禁止浏览器默认右键菜单(返回/刷新/另存为)。自动化偶尔会发
+# 右键(视角/清理残留按键), 菜单弹在登录页或游戏画面上会挡住操作。
+SUPPRESS_CONTEXT_MENU_JS = '''() => {
+  if (window.__okContextMenuSuppressed) return true;
+  window.__okContextMenuSuppressed = true;
+  window.addEventListener('contextmenu', (event) => event.preventDefault(), true);
+  return true;
+}'''
+
 # 隐藏浏览器页面内渲染的光标。
 #
 # 背景: 云游戏是另一个进程的 Chrome/Edge 窗口。Win32 ``ShowCursor`` 维护的是
@@ -770,6 +779,7 @@ class BrowserCaptureMethod(BaseCaptureMethod):
         logger.info(f'cloud pointer lock mode: {pointer_lock_mode}, hide cursor: {hide_cursor}')
         if self.config.get('background_input', True):
             await self.browser.add_init_script(script=f'({BACKGROUND_INPUT_JS})()')
+        await self.browser.add_init_script(script=f'({SUPPRESS_CONTEXT_MENU_JS})()')
         if hide_cursor:
             await self.browser.add_init_script(script=f'({HIDE_CURSOR_JS})()')
         if self.capture_mode == 'webrtc':

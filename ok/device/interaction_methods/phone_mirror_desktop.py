@@ -136,13 +136,15 @@ class DesktopPhoneMirrorInteraction(PynputInteraction):
                 released += 1
         except Exception as exc:
             logger.debug(f'投屏收尾: 触摸桥抬手失败 {exc}')
-        try:
-            from pynput import mouse
-            controller = mouse.Controller()
-            for button in (mouse.Button.left, mouse.Button.right, mouse.Button.middle):
-                controller.release(button)
-        except Exception as exc:
-            logger.debug(f'投屏收尾: 松开鼠标键失败 {exc}')
+        # 只补真正按住过的左键(摇杆/长按)。以前这里把左中右三个键都无条件
+        # release 一遍, right 的抬起事件会让登录页/内嵌浏览器弹出
+        # 「返回/刷新/另存为」右键菜单。
+        if self._held_key is not None:
+            try:
+                from pynput import mouse
+                mouse.Controller().release(mouse.Button.left)
+            except Exception as exc:
+                logger.debug(f'投屏收尾: 松开左键失败 {exc}')
         self._held_key = None
         self._held = None
         self._held_bridge = False

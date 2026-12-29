@@ -30,8 +30,9 @@ class BrowserInteraction(BaseInteraction):
         self._last_point = (0, 0)
         # capture 当前的页面代数; 变了说明页面重载/浏览器重启, 落点要归零。
         self._last_epoch = 0
-        # 还按着的键; 任务被打断时要逐条补 up(见 release_all)。
+        # 还按着的键/鼠标键; 任务被打断时只补真正按下的, 见 release_all。
         self._pressed_keys = set()
+        self._pressed_buttons = set()
         # We don't access self.page directly for calls, we go through capture.run_in_loop
         self.key_map = {
             "esc": "Escape",
@@ -140,7 +141,9 @@ class BrowserInteraction(BaseInteraction):
         """
         released = 0
         keys = list(self._pressed_keys)
+        buttons = list(self._pressed_buttons)
         self._pressed_keys.clear()
+        self._pressed_buttons.clear()
 
         async def _act():
             nonlocal released
@@ -150,9 +153,12 @@ class BrowserInteraction(BaseInteraction):
                     released += 1
                 except Exception as exc:
                     logger.debug(f'释放按键 {mapped_key} 失败: {exc}')
-            for button in ('left', 'middle', 'right'):
+            # 只抬起真正按下过的鼠标键。无条件对 right 发 mouse.up 会在云游戏
+            # 登录页/Edge 页面弹出「返回/刷新/另存为」浏览器右键菜单。
+            for button in buttons:
                 try:
                     await self.capture.page.mouse.up(button=button)
+                    released += 1
                 except Exception as exc:
                     logger.debug(f'释放鼠标键 {button} 失败: {exc}')
 
@@ -215,6 +221,7 @@ class BrowserInteraction(BaseInteraction):
             await self.capture.page.mouse.down(button=button)
 
         self._run_action(_act())
+        self._pressed_buttons.add(button)
 
     def mouse_up(self, key="left"):
         button = "left"
@@ -227,6 +234,7 @@ class BrowserInteraction(BaseInteraction):
             await self.capture.page.mouse.up(button=button)
 
         self._run_action(_act())
+        self._pressed_buttons.discard(button)
 
     def move(self, x, y):
         steps = self._move_steps(x, y)

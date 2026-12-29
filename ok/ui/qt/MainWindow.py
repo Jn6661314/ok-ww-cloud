@@ -611,10 +611,11 @@ class MainWindow(KitWindow):
             self._start_background_checks()
 
     def _start_background_checks(self):
-        if is_pyappify_disabled():
-            return
-        self._choose_update_source()
-        self._startup_update_check()
+        if not is_pyappify_disabled():
+            self._choose_update_source()
+            self._startup_update_check()
+        # 快捷方式不依赖 pyappify 的自动更新: 定制版禁用了 pyappify, 但设置里的
+        # 「启动时创建快捷方式」仍然要生效。
         create_app_shortcut(self.basic_global_config)
 
     def _start_deferred_mcp_server(self):
