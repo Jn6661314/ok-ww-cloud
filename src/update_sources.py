@@ -33,6 +33,21 @@ from pathlib import Path
 
 from src import incremental_update as iu
 
+# v1.10.24–v1.10.35 的更新器存在跨盘 os.replace(WinError 17) / 重启无降级问题。
+# 目标清单还指向这些旧文件时，不能让增量更新把本机已修好的更新器覆盖回去。
+BUGGY_UPDATER_SHAS = {
+    'src/apply_update_helper.py': {
+        '1f24fe634b3cf5f6f08c7f43d2f3c9899efc49724b33e8d290b5637223003480',
+        'f8da8dcc28b3797e786a3d7428d20db9b63c50ba7d64a2661e699a17b92fb6fa',
+        '4afd0bef4bc754bd2f32d1568de2dc25096a8de45b37466f30fd6aca686f2fb7',
+    },
+    'src/update_sources.py': {
+        '1049a28e6a42db8e18ab6ca044f9007e04d420bea2a301eb03e8cec689aa9be6',
+        'd9894d9bc404cf1e4f1692fc38a33317f85ff0bbb904a4484ae613e07e3584e6',
+        '7af1d53c3cc8f28c124dab87a8969744eae2e6d446857796836970f24bf39171',
+    },
+}
+
 # 索引（releases.json）与每版 manifest 放在独立更新仓；
 # 增量文件仍按清单里的 commit 从主仓源码树拉取。
 INDEX_REPO = 'Jn6661314/ok-ww-custom-updates'
@@ -365,6 +380,18 @@ def prepare_update(target_version, app_root, staging_root, current_version=None,
                 old = None
 
     plan = iu.plan_update(manifest, app_root, old=old)
+    # 旧版本的清单会把有问题的更新器覆盖回来（跨盘 os.replace / 重启没有降级）。
+    # 本机已经是修复后的更新器时，目标清单仍指向这些旧哈希就保留本机版本。
+    for rel in list(plan.get('download') or []):
+        if rel in BUGGY_UPDATER_SHAS:
+            target_sha = manifest['files'][rel]['sha256']
+            local_path = Path(app_root) / rel
+            try:
+                local_sha = iu.sha256_file(local_path) if local_path.is_file() else ''
+            except OSError:
+                local_sha = ''
+            if target_sha in BUGGY_UPDATER_SHAS[rel] and local_sha and local_sha not in BUGGY_UPDATER_SHAS[rel]:
+                plan['download'].remove(rel)
     if not iu.has_changes(plan):
         raise UpdateSourceError(f'本地文件已经和 {target_version} 一样，不用更新')
 
@@ -439,11 +466,31 @@ def app_root():
         return Path(os.getcwd())
 
 
-def staging_root(root=None):
-    """增量暂存目录放在 %APPDATA%/ok-ww-custom/update_stage，跨版本复用。"""
-    root = Path(root) if root else app_root()
+def _legacy_staging_root():
     base = os.environ.get('APPDATA') or str(Path.home() / 'AppData' / 'Roaming')
     return Path(base) / 'ok-ww-custom' / 'update_stage'
+
+
+def staging_root(root=None):
+    """增量暂存目录优先放安装盘（working 的同级 update_stage）。
+
+    旧版固定放 %APPDATA%：程序装在 D 盘时暂存区在 C 盘，换文件 os.replace
+    跨盘直接 WinError 17，整批回滚。放同盘既能原子替换，也不会再跨盘失败。
+    安装目录不可写时才退回旧位置。
+    """
+    override = os.environ.get('OKWW_UPDATE_STAGE_DIR')
+    if override:
+        return Path(override)
+    root = Path(root) if root else app_root()
+    candidate = root.parent / 'update_stage'
+    try:
+        candidate.mkdir(parents=True, exist_ok=True)
+        probe = candidate / '.write_test'
+        probe.write_text('ok', encoding='utf-8')
+        probe.unlink()
+        return candidate
+    except OSError:
+        return _legacy_staging_root()
 
 
 def helper_script_path():
@@ -486,18 +533,21 @@ def last_update_result(staging_root_dir=None, consume=True):
     """上一次增量更新的结局：applied / rolled_back / abandoned。
 
     启动时读一次并把标记清掉，这样「上次到底换没换文件」不用去翻日志也看得见。
+    同时看新位置（安装盘 update_stage）和旧位置（%APPDATA%），取时间最新的一条。
     """
-    base = Path(staging_root_dir) if staging_root_dir else staging_root()
-    if not base.is_dir():
-        return None
+    roots = ([Path(staging_root_dir)] if staging_root_dir
+             else [staging_root(), _legacy_staging_root()])
     latest = None
-    for plan_file in base.glob('*/plan.json'):
-        state = read_helper_state(plan_file.parent)
-        if not state or state.get('state') not in ('applied', 'rolled_back', 'abandoned'):
+    for base in roots:
+        if not base.is_dir():
             continue
-        stamp = str(state.get('at') or '')
-        if latest is None or stamp > latest[0]:
-            latest = (stamp, state, plan_file.parent)
+        for plan_file in base.glob('*/plan.json'):
+            state = read_helper_state(plan_file.parent)
+            if not state or state.get('state') not in ('applied', 'rolled_back', 'abandoned'):
+                continue
+            stamp = str(state.get('at') or '')
+            if latest is None or stamp > latest[0]:
+                latest = (stamp, state, plan_file.parent)
     if latest is None:
         return None
     _, state, folder = latest

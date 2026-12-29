@@ -11,6 +11,7 @@ journal 全部挪回去，程序还是原来那一版。日志写 logs/update.lo
 """
 
 import ctypes
+import errno
 import hashlib
 import json
 import os
@@ -19,6 +20,7 @@ import subprocess
 import sys
 import time
 import traceback
+import uuid
 from ctypes import wintypes
 from pathlib import Path
 
@@ -86,16 +88,49 @@ def wait_for_exit(pid, timeout):
         kernel32.CloseHandle(handle)
 
 
+def _is_cross_device(error):
+    return getattr(error, 'winerror', None) == 17 or getattr(error, 'errno', None) == errno.EXDEV
+
+
+def _copy_replace(src, dst):
+    """跨盘：先复制到目标目录同盘的临时文件，再原子替换，最后删源。"""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(f'.{dst.name}.{uuid.uuid4().hex[:8]}.upd')
+    try:
+        shutil.copy2(str(src), str(tmp))
+        os.replace(str(tmp), str(dst))
+    except Exception:
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except OSError:
+            pass
+        raise
+    try:
+        os.unlink(str(src))
+    except OSError:
+        pass
+
+
 def move(src, dst):
-    """os.replace，被杀毒软件短暂占住时重试几秒。"""
+    """同盘 os.replace；跨盘（暂存 C: / 安装 D:）退回复制+原子替换。
+
+    被杀毒软件短暂占住、或目标刚退出还没释放句柄时重试。
+    """
+    src = Path(src)
     dst = Path(dst)
     dst.parent.mkdir(parents=True, exist_ok=True)
-    for attempt in range(20):
+    for attempt in range(40):
         try:
-            os.replace(str(src), str(dst))
+            try:
+                os.replace(str(src), str(dst))
+            except OSError as error:
+                if not _is_cross_device(error):
+                    raise
+                _copy_replace(src, dst)
             return
         except PermissionError:
-            if attempt == 19:
+            if attempt == 39:
                 raise
             time.sleep(0.25)
 
@@ -159,6 +194,25 @@ def remove_empty_dirs(root, deleted):
             folder = folder.parent
 
 
+def verify_applied(plan, log):
+    """换完后按清单再核一遍落盘文件，防止拷贝截断/被杀软替换。"""
+    hashes = plan.get('hashes') or {}
+    if not hashes:
+        return
+    root = Path(plan['app_root'])
+    for rel in plan['replace']:
+        want = hashes.get(rel)
+        if not want:
+            continue
+        dst = root / rel
+        if not dst.is_file():
+            raise FileNotFoundError(f'换文件后缺少 {rel}')
+        actual = sha256_file(dst)
+        if actual != want:
+            log(f'applied file corrupt: {rel} {actual} != {want}')
+            raise ValueError(f'换文件后校验不通过：{rel}')
+
+
 def apply(plan, log):
     root = Path(plan['app_root'])
     files_dir = Path(plan['files_dir'])
@@ -183,6 +237,7 @@ def apply(plan, log):
             if dst.exists():
                 move(dst, backup_dir / rel)
                 journal.append([rel, True, False])
+        verify_applied(plan, log)
     except Exception:
         log(f'apply failed, rolling back {len(journal)} files:\n{traceback.format_exc()}')
         rollback(root, files_dir, backup_dir, journal, log)
@@ -196,15 +251,28 @@ def restart(plan, log):
     if not spec:
         return
     env = dict(os.environ)
-    flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
-    if os.name == 'nt':
-        flags |= CREATE_BREAKAWAY_FROM_JOB
-    try:
-        subprocess.Popen(spec['cmd'], cwd=spec['cwd'], env=env, close_fds=True,
-                         creationflags=flags if os.name == 'nt' else 0)
-        log(f"restarted: {spec['cmd']}")
-    except Exception:
-        log(f'restart failed:\n{traceback.format_exc()}')
+    base_flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+    attempts = [base_flags | CREATE_BREAKAWAY_FROM_JOB, base_flags] if os.name == 'nt' else [0]
+    last_error = None
+    last_tb = ''
+    for flags in attempts:
+        try:
+            subprocess.Popen(spec['cmd'], cwd=spec['cwd'], env=env, close_fds=True,
+                             creationflags=flags)
+            if flags != attempts[0]:
+                log('restarted without CREATE_BREAKAWAY_FROM_JOB')
+            log(f"restarted: {spec['cmd']}")
+            return True
+        except PermissionError as error:
+            last_error = error
+            last_tb = traceback.format_exc()
+        except OSError as error:
+            last_error = error
+            last_tb = traceback.format_exc()
+            if getattr(error, 'winerror', None) not in (5, 87):
+                break
+    log(f'restart failed: {last_error!r}\n{last_tb}' if last_error else 'restart failed: no attempt')
+    return False
 
 
 def main(plan_path):

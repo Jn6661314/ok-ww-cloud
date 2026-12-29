@@ -230,6 +230,25 @@ TASK_PROGRESS_RE = re.compile(r'(?<!\d)(\d{1,2})\s*[/／]\s*(\d{1,2})(?!\d)')
 TASK_PROGRESS_HINT_RE = re.compile(
     r'残象|殘象|残响|殘響|无音区|無音區|挑战|挑戰|清理|净化|淨化|Tacet|Discord', re.I)
 TASK_PROGRESS_TTL = 1.0
+# ---- 战斗结束文字提示（左侧任务栏 / 屏幕中间结算）----
+# 4C 副本打完后游戏会在左侧任务栏或屏幕中间提示挑战结束，不能只靠血条/锁定
+# 消失等几秒超时，更不能没看到结束提示就当成打完了。
+COMBAT_END_NOTICE_RE = re.compile(
+    r'挑战成功|挑戰成功|挑战完成(?!条件)|挑戰完成(?!條件)|挑战结束|挑戰結束|'
+    r'战斗结束|戰鬥結束|战斗胜利|戰鬥勝利|挑战胜利|挑戰勝利|'
+    r'讨伐成功|討伐成功|讨伐完成|討伐完成|征讨完成|征討完成|清理完成|清除完成|任务完成|任務完成|'
+    r'Challenge\s*(?:Complete|Success|Clear)', re.I)
+COMBAT_END_CENTER_BOX = (0.20, 0.20, 0.80, 0.72)
+COMBAT_END_LEFT_BOX = (0.0, 0.06, 0.38, 0.60)
+COMBAT_END_NOTICE_TTL = 0.6
+# ---- 拾取提示：两条横向白线 + 裁剪 OCR ----
+# 角色走动时全屏 OCR 容易漏字。画面出现提示框的上下两条白线就停步，
+# 只在提示框附近裁剪识别；两次都读不到「吸收/拾取」再继续走。
+PICKUP_PROMPT_BOX = (0.22, 0.28, 0.82, 0.80)
+PICKUP_TEXT_RE = re.compile(r'吸收|拾取|收取|Absorb|Pick\s*up', re.I)
+PICKUP_LINE_MAX_ATTEMPTS = 2
+PICKUP_LINE_RETRY_INTERVAL = 0.28
+PICKUP_LINE_SKIP_SECONDS = 1.2
 # 云鸣潮找不到宝箱时最多续打几轮; 仍找不到就交回上层自恢复, 不让异常炸掉日常。
 CLOUD_TREASURE_RETRIES = 3
 # ---- 安卓编队锁定 (v1.5.13) --------------------------------------------
@@ -767,6 +786,13 @@ class BaseWWTask(BaseTask):
         no_echo_start = 0
         while time.time() - start < time_out:
             self.next_frame()
+            if self.pickup_prompt_white_lines_present():
+                self._stop_last_direction(last_direction)
+                last_direction = None
+                if self.try_pickup_after_white_lines():
+                    self.log_debug('pick echo success')
+                    return True
+                continue
             if self.pick_f():
                 self.log_debug('pick echo success')
                 self._stop_last_direction(last_direction)
@@ -1385,6 +1411,146 @@ class BaseWWTask(BaseTask):
         progress = self.get_task_progress(force=force)
         return bool(progress and progress[0] < progress[1])
 
+    def combat_end_notice_present(self, force=False):
+        """左侧任务栏或屏幕中间出现「挑战成功/挑战完成/战斗结束」等结束提示。
+
+        仅在任务显式开启 `combat_wait_end_notice` 时调用；带节流，避免每帧 OCR。
+        正常读不到时用反色再读一遍（白字叠在亮场景上时普通 OCR 容易漏）。
+        """
+        now = time.monotonic()
+        if not force and now - getattr(self, '_combat_end_notice_at', 0.0) < COMBAT_END_NOTICE_TTL:
+            return getattr(self, '_combat_end_notice_hit', False)
+        self._combat_end_notice_at = now
+        hit = False
+        for key, box in (('center', COMBAT_END_CENTER_BOX), ('left', COMBAT_END_LEFT_BOX)):
+            try:
+                found = self.ocr_match_with_invert(
+                    box=self.box_of_screen(*box, name=f'combat_end_{key}'),
+                    match=COMBAT_END_NOTICE_RE, name=f'combat_end_{key}')
+            except TaskDisabledException:
+                raise
+            except Exception as error:
+                self.log_debug(f'combat end notice OCR failed ({key}): {error}')
+                found = []
+            if found:
+                self.log_info(f'检测到战斗结束提示({key}): {found[0].name if hasattr(found[0], "name") else found[0]}')
+                hit = True
+                break
+        self._combat_end_notice_hit = hit
+        return hit
+
+    def pickup_prompt_white_lines_present(self):
+        """画面提示区是否出现上下两条细长横向白线（拾取提示框）。
+
+        只做轻量颜色/形态检测，不跑 OCR；角色移动中也能用。看不清/没帧时返回
+        False，绝不猜——没检测到线时继续维持原本的移动/识别节奏。
+        """
+        frame = getattr(self, 'frame', None)
+        if frame is None or getattr(frame, 'size', 0) == 0 or getattr(frame, 'ndim', 0) != 3:
+            return False
+        h, w = frame.shape[:2]
+        x1, y1, x2, y2 = (int(v) for v in (
+            PICKUP_PROMPT_BOX[0] * w, PICKUP_PROMPT_BOX[1] * h,
+            PICKUP_PROMPT_BOX[2] * w, PICKUP_PROMPT_BOX[3] * h))
+        crop = frame[max(0, y1):min(h, y2), max(0, x1):min(w, x2)]
+        if crop.size == 0 or crop.shape[0] < 10 or crop.shape[1] < 40:
+            return False
+        pixels = crop.astype(np.int16)
+        max_c = pixels.max(axis=2)
+        min_c = pixels.min(axis=2)
+        white = ((max_c >= 200) & ((max_c - min_c) <= 45)).astype(np.uint8) * 255
+        kernel_w = max(18, crop.shape[1] // 35)
+        horizontal = cv2.morphologyEx(
+            white, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (kernel_w, 1)))
+        contours, _ = cv2.findContours(horizontal, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        lines = []
+        for contour in contours:
+            bx, by, bw, bh = cv2.boundingRect(contour)
+            if bw < crop.shape[1] * 0.18:
+                continue
+            if bh > max(4, crop.shape[0] * 0.015):
+                continue
+            if bw / max(1, bh) < 10:
+                continue
+            lines.append((by, bx, bw))
+        if len(lines) < 2:
+            return False
+        lines.sort()
+        # 两条线的纵向间距要像提示框上下边，且长度相近；同一条粗线的碎片不算。
+        for i in range(len(lines) - 1):
+            y_a, x_a, w_a = lines[i]
+            y_b, x_b, w_b = lines[i + 1]
+            if y_b - y_a < 4:
+                continue
+            if abs(x_a - x_b) <= crop.shape[1] * 0.12 and 0.55 <= w_a / max(1, w_b) <= 1.8:
+                return True
+        return False
+
+    def precise_pickup_ocr(self):
+        """在提示框裁剪区做精准 OCR；命中就按 F 拾取并返回 True。"""
+        box = self.box_of_screen(*PICKUP_PROMPT_BOX, name='pickup_prompt_ocr')
+        found = self.ocr_match_with_invert(box=box, match=PICKUP_TEXT_RE, name='pickup_prompt_text') or []
+        if not found:
+            return False
+        if getattr(getattr(self, 'touch', None), 'is_phone_mirror', False) is True:
+            self.click_box(found[0], after_sleep=0.5)
+        else:
+            self.send_key('f', after_sleep=0.25)
+        self.handle_claim_button()
+        self._pickup_line_skip_until = time.monotonic() + PICKUP_LINE_SKIP_SECONDS
+        self.log_info(f'拾取提示 OCR 命中，已按 F: {box}')
+        return True
+
+    def try_pickup_after_white_lines(self):
+        """检测到两条白线后停步，裁剪 OCR 最多两次；成功返回 True。"""
+        if time.monotonic() < getattr(self, '_pickup_line_skip_until', 0.0):
+            return False
+        self.sleep(0.18)
+        self.wait_screen_stable(max_wait=0.25)
+        for attempt in range(PICKUP_LINE_MAX_ATTEMPTS):
+            self.next_frame()
+            if self.precise_pickup_ocr():
+                return True
+            if attempt + 1 < PICKUP_LINE_MAX_ATTEMPTS:
+                self.sleep(PICKUP_LINE_RETRY_INTERVAL)
+                self.wait_screen_stable(max_wait=0.2)
+        self._pickup_line_skip_until = time.monotonic() + PICKUP_LINE_SKIP_SECONDS
+        self.log_debug('两条白线后连续两次裁剪 OCR 未读到拾取文字，继续移动')
+        return False
+
+    def walk_find_echo_precise(self, time_out=6, direction='w'):
+        """PC 走路拾取：移动中只找提示白线，出现就停步做裁剪 OCR。
+
+        两次都没读到「吸收/拾取」就继续走完剩余时间；走完仍没有返回 False，
+        由刷取主循环接 ESC / 重新挑战。
+        """
+        deadline = time.monotonic() + max(0.0, float(time_out or 0))
+        started = False
+        try:
+            while time.monotonic() < deadline:
+                self.next_frame()
+                if self.in_combat():
+                    return False
+                if self.pickup_prompt_white_lines_present():
+                    if started:
+                        self.send_key_up(direction)
+                        started = False
+                    if self.try_pickup_after_white_lines():
+                        return True
+                    continue
+                if not started:
+                    self.send_key_down(direction)
+                    started = True
+                self.sleep(0.05)
+        finally:
+            if started:
+                try:
+                    self.send_key_up(direction)
+                except TaskDisabledException:
+                    self.executor.interaction.send_key_up(direction)
+                    raise
+        return False
+
     def walk_to_treasure(self, send_f=True, raise_if_not_found=True, _cloud_retries=0):
         self.log_info(self.tr('start walk_to_treasure'))
         found = False
@@ -1490,10 +1656,13 @@ class BaseWWTask(BaseTask):
         self.center_camera()
 
     def walk_find_echo(self, backward_time=1, time_out=3):
-        if self.walk_until_f(time_out=time_out, backward_time=backward_time, target_text=self.absorb_echo_text(),
-                             raise_if_not_found=False, check_combat=True):  # find and pick echo
-            logger.debug(f'farm echo found echo move forward walk_until_f to find echo')
-            return self.pick_f()
+        if getattr(getattr(self, 'touch', None), 'is_phone_mirror', False) is True:
+            if self.walk_until_f(time_out=time_out, backward_time=backward_time, target_text=self.absorb_echo_text(),
+                                 raise_if_not_found=False, check_combat=True):  # find and pick echo
+                logger.debug(f'farm echo found echo move forward walk_until_f to find echo')
+                return self.pick_f()
+            return False
+        return self.walk_find_echo_precise(time_out=max(3, time_out + backward_time))
 
     def incr_drop(self, dropped):
         if dropped:

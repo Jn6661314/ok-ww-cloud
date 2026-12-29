@@ -597,6 +597,8 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                     dropped = self.pick_echo_phone_mirror()
                     logger.info(f'farm echo phone mirror find {dropped}')
                 self.incr_drop(dropped)
+                if self.should_esc_rechallenge_after_pickup():
+                    self.esc_rechallenge_after_pickup()
                 if not self.bypass_end_wait:
                     if dropped and not self._has_treasure:
                         self.wait_until(self.in_combat, raise_if_not_found=False, time_out=5)
@@ -628,6 +630,9 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
                 raise
 
     def _walk_for_farm_echo(self):
+        if self._is_phone_mirror():
+            # 手机投屏有自己的轻点一步 → 稳定 → OCR 流程，交给后面那条分支。
+            return False
         if not self._in_realm or self._boss_profile() != 'Fenrico':
             return self.walk_find_echo()
         target = self.absorb_echo_text()
@@ -771,6 +776,65 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             self.wait_in_team_and_world(time_out=120)
         except WaitFailedException as exc:
             raise RealmRestartError(self.tr('Rechallenge did not finish loading. Stopped.')) from exc
+
+    def should_esc_rechallenge_after_pickup(self):
+        """4C 副本打完+拾取完必须走 ESC→重新挑战；F2 梦魇BOSS不需要按。"""
+        if self._teleport_mode() == 'Special Nightmare':
+            return False
+        if getattr(self, 'treat_as_not_in_realm', False):
+            return False
+        return bool(self._in_realm or self.in_realm())
+
+    def _find_rechallenge_text(self):
+        try:
+            found = self.ocr_match_with_invert(
+                box=self.box_of_screen(0.08, 0.12, 0.95, 0.95, name='esc_rechallenge_area'),
+                match=RECHALLENGE_TEXT, name='esc_rechallenge_text') or []
+        except TaskDisabledException:
+            raise
+        except Exception as error:
+            self.log_debug(f'rechallenge OCR failed: {error}')
+            found = []
+        return found[0] if len(found) == 1 else (found[0] if found else None)
+
+    def esc_rechallenge_after_pickup(self):
+        """战斗结束+拾取完毕后强制按 ESC 并点「重新挑战」。
+
+        旧流程只在「还在副本里」分支偶尔发 ESC，大卡副本打完经常直接走世界
+        分支找不到按钮。这里固定顺序：确认脱战 → ESC → 识别重新挑战 → 点。
+        点中并加载回来后置 _just_entered_boss_realm，避免下一轮开头再按一次。
+        """
+        if not self.should_esc_rechallenge_after_pickup():
+            return False
+        if self.in_combat():
+            self.wait_until(lambda: not self.in_combat(), raise_if_not_found=False, time_out=3)
+        if self.in_combat():
+            self.log_warning('esc rechallenge skipped: still in combat')
+            return False
+        box = self._find_rechallenge_text()
+        if box is None:
+            self.log_info('after pickup: send ESC for rechallenge')
+            self.send_key('esc', after_sleep=0.6)
+            box = self.wait_until(self._find_rechallenge_text, raise_if_not_found=False, time_out=4)
+        if not box:
+            # 可能 ESC 打开菜单的动画还没完，再等一次；不要连续按 ESC 把菜单关掉。
+            self.sleep(0.4)
+            box = self._find_rechallenge_text()
+        if not box:
+            self.log_warning('after pickup: ESC menu 未识别到重新挑战按钮，留给下一轮状态识别处理')
+            return False
+        if not self.click_rechallenge_and_wait(box):
+            self.log_warning(self.tr('rechallenge click did not take effect, continue farming'))
+            return False
+        try:
+            self.wait_in_team_and_world(time_out=120)
+        except WaitFailedException as exc:
+            raise RealmRestartError(self.tr('Rechallenge did not finish loading. Stopped.')) from exc
+        self._in_realm = True
+        self._has_treasure = False
+        self._just_entered_boss_realm = True
+        self.log_info('after pickup: ESC → 重新挑战 完成')
+        return True
 
     def execute_treasure_hunt(self):
         if not self.in_combat() and self.find_treasure_icon() and self.walk_to_treasure_and_restart():
@@ -1145,6 +1209,11 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         self.switch_char_time_out = 5 if self._in_realm else 3
         self.yolo_threshold = 0.25 if self._in_realm else 0.65
         self.yolo_time_out = 12 if self._in_realm else 4
+        # 副本/F2 4C：靠左侧/中间的结束文字脱战，没看到结束文字就继续打到出现；
+        # 拾取完再强制 ESC→重新挑战，不再等 5 秒「是否重新进战」的空窗。
+        self.combat_wait_end_notice = bool(self._in_realm or self.teleport_to_boss_enabled())
+        if self.combat_wait_end_notice:
+            self.bypass_end_wait = True
 
     def go_to_boss_minimap(self, threshold=0.5, time_out=15):
         start_time = time.time()

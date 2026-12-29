@@ -174,6 +174,12 @@ class CombatCheck(BaseWWTask):
         # 框架当帧若也读不到任何目标/血条/boss 就立即脱战，不再让云宽限从零
         # 重计时（否则宏每 5 秒收手一次、云窗口 3+6=9 秒永远到不了期 -> 空挥）。
         self._macro_released_confirm = False
+        # 4C/F2 副本：只认结束文字提示，没读到就继续打，不再用血条消失/重锁
+        # 判断战斗是否结束（角色会自动追怪，重锁中键反而会锁上又解开）。
+        self.combat_wait_end_notice = False
+        self.combat_notice_hold_seconds = 90.0
+        self._combat_notice_hold_since = 0
+        self._combat_notice_hold_logged = False
 
     # ---- 宏交回框架后的战斗复检 ----
     # 这两个属性是 deliberately 的属性而不是普通字段：工坊脚本自带的 mark_busy()
@@ -298,6 +304,10 @@ class CombatCheck(BaseWWTask):
         self._no_enemy_since = 0
         self._cloud_check_false_since = 0
         self.reset_boss_banner_hold()
+        self._combat_notice_hold_since = 0
+        self._combat_notice_hold_logged = False
+        self._combat_end_notice_at = 0
+        self._combat_end_notice_hit = False
         self.last_in_realm_not_combat = 0
         self.has_lavitator = False
         self.can_break = False
@@ -514,6 +524,21 @@ class CombatCheck(BaseWWTask):
             return False
         return True
 
+    def _hold_for_combat_notice(self):
+        """副本里没目标时继续打的宽限期；超过上限才允许走旧的无敌人超时逻辑。"""
+        now = time.monotonic()
+        if not self._combat_notice_hold_since:
+            self._combat_notice_hold_since = now
+            if not self._combat_notice_hold_logged:
+                self._combat_notice_hold_logged = True
+                self.log_info('未检测到目标/血条，但还没出现战斗结束文字，保持战斗继续输出')
+            return True
+        if now - self._combat_notice_hold_since > max(10.0, float(self.combat_notice_hold_seconds)):
+            self.log_warning(f'等待战斗结束文字超过 {self.combat_notice_hold_seconds:.0f}s，按无敌人超时兜底')
+            self._combat_notice_hold_since = 0
+            return False
+        return True
+
     def do_check_in_combat(self, target):
         # 安卓端(如 MuMu)掉线弹窗必须在战斗判定前处理。触发任务(AutoCombatTask)
         # 和战斗循环都不经过 is_main(), 之前只有 is_main() 检查掉线, 导致弹窗
@@ -562,9 +587,12 @@ class CombatCheck(BaseWWTask):
             if not self.on_combat_check():
                 self.log_info(self.tr('on_combat_check failed'))
                 return self.reset_to_false(reason='on_combat_check failed')
+            if getattr(self, 'combat_wait_end_notice', False) and self.combat_end_notice_present():
+                return self.reset_to_false(reason='combat end notice')
             has_target = self.has_target()
             if has_target:
                 self._no_enemy_since = 0
+                self._combat_notice_hold_since = 0
                 self._target_retried_this_episode = False
                 self.target_lost_give_up = False
                 self.last_in_realm_not_combat = 0
@@ -572,6 +600,7 @@ class CombatCheck(BaseWWTask):
             has_health = self.check_health_bar()
             if has_health:
                 self._no_enemy_since = 0
+                self._combat_notice_hold_since = 0
                 self._target_retried_this_episode = False
                 self.target_lost_give_up = False
                 # 血条回来了: 这一轮遮挡结束, 兜底的续命窗口重新计时
@@ -582,8 +611,17 @@ class CombatCheck(BaseWWTask):
                 # 6 秒无敌人窗口把还在打的场判成脱战(角色站桩被打死)。
                 has_health = True
                 self._no_enemy_since = 0
+                self._combat_notice_hold_since = 0
                 self._target_retried_this_episode = False
                 self.target_lost_give_up = False
+            if getattr(self, 'combat_wait_end_notice', False) and not has_target:
+                # 4C/F2 副本：没读到结束文字就不脱战、不再补点中键重锁。
+                # 角色会自动追怪；这里只检查结束文字/结束条件，等到就立刻退出战斗。
+                if self.combat_end_condition is not None and self.combat_end_condition():
+                    return self.reset_to_false(reason='end condition reached')
+                if self._hold_for_combat_notice():
+                    self.last_in_realm_not_combat = 0
+                    return self.scene.set_in_combat()
             if (self.is_browser() or self.is_adb()) and self.cloud_health_bar_grace(has_health):
                 # 云游戏: 未锁定但敌人血条仍在(或刚消失不久)即视为战斗中,
                 # 且要先于结束条件判断, 避免技能特效/血条闪烁让声骸识别误判战斗结束。
