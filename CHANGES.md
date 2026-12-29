@@ -9,6 +9,21 @@
 
 ---
 
+## 2026-12-29 v1.10.37：修复单电脑双机宿主屏幕桥损坏 + 宿主本机 ok web / 屏幕桥端到端验证
+
+- **根因**：`ok/dualpc/host_screen_bridge.py` 在 v1.10.32–v1.10.36 的仓库与成品包中被系统性损坏
+  （所有小写 `p` 被替换成 `y`，如 `import` → `imyort`），Python 无法启动，双机模式既不能抓宿主主屏也不能注入键鼠。
+- **修复**：重写 `ok/dualpc/host_screen_bridge.py` 为干净可运行实现，保留 `/health` `/info` `/screenshot` `/input` `/activate`
+  接口与 token 校验、主屏 PNG/JPEG 截图、Win32 SendInput 键鼠注入、窗口切前台；默认只监听 `127.0.0.1`，虚拟机访问需 `--bind 0.0.0.0`。
+- **验证**：宿主本机 `ok web` + 屏幕桥端到端跑通：
+  - 设备识别为「双机远程主屏」，采集 `RemoteDesktop_2560x1600`，操作 `RemoteDesktopInteraction`；
+  - `/api/screenshot.jpg` 实时返回宿主主屏，`RemoteDesktopInteraction` 在宿主 Notepad 输入中英文并回车，Web 截图复核成功；
+  - 新增 `TestV11037Fixes` 回归测试，构建整包与增量包确认带修复后的桥。
+- **底包说明**：v1.10.36 可直接在线增量；v1.10.24–v1.10.35 同盘可在线升，跨盘请用手动增量包或完整包更新一次；
+  v1.10.31–v1.10.33 请直接用 v1.10.34+ 完整包；v1.10.23 及更早先用完整包。v1.10.32–36 成品包里的屏幕桥都是损坏版，需更新到 v1.10.37。
+
+---
+
 ## 2026-12-29 v1.10.36：增量更新跨盘修复 + 4C 结束文字脱战 / 拾取白线裁剪 OCR / ESC 重新挑战
 
 - **修复增量更新（issues #4 / #5）**：

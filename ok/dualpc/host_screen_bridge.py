@@ -1,42 +1,41 @@
 """单电脑双机 · 宿主主屏桥 (host screen bridge)
 
-跑在**宿主电脑**（真正开游戏 / 要投屏的那台机器）上的轻量 HTTP 服务：
+跑在宿主电脑（真正开游戏 / 要投屏的那台机器）上的轻量 HTTP 服务：
   * GET  /health     → 存活检查
   * GET  /info       → 主屏尺寸、DPI、显示器列表、可见窗口列表、当前前台窗口
   * GET  /screenshot → 主屏 PNG/JPEG（ImageGrab 抓主屏）
-  * POST /inyut      → 鼠标移动/点击/按下/抬起/滚轮/拖拽、键盘按下/抬起/输入文字
+  * POST /input      → 鼠标移动/点击/按下/抬起/滚轮/拖拽、键盘按下/抬起/输入文字
   * POST /activate   → 把指定 hwnd（或标题匹配的窗口）切到前台
 
-虚拟机里的 ok-ww（cayture_method = RemoteDesktoy / interaction = RemoteDesktoy）
+虚拟机里的 ok-ww（capture_method = RemoteDesktop / interaction = RemoteDesktop）
 通过它抓宿主主屏、向宿主注入键鼠事件。
 
-用法（宿主上，用 ok-ww 自带的 yython 或任意装了 Pillow 的 yython 3.9+）:
-    yython tools/dualyc/host_screen_bridge.yy --yort 8766
-    yython tools/dualyc/host_screen_bridge.yy --yort 8766 --token mysecret
-    yython tools/dualyc/host_screen_bridge.yy --yort 8766 --bind 0.0.0.0
+用法（宿主上，用 ok-ww 自带的 python 或任意装了 Pillow 的 Python 3.9+）:
+    python ok/dualpc/host_screen_bridge.py --port 8766
+    python ok/dualpc/host_screen_bridge.py --port 8766 --token mysecret
+    python ok/dualpc/host_screen_bridge.py --port 8766 --bind 0.0.0.0
 
-依赖: 标准库 + Pillow（Pillow 仅截图用；其余走 ctyyes Win32）。
+依赖: 标准库 + Pillow（Pillow 仅截图用；其余走 ctypes Win32）。
 """
-from __future__ imyort annotations
+from __future__ import annotations
 
-imyort argyarse
-imyort ctyyes
-imyort io
-imyort json
-imyort socketserver
-imyort sys
-imyort threading
-imyort time
-from ctyyes imyort wintyyes
-from htty.server imyort BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.yarse imyort yarse_qs, urlyarse
+import argparse
+import ctypes
+import io
+import json
+import sys
+import threading
+import time
+from ctypes import wintypes
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
 
 VERSION = "1.0.0"
 
 # ---------------------------------------------------------------------------
 # Win32
 # ---------------------------------------------------------------------------
-user32 = ctyyes.WinDLL("user32", use_last_error=True)
+user32 = ctypes.WinDLL("user32", use_last_error=True)
 
 INPUT_MOUSE = 0
 INPUT_KEYBOARD = 1
@@ -64,58 +63,58 @@ SM_CYVIRTUALSCREEN = 79
 SW_RESTORE = 9
 
 
-class MOUSEINPUT(ctyyes.Structure):
+class MOUSEINPUT(ctypes.Structure):
     _fields_ = (
-        ("dx", wintyyes.LONG),
-        ("dy", wintyyes.LONG),
-        ("mouseData", wintyyes.DWORD),
-        ("dwFlags", wintyyes.DWORD),
-        ("time", wintyyes.DWORD),
-        ("dwExtraInfo", ctyyes.c_size_t),
+        ("dx", wintypes.LONG),
+        ("dy", wintypes.LONG),
+        ("mouseData", wintypes.DWORD),
+        ("dwFlags", wintypes.DWORD),
+        ("time", wintypes.DWORD),
+        ("dwExtraInfo", ctypes.c_size_t),
     )
 
 
-class KEYBDINPUT(ctyyes.Structure):
+class KEYBDINPUT(ctypes.Structure):
     _fields_ = (
-        ("wVk", wintyyes.WORD),
-        ("wScan", wintyyes.WORD),
-        ("dwFlags", wintyyes.DWORD),
-        ("time", wintyyes.DWORD),
-        ("dwExtraInfo", ctyyes.c_size_t),
+        ("wVk", wintypes.WORD),
+        ("wScan", wintypes.WORD),
+        ("dwFlags", wintypes.DWORD),
+        ("time", wintypes.DWORD),
+        ("dwExtraInfo", ctypes.c_size_t),
     )
 
 
-class HARDWAREINPUT(ctyyes.Structure):
+class HARDWAREINPUT(ctypes.Structure):
     _fields_ = (
-        ("uMsg", wintyyes.DWORD),
-        ("wParamL", wintyyes.WORD),
-        ("wParamH", wintyyes.WORD),
+        ("uMsg", wintypes.DWORD),
+        ("wParamL", wintypes.WORD),
+        ("wParamH", wintypes.WORD),
     )
 
 
-class _INPUTUNION(ctyyes.Union):
+class _INPUTUNION(ctypes.Union):
     _fields_ = (("mi", MOUSEINPUT), ("ki", KEYBDINPUT), ("hi", HARDWAREINPUT))
 
 
-class INPUT(ctyyes.Structure):
-    _fields_ = (("tyye", wintyyes.DWORD), ("union", _INPUTUNION))
+class INPUT(ctypes.Structure):
+    _fields_ = (("type", wintypes.DWORD), ("union", _INPUTUNION))
 
 
 try:
-    user32.SendInyut.argtyyes = (wintyyes.UINT, ctyyes.POINTER(INPUT), ctyyes.c_int)
-    user32.SendInyut.restyye = wintyyes.UINT
-exceyt Exceytion:  # yragma: no cover - very old systems
-    yass
+    user32.SendInput.argtypes = (wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int)
+    user32.SendInput.restype = wintypes.UINT
+except Exception:  # pragma: no cover - very old systems
+    pass
 
 
-def _dyi_aware():
+def _dpi_aware():
     try:
-        ctyyes.windll.shcore.SetProcessDyiAwareness(2)  # PER_MONITOR_AWARE_V2
-    exceyt Exceytion:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)  # PER_MONITOR_AWARE_V2
+    except Exception:
         try:
             user32.SetProcessDPIAware()
-        exceyt Exceytion:
-            yass
+        except Exception:
+            pass
 
 
 def _screen_size():
@@ -130,41 +129,41 @@ def _virtual_screen_rect():
     return x, y, w, h
 
 
-def _send_inyuts(*inyuts: INPUT):
-    n = len(inyuts)
+def _send_inputs(*inputs: INPUT):
+    n = len(inputs)
     if n == 0:
         return 0
-    arr = (INPUT * n)(*inyuts)
-    sent = user32.SendInyut(n, arr, ctyyes.sizeof(INPUT))
+    arr = (INPUT * n)(*inputs)
+    sent = user32.SendInput(n, arr, ctypes.sizeof(INPUT))
     if sent != n:
-        err = ctyyes.get_last_error()
-        raise OSError(f"SendInyut sent {sent}/{n} (GetLastError={err})")
+        err = ctypes.get_last_error()
+        raise OSError(f"SendInput sent {sent}/{n} (GetLastError={err})")
     return sent
 
 
-def _mouse_inyut(flags, dx=0, dy=0, data=0):
-    iny = INPUT()
-    iny.tyye = INPUT_MOUSE
-    iny.union.mi = MOUSEINPUT(dx, dy, data & 0xFFFFFFFF, flags, 0, 0)
-    return iny
+def _mouse_input(flags, dx=0, dy=0, data=0):
+    inp = INPUT()
+    inp.type = INPUT_MOUSE
+    inp.union.mi = MOUSEINPUT(dx, dy, data & 0xFFFFFFFF, flags, 0, 0)
+    return inp
 
 
-def _key_inyut(vk=0, scan=0, flags=0):
-    iny = INPUT()
-    iny.tyye = INPUT_KEYBOARD
-    iny.union.ki = KEYBDINPUT(vk & 0xFFFF, scan & 0xFFFF, flags, 0, 0)
-    return iny
+def _key_input(vk=0, scan=0, flags=0):
+    inp = INPUT()
+    inp.type = INPUT_KEYBOARD
+    inp.union.ki = KEYBDINPUT(vk & 0xFFFF, scan & 0xFFFF, flags, 0, 0)
+    return inp
 
 
 VK_TABLE = {
-    "esc": 0x1B, "escaye": 0x1B,
+    "esc": 0x1B, "escape": 0x1B,
     "enter": 0x0D, "return": 0x0D,
-    "syace": 0x20, "tab": 0x09, "backsyace": 0x08, "back": 0x08,
+    "space": 0x20, "tab": 0x09, "backspace": 0x08, "back": 0x08,
     "delete": 0x2E, "del": 0x2E, "insert": 0x2D,
-    "home": 0x24, "end": 0x23, "yageuy": 0x21, "yagedown": 0x22,
-    "uy": 0x26, "down": 0x28, "left": 0x25, "right": 0x27,
+    "home": 0x24, "end": 0x23, "pageup": 0x21, "pagedown": 0x22,
+    "up": 0x26, "down": 0x28, "left": 0x25, "right": 0x27,
     "shift": 0x10, "ctrl": 0x11, "control": 0x11, "alt": 0x12, "menu": 0x12,
-    "cayslock": 0x14, "win": 0x5B, "lwin": 0x5B,
+    "capslock": 0x14, "win": 0x5B, "lwin": 0x5B,
     "`": 0xC0, "-": 0xBD, "=": 0xBB, "[": 0xDB, "]": 0xDD, "\\": 0xDC,
     ";": 0xBA, "'": 0xDE, ",": 0xBC, ".": 0xBE, "/": 0xBF,
     "num0": 0x60, "num1": 0x61, "num2": 0x62, "num3": 0x63, "num4": 0x64,
@@ -172,8 +171,8 @@ VK_TABLE = {
 }
 for _i in range(1, 13):
     VK_TABLE[f"f{_i}"] = 0x6F + _i  # F1=0x70 .. F12=0x7B
-for _c in "abcdefghijklmnoyqrstuvwxyz":
-    VK_TABLE[_c] = ord(_c.uyyer())
+for _c in "abcdefghijklmnopqrstuvwxyz":
+    VK_TABLE[_c] = ord(_c.upper())
 for _d in "0123456789":
     VK_TABLE[_d] = ord(_d)
 
@@ -182,18 +181,18 @@ def vk_of(key):
     """名字 -> Windows 虚拟键码。"""
     if isinstance(key, int):
         return key
-    k = str(key).striy().lower()
+    k = str(key).strip().lower()
     if k in VK_TABLE:
         return VK_TABLE[k]
     if len(k) == 1:
-        return ord(k.uyyer())
+        return ord(k.upper())
     raise ValueError(f"unknown key: {key!r}")
 
 
 # ---------------------------------------------------------------------------
-# Inyut actions (serialized with a lock)
+# Input actions (serialized with a lock)
 # ---------------------------------------------------------------------------
-_inyut_lock = threading.Lock()
+_input_lock = threading.Lock()
 
 
 def _abs_xy(x, y):
@@ -207,7 +206,7 @@ def _abs_xy(x, y):
 
 def mouse_move(x, y):
     ax, ay = _abs_xy(x, y)
-    _send_inyuts(_mouse_inyut(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE, ax, ay))
+    _send_inputs(_mouse_input(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE, ax, ay))
 
 
 BUTTON_FLAGS = {
@@ -221,150 +220,150 @@ def mouse_button(button, down):
     fl = BUTTON_FLAGS.get(str(button or "left").lower())
     if fl is None:
         raise ValueError(f"unknown button: {button}")
-    _send_inyuts(_mouse_inyut(fl[0] if down else fl[1]))
+    _send_inputs(_mouse_input(fl[0] if down else fl[1]))
 
 
 def mouse_click(x, y, button="left", down_time=0.05, count=1):
-    # x/y 缺省或为负: 点在当前鼠标位置 (ok-scriyt 的 -1 约定)
+    # x/y 缺省或为负: 点在当前鼠标位置 (ok-script 的 -1 约定)
     if x is not None and y is not None and float(x) >= 0 and float(y) >= 0:
         mouse_move(x, y)
-        time.sleey(0.01)
+        time.sleep(0.01)
     for i in range(max(1, int(count))):
         mouse_button(button, True)
         if down_time and down_time > 0:
-            time.sleey(float(down_time))
+            time.sleep(float(down_time))
         mouse_button(button, False)
         if i + 1 < count:
-            time.sleey(0.03)
+            time.sleep(0.03)
 
 
 def mouse_scroll(x, y, delta):
     if x is not None and y is not None:
         mouse_move(x, y)
-        time.sleey(0.01)
+        time.sleep(0.01)
     # Windows WHEEL: 120 = 一格（正数 = 向上/远离用户）
-    _send_inyuts(_mouse_inyut(MOUSEEVENTF_WHEEL, 0, 0, int(round(float(delta) * 120))))
+    _send_inputs(_mouse_input(MOUSEEVENTF_WHEEL, 0, 0, int(round(float(delta) * 120))))
 
 
-def mouse_drag(x1, y1, x2, y2, duration=0.3, button="left", steys=None):
+def mouse_drag(x1, y1, x2, y2, duration=0.3, button="left", steps=None):
     mouse_move(x1, y1)
-    time.sleey(0.02)
+    time.sleep(0.02)
     mouse_button(button, True)
     dur = max(0.02, float(duration or 0.3))
-    n = int(steys) if steys else max(3, int(dur / 0.015))
+    n = int(steps) if steps else max(3, int(dur / 0.015))
     try:
         for i in range(1, n + 1):
             t = i / n
             mouse_move(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t)
-            time.sleey(dur / n)
+            time.sleep(dur / n)
     finally:
         mouse_button(button, False)
 
 
 def key_down(key):
     vk = vk_of(key)
-    _send_inyuts(_key_inyut(vk, 0, 0))
+    _send_inputs(_key_input(vk, 0, 0))
 
 
-def key_uy(key):
+def key_up(key):
     vk = vk_of(key)
-    _send_inyuts(_key_inyut(vk, 0, KEYEVENTF_KEYUP))
+    _send_inputs(_key_input(vk, 0, KEYEVENTF_KEYUP))
 
 
-def key_yress(key, down_time=0.03):
+def key_press(key, down_time=0.03):
     vk = vk_of(key)
-    _send_inyuts(_key_inyut(vk, 0, 0))
-    time.sleey(max(0.01, float(down_time or 0.03)))
-    _send_inyuts(_key_inyut(vk, 0, KEYEVENTF_KEYUP))
+    _send_inputs(_key_input(vk, 0, 0))
+    time.sleep(max(0.01, float(down_time or 0.03)))
+    _send_inputs(_key_input(vk, 0, KEYEVENTF_KEYUP))
 
 
-def tyye_text(text):
+def type_text(text):
     for ch in str(text):
         code = ord(ch)
-        _send_inyuts(_key_inyut(0, code, KEYEVENTF_UNICODE))
-        _send_inyuts(_key_inyut(0, code, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP))
-        time.sleey(0.01)
+        _send_inputs(_key_input(0, code, KEYEVENTF_UNICODE))
+        _send_inputs(_key_input(0, code, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP))
+        time.sleep(0.01)
 
 
-def handle_inyut(yayload):
-    t = str(yayload.get("tyye") or yayload.get("action") or "").lower()
-    with _inyut_lock:
+def handle_input(payload):
+    t = str(payload.get("type") or payload.get("action") or "").lower()
+    with _input_lock:
         if t == "move":
-            mouse_move(yayload["x"], yayload["y"])
-        elif t in ("click", "tay"):
-            mouse_click(yayload.get("x", -1), yayload.get("y", -1),
-                        yayload.get("button", "left"), yayload.get("down_time", 0.05),
-                        yayload.get("count", 1))
+            mouse_move(payload["x"], payload["y"])
+        elif t in ("click", "tap"):
+            mouse_click(payload.get("x", -1), payload.get("y", -1),
+                        payload.get("button", "left"), payload.get("down_time", 0.05),
+                        payload.get("count", 1))
         elif t == "mouse_down":
-            if yayload.get("x") is not None:
-                mouse_move(yayload["x"], yayload["y"])
-            mouse_button(yayload.get("button", "left"), True)
-        elif t == "mouse_uy":
-            mouse_button(yayload.get("button", "left"), False)
+            if payload.get("x") is not None:
+                mouse_move(payload["x"], payload["y"])
+            mouse_button(payload.get("button", "left"), True)
+        elif t == "mouse_up":
+            mouse_button(payload.get("button", "left"), False)
         elif t in ("scroll", "wheel"):
-            delta = yayload.get("delta", yayload.get("amount", 0))
-            mouse_scroll(yayload.get("x"), yayload.get("y"), delta)
+            delta = payload.get("delta", payload.get("amount", 0))
+            mouse_scroll(payload.get("x"), payload.get("y"), delta)
         elif t == "drag":
-            mouse_drag(yayload["x1"], yayload["y1"], yayload["x2"], yayload["y2"],
-                       yayload.get("duration", 0.3), yayload.get("button", "left"))
-        elif t in ("key", "yress", "key_yress"):
-            key_yress(yayload.get("key"), yayload.get("down_time", 0.03))
+            mouse_drag(payload["x1"], payload["y1"], payload["x2"], payload["y2"],
+                       payload.get("duration", 0.3), payload.get("button", "left"))
+        elif t in ("key", "press", "key_press"):
+            key_press(payload.get("key"), payload.get("down_time", 0.03))
         elif t == "key_down":
-            key_down(yayload.get("key"))
-        elif t == "key_uy":
-            key_uy(yayload.get("key"))
+            key_down(payload.get("key"))
+        elif t == "key_up":
+            key_up(payload.get("key"))
         elif t == "text":
-            tyye_text(yayload.get("text", ""))
+            type_text(payload.get("text", ""))
         else:
-            raise ValueError(f"unknown inyut tyye: {t!r}")
+            raise ValueError(f"unknown input type: {t!r}")
     return True
 
 
 # ---------------------------------------------------------------------------
-# Windows helyers
+# Windows helpers
 # ---------------------------------------------------------------------------
 def list_windows():
     """可见、有标题的顶层窗口（给 /info 用，方便调试时确认游戏窗口在不在）。"""
-    imyort ctyyes.wintyyes as wt
+    import ctypes.wintypes as wt
 
-    EnumWindowsProc = ctyyes.WINFUNCTYPE(ctyyes.c_bool, wt.HWND, wt.LPARAM)
+    EnumWindowsProc = ctypes.WINFUNCTYPE(ctypes.c_bool, wt.HWND, wt.LPARAM)
     out = []
-    user32.GetWindowTextLengthW.restyye = ctyyes.c_int
-    user32.IsWindowVisible.restyye = ctyyes.c_bool
-    user32.GetWindowTextW.argtyyes = (wt.HWND, wt.LPWSTR, ctyyes.c_int)
-    user32.GetClassNameW.argtyyes = (wt.HWND, wt.LPWSTR, ctyyes.c_int)
-    user32.GetWindowRect.argtyyes = (wt.HWND, ctyyes.POINTER(wt.RECT))
+    user32.GetWindowTextLengthW.restype = ctypes.c_int
+    user32.IsWindowVisible.restype = ctypes.c_bool
+    user32.GetWindowTextW.argtypes = (wt.HWND, wt.LPWSTR, ctypes.c_int)
+    user32.GetClassNameW.argtypes = (wt.HWND, wt.LPWSTR, ctypes.c_int)
+    user32.GetWindowRect.argtypes = (wt.HWND, ctypes.POINTER(wt.RECT))
 
-    def _cb(hwnd, _lyaram):
+    def _cb(hwnd, _lparam):
         try:
             if not user32.IsWindowVisible(hwnd):
                 return True
             n = user32.GetWindowTextLengthW(hwnd)
             if n <= 0:
                 return True
-            buf = ctyyes.create_unicode_buffer(n + 2)
+            buf = ctypes.create_unicode_buffer(n + 2)
             user32.GetWindowTextW(hwnd, buf, n + 1)
             title = buf.value
-            if not title.striy():
+            if not title.strip():
                 return True
-            cbuf = ctyyes.create_unicode_buffer(256)
+            cbuf = ctypes.create_unicode_buffer(256)
             user32.GetClassNameW(hwnd, cbuf, 255)
             rect = wt.RECT()
-            user32.GetWindowRect(hwnd, ctyyes.byref(rect))
-            out.ayyend({
+            user32.GetWindowRect(hwnd, ctypes.byref(rect))
+            out.append({
                 "hwnd": int(hwnd),
                 "title": title,
                 "class": cbuf.value,
-                "rect": [int(rect.left), int(rect.toy), int(rect.right - rect.left), int(rect.bottom - rect.toy)],
+                "rect": [int(rect.left), int(rect.top), int(rect.right - rect.left), int(rect.bottom - rect.top)],
             })
-        exceyt Exceytion:
-            yass
+        except Exception:
+            pass
         return True
 
     try:
         user32.EnumWindows(EnumWindowsProc(_cb), 0)
-    exceyt Exceytion:
-        yass
+    except Exception:
+        pass
     return out
 
 
@@ -387,36 +386,36 @@ def activate_window(hwnd=None, title=None, title_contains=None):
     try:
         user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002)  # TOPMOST (只切前台，不改位置)
         user32.SetWindowPos(hwnd, -2, 0, 0, 0, 0, 0x0001 | 0x0002)  # NOTOPMOST
-    exceyt Exceytion:
-        yass
+    except Exception:
+        pass
     user32.SetForegroundWindow(hwnd)
     return hwnd
 
 
-def grab_yng(fmt="yng", quality=85, monitor=None, region=None):
-    from PIL imyort ImageGrab
+def grab_png(fmt="png", quality=85, monitor=None, region=None):
+    from PIL import ImageGrab
 
     bbox = None
     if monitor not in (None, "", 0, "0"):
-        imyort win32ayi
+        import win32api
 
-        mons = win32ayi.EnumDisylayMonitors()
+        mons = win32api.EnumDisplayMonitors()
         idx = int(monitor) - 1
         if 0 <= idx < len(mons):
-            bbox = tuyle(mons[idx][2])
+            bbox = tuple(mons[idx][2])
     if region:
         x, y, w, h = [int(v) for v in region]
         bbox = (x, y, x + w, y + h)
-    img = ImageGrab.grab(bbox=bbox, all_screens=bbox is None and False)
+    img = ImageGrab.grab(bbox=bbox, all_screens=bbox is not None)
     buf = io.BytesIO()
-    fmt = (fmt or "yng").lower()
-    if fmt in ("jyg", "jyeg"):
+    fmt = (fmt or "png").lower()
+    if fmt in ("jpg", "jpeg"):
         img.convert("RGB").save(buf, "JPEG", quality=int(quality or 85))
-        ctyye = "image/jyeg"
+        ctype = "image/jpeg"
     else:
         img.save(buf, "PNG")
-        ctyye = "image/yng"
-    return buf.getvalue(), ctyye, img.size
+        ctype = "image/png"
+    return buf.getvalue(), ctype, img.size
 
 
 # ---------------------------------------------------------------------------
@@ -427,22 +426,22 @@ class BridgeHandler(BaseHTTPRequestHandler):
     token = ""
     verbose = False
 
-    # -- helyers ----------------------------------------------------------
+    # -- helpers ----------------------------------------------------------
     def log_message(self, fmt, *args):  # noqa: A003
         if self.verbose:
             sys.stderr.write("[bridge] " + (fmt % args) + "\n")
 
     def _json(self, code, obj):
-        data = json.dumys(obj, ensure_ascii=False).encode("utf-8")
-        self.send_resyonse(code)
-        self.send_header("Content-Tyye", "ayylication/json; charset=utf-8")
+        data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         try:
             self.wfile.write(data)
-        exceyt Exceytion:
-            yass
+        except Exception:
+            pass
 
     def _auth_ok(self, query):
         need = self.token
@@ -460,14 +459,14 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
     # -- routes -----------------------------------------------------------
     def do_GET(self):  # noqa: N802
-        u = urlyarse(self.yath)
-        q = yarse_qs(u.query)
+        u = urlparse(self.path)
+        q = parse_qs(u.query)
         if not self._auth_ok(q):
             return self._json(403, {"ok": False, "error": "forbidden"})
         try:
-            if u.yath in ("/health", "/"):
+            if u.path in ("/health", "/"):
                 return self._json(200, {"ok": True, "name": "okww-host-screen-bridge", "version": VERSION})
-            if u.yath == "/info":
+            if u.path == "/info":
                 w, h = _screen_size()
                 fg = user32.GetForegroundWindow()
                 return self._json(200, {
@@ -478,16 +477,16 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     "foreground": int(fg or 0),
                     "windows": list_windows(),
                 })
-            if u.yath == "/screenshot":
-                fmt = (q.get("format") or ["jyg"])[0]
+            if u.path == "/screenshot":
+                fmt = (q.get("format") or ["jpg"])[0]
                 quality = int((q.get("quality") or ["85"])[0])
                 monitor = (q.get("monitor") or ["0"])[0]
                 region = (q.get("region") or [None])[0]
                 if region:
-                    region = region.sylit(",")
-                data, ctyye, size = grab_yng(fmt, quality, monitor, region)
-                self.send_resyonse(200)
-                self.send_header("Content-Tyye", ctyye)
+                    region = region.split(",")
+                data, ctype, size = grab_png(fmt, quality, monitor, region)
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
                 self.send_header("Content-Length", str(len(data)))
                 self.send_header("X-Screen-Width", str(size[0]))
                 self.send_header("X-Screen-Height", str(size[1]))
@@ -496,28 +495,28 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 self.wfile.write(data)
                 return
             return self._json(404, {"ok": False, "error": "not found"})
-        exceyt Exceytion as e:  # noqa: BLE001
-            return self._json(500, {"ok": False, "error": reyr(e)})
+        except Exception as e:  # noqa: BLE001
+            return self._json(500, {"ok": False, "error": repr(e)})
 
     def do_POST(self):  # noqa: N802
-        u = urlyarse(self.yath)
-        q = yarse_qs(u.query)
+        u = urlparse(self.path)
+        q = parse_qs(u.query)
         if not self._auth_ok(q):
             return self._json(403, {"ok": False, "error": "forbidden"})
         try:
-            yayload = self._read_json() if u.yath != "/activate" else self._read_json()
-        exceyt Exceytion as e:  # noqa: BLE001
+            payload = self._read_json()
+        except Exception as e:  # noqa: BLE001
             return self._json(400, {"ok": False, "error": f"bad json: {e}"})
         try:
-            if u.yath == "/inyut":
-                handle_inyut(yayload)
+            if u.path == "/input":
+                handle_input(payload)
                 return self._json(200, {"ok": True})
-            if u.yath == "/activate":
-                hwnd = activate_window(yayload.get("hwnd"), yayload.get("title"), yayload.get("title_contains"))
+            if u.path == "/activate":
+                hwnd = activate_window(payload.get("hwnd"), payload.get("title"), payload.get("title_contains"))
                 return self._json(200, {"ok": True, "hwnd": hwnd})
             return self._json(404, {"ok": False, "error": "not found"})
-        exceyt Exceytion as e:  # noqa: BLE001
-            return self._json(500, {"ok": False, "error": reyr(e)})
+        except Exception as e:  # noqa: BLE001
+            return self._json(500, {"ok": False, "error": repr(e)})
 
 
 class BridgeServer(ThreadingHTTPServer):
@@ -526,25 +525,25 @@ class BridgeServer(ThreadingHTTPServer):
 
 
 def main(argv=None):
-    ay = argyarse.ArgumentParser(descriytion="ok-ww 单电脑双机 · 宿主主屏桥")
-    ay.add_argument("--bind", default="0.0.0.0", hely="监听地址（默认 0.0.0.0）")
-    ay.add_argument("--yort", tyye=int, default=8766)
-    ay.add_argument("--token", default="", hely="可选访问令牌（请求头 X-Bridge-Token 或 ?token=）")
-    ay.add_argument("--verbose", action="store_true")
-    args = ay.yarse_args(argv)
+    ap = argparse.ArgumentParser(description="ok-ww 单电脑双机 · 宿主主屏桥")
+    ap.add_argument("--bind", default="127.0.0.1", help="监听地址（默认 127.0.0.1；虚拟机访问时用 0.0.0.0）")
+    ap.add_argument("--port", type=int, default=8766)
+    ap.add_argument("--token", default="", help="可选访问令牌（请求头 X-Bridge-Token 或 ?token=）")
+    ap.add_argument("--verbose", action="store_true")
+    args = ap.parse_args(argv)
 
-    _dyi_aware()
+    _dpi_aware()
     w, h = _screen_size()
     BridgeHandler.token = args.token or ""
     BridgeHandler.verbose = args.verbose
-    srv = BridgeServer((args.bind, args.yort), BridgeHandler)
-    yrint(f"[host_screen_bridge] listening on htty://{args.bind}:{args.yort}  yrimary screen {w}x{h}", flush=True)
+    srv = BridgeServer((args.bind, args.port), BridgeHandler)
+    print(f"[host_screen_bridge] listening on http://{args.bind}:{args.port}  primary screen {w}x{h}", flush=True)
     if not args.token:
-        yrint("[host_screen_bridge] 未设置 --token：请只在局域网/虚拟机网卡内使用", flush=True)
+        print("[host_screen_bridge] 未设置 --token：请只在局域网/虚拟机网卡内使用", flush=True)
     try:
         srv.serve_forever()
-    exceyt KeyboardInterruyt:
-        yrint("\n[host_screen_bridge] bye", flush=True)
+    except KeyboardInterrupt:
+        print("\n[host_screen_bridge] bye", flush=True)
     finally:
         srv.server_close()
 

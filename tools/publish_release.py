@@ -36,6 +36,7 @@ RELEASES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 
 # git tag -> (release 标题, 目标 commit)
 PLAN = [
+    ('v1.10.37', 'v1.10.37 · 修复单电脑双机宿主屏幕桥损坏（v1.10.32–v1.10.36 成品包里的 host_screen_bridge.py 被 p→y 破坏）+ 宿主本机 ok web / 屏幕桥端到端验证（附 v1.10.36→v1.10.37 手动增量包） / Fix the corrupted single-PC dual-machine host screen bridge in v1.10.32–v1.10.36 packages and verify ok web + screen bridge end to end (manual v1.10.36→v1.10.37 delta zip)', 'HEAD'),
     ('v1.10.36', 'v1.10.36 · 增量更新跨盘 WinError 17 修复 + 重启降级（WinError 5）+ 4C 结束文字强制脱战、拾取白线裁剪 OCR、拾取后强制 ESC→重新挑战（附 v1.10.35→v1.10.36 手动增量包） / Fix cross-drive incremental updates (WinError 17/5), exit 4C combat on end-of-challenge text, crop-OCR pickup after two white lines, and always ESC→rechallenge after pickup (manual v1.10.35→v1.10.36 delta zip)', 'HEAD'),
     ('v1.10.35', 'v1.10.35 · 拾取 OCR 反色兜底 + 移动画面稳定等待（云鸣潮 OCR 优化；附 v1.10.34→v1.10.35 手动增量包） / Inverted-OCR fallback for pickup text and stable-frame wait before phone-mirror OCR; ship v1.10.34→v1.10.35 manual delta zip', 'HEAD'),
 ('v1.10.34', 'v1.10.34 · 修复 v1.10.31–v1.10.33 整包解压后启动闪退（成品 python 补齐 opencc 等运行库 + CultivationTask 对 opencc 做可选依赖兜底；附 v1.10.33→v1.10.34 手动增量包） / Fix silent startup crash of the v1.10.31–v1.10.33 full packages (install missing opencc/babel/polib runtime packages into the bundled Python, make opencc optional in CultivationTask, ship manual delta zip)', 'HEAD'),
@@ -158,6 +159,10 @@ PLAN = [
 # tag -> [(本地文件, 附件显示名)]; 只在发布时上传, 同名附件已存在会先删后传(幂等)。
 # 路径相对仓库根目录, 允许 ../ 指到仓库外(成品包不放进 git)。
 ASSETS = {
+    'v1.10.37': [
+        ('../_pkg/ok-ww-custom-v1.10.37-full.7z', 'ok-ww-custom-v1.10.37-full.7z'),
+        ('dist/update-manifest.json', 'update-manifest.json'),
+    ],
     'v1.10.36': [
         ('../_pkg/ok-ww-custom-v1.10.36-full.7z', 'ok-ww-custom-v1.10.36-full.7z'),
         ('dist/update-manifest.json', 'update-manifest.json'),
@@ -495,7 +500,7 @@ def incremental_section(tag, prev_tag, asset_name):
   - **v1.10.36 及以上**：安装盘与暂存同盘（`working` 同级 `update_stage`），跨盘也走复制+原子替换，可正常在线增量。
   - **v1.10.24–v1.10.35**：只有安装目录与 `%APPDATA%` 在**同一个盘**时旧更新器才能在线升到本版；
     装在 D 盘/其他盘而 `%APPDATA%` 在 C 盘的用户，旧版更新器换文件会报 **WinError 17** 并回滚，
-    请用下方手动增量包或完整包更新一次到 v1.10.36（之后在线增量就正常了）。
+    请用下方手动增量包或完整包更新一次到 v1.10.36 或更高（之后在线增量就正常了）。
   - **v1.10.31–v1.10.33** 整包缺少运行库（opencc）会启动闪退，请直接下载 v1.10.34+ 完整包
     （v1.10.34/35/36 已补齐 opencc 并做启动冒烟）。
   - **低于 v1.10.24**：先用完整包更新到 v1.10.24 或更高一次，之后每版都能走增量。
