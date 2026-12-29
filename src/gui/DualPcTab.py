@@ -1,8 +1,8 @@
 """单电脑双机（实验性）桌面端设置与操作页。
 
-把「宿主启动屏幕桥 → 虚拟机填地址/令牌并测试 → 启动 Web 控制台 → 浏览器跑任务」
-四步做成完整界面，并内嵌常见问题排查。宿主桥可直接在本进程内启动/停止，
-不需要手写 JSON 或手动敲命令行。
+把「启动独立被控端/屏幕桥 → 虚拟机填地址/令牌并测试 → 启动 Web 控制台 → 浏览器跑任务」
+四步做成完整界面，并内嵌常见问题排查。被控端（宿主屏幕桥）是独立的
+host_bridge/okww_host_bridge.py 子进程，不在 ok-ww 进程内运行，也不会随 ok-ww 退出而停止。
 """
 from __future__ import annotations
 
@@ -73,9 +73,9 @@ class DualPcTab(CustomTab):
         self.addLayout(header)
 
         intro = Label(
-            '同一台电脑上开一台虚拟机：宿主机真正打开游戏并运行「宿主屏幕桥」，'
-            '虚拟机里跑 ok-ww 的无界面 core + Web 控制台。按下面 4 步配置即可，'
-            '不需要手写 JSON。', 'secondary', self, word_wrap=True)
+            '同一台电脑上开一台虚拟机：宿主机真正打开游戏并运行「独立被控端（屏幕桥）」，'
+            '虚拟机里跑 ok-ww 的无界面 core + Web 控制台。被控端是独立进程，不在 ok-ww 进程里运行，'
+            '关闭 ok-ww 也不会停止它。按下面 4 步配置即可，不需要手写 JSON。', 'secondary', self, word_wrap=True)
         self.add_widget(intro)
 
         self._build_status_section()
@@ -86,9 +86,6 @@ class DualPcTab(CustomTab):
         self._build_help_section()
 
         self.probe_done.connect(self._on_probe_done)
-        app = QApplication.instance()
-        if app is not None:
-            app.aboutToQuit.connect(self._stop_bridge_on_quit)
         self.reload_from_disk()
         self._refresh_bridge_view()
 
@@ -111,37 +108,36 @@ class DualPcTab(CustomTab):
         self.add_widget(self.status_group)
 
     def _build_host_section(self):
-        self.host_group = SettingGroup('第 1 步 · 在宿主机启动屏幕桥（开游戏的那台电脑）', self)
+        self.host_group = SettingGroup('第 1 步 · 启动独立被控端（屏幕桥，开游戏的那台电脑）', self)
 
         self.bind_edit = _make_edit(dpc.DEFAULT_BRIDGE_BIND, '0.0.0.0', 180)
         self.host_group.add_row(SettingRow(
             '监听地址',
-            '默认 0.0.0.0，允许虚拟机访问；只在本机测试可填 127.0.0.1。',
-            self.bind_edit))
+            '默认 0.0.0.0，允许虚拟机访问；只在本机测试可填 127.0.0.1。', self.bind_edit))
 
         self.bridge_port_spin = _make_spin(dpc.DEFAULT_BRIDGE_PORT, 1, 65535, 130)
         self.host_group.add_row(SettingRow(
-            '桥端口', '默认 8766；若被占用可换一个，虚拟机里填同样的端口。', self.bridge_port_spin))
+            '被控端端口', '默认 8766；若被占用可换一个，虚拟机里填同样的端口。', self.bridge_port_spin))
 
-        self.bridge_token_edit = _make_edit('', '留空则仅限可信局域网', 210)
-        gen_bridge = Button('生成', 'refresh', size='small', parent=self)
-        gen_bridge.clicked.connect(lambda: self.bridge_token_edit.setText(dpc.generate_token()))
+        self.bridge_token_edit = _make_edit('', '对外监听必填，可点「生成」', 210)
+        self.gen_bridge_btn = Button('生成', 'refresh', size='small', parent=self)
+        self.gen_bridge_btn.clicked.connect(lambda: self.bridge_token_edit.setText(dpc.generate_token()))
         token_ctl = QWidget(self)
         token_row = QHBoxLayout(token_ctl)
         token_row.setContentsMargins(0, 0, 0, 0)
         token_row.setSpacing(6)
         token_row.addWidget(self.bridge_token_edit)
-        token_row.addWidget(gen_bridge)
+        token_row.addWidget(self.gen_bridge_btn)
         token_row.addStretch(1)
         token_ctl.setFixedWidth(320)
         self.host_group.add_row(SettingRow(
             '访问令牌',
-            '宿主和虚拟机必须填同一个令牌；设置后所有请求（包括 /health）都要校验。',
+            '监听 0.0.0.0 或局域网地址时必填；留空只能监听 127.0.0.1。宿主和虚拟机必须填同一个令牌。',
             token_ctl))
 
         self.bridge_pill = Pill('未启动', 'neutral', self)
         self.bridge_row = self.host_group.add_row(SettingRow(
-            '本机屏幕桥状态', '', self.bridge_pill))
+            '独立被控端状态', '', self.bridge_pill))
         self.bridge_state_desc = self.bridge_row.description_label
         self.bridge_state_desc.setVisible(True)
         self.bridge_state_desc.setMaximumWidth(560)
@@ -149,10 +145,10 @@ class DualPcTab(CustomTab):
 
         self.bridge_actions = QHBoxLayout()
         self.bridge_actions.setSpacing(8)
-        self.bridge_start_btn = Button('启动屏幕桥', 'play', 'primary', parent=self)
-        self.bridge_stop_btn = Button('停止屏幕桥', 'stop', 'secondary', parent=self)
+        self.bridge_start_btn = Button('启动被控端', 'play', 'primary', parent=self)
+        self.bridge_stop_btn = Button('停止被控端', 'stop', 'secondary', parent=self)
         self.bridge_stop_btn.setEnabled(False)
-        self.copy_bridge_cmd_btn = Button('复制命令行', 'share', 'subtle', parent=self)
+        self.copy_bridge_cmd_btn = Button('复制独立启动命令', 'share', 'subtle', parent=self)
         self.copy_bridge_info_btn = Button('复制连接信息', 'share', 'subtle', parent=self)
         self.bridge_start_btn.clicked.connect(self.start_bridge)
         self.bridge_stop_btn.clicked.connect(self.stop_bridge)
@@ -166,7 +162,8 @@ class DualPcTab(CustomTab):
         self.addLayout(self.bridge_actions)
 
         self.bridge_detail = Label(
-            '点「启动屏幕桥」后把生成的地址和令牌填到虚拟机；'
+            '点「启动被控端」会以独立进程启动 host_bridge\\okww_host_bridge.py（不在 ok-ww 进程内），'
+            '关闭 ok-ww 后仍会继续运行；需要停止时点「停止被控端」。'
             '运行任务时游戏窗口必须保持在宿主机最前台，且不要动宿主的键盘鼠标。',
             'secondary', self, word_wrap=True)
         self.add_widget(self.bridge_detail)
@@ -292,9 +289,16 @@ class DualPcTab(CustomTab):
         group = SettingGroup('常见问题排查', self)
         items = [
             ('版本要求',
-             '请使用 v1.10.38 及以上版本；旧版安装包里的屏幕桥脚本被损坏，且没有完整的双机设置界面。'),
+             '请使用 v1.10.39 及以上版本；被控端已拆成独立进程，不再在 ok-ww 进程内运行，也不随 ok-ww 退出。'),
+            ('关闭 ok-ww 后屏幕桥会停吗',
+             '不会。被控端是独立进程；需在双机页签点「停止被控端」，或使用 host_bridge 目录里的停止脚本/'
+             'okww_host_bridge.py --stop。'),
+            ('被控端是否还在 ok-ww 进程里',
+             '不是。点「启动被控端」启动的是 host_bridge\\okww_host_bridge.py 独立子进程，界面会显示单独 PID；'
+             '也可以把 host_bridge 目录单独拷到被控机运行「启动-宿主屏幕桥.cmd」。'),
             ('测试连接返回 403 / 令牌不匹配',
-             '确认宿主机「访问令牌」和虚拟机「访问令牌」完全一致（不要多带空格）；设置令牌后连 /health 也会校验。'),
+             '确认宿主机「访问令牌」和虚拟机「访问令牌」完全一致（不要多带空格）；监听对外地址时令牌必填，'
+             '设置令牌后连 /health 也会校验。'),
             ('连接超时 / 无法连接',
              '确认宿主桥监听了 0.0.0.0、Windows 防火墙放行了 8766 端口、虚拟机网络为 NAT 或桥接；'
              'VMware NAT 下宿主地址通常是 VMnet8 网卡的 IPv4，可在宿主机 ipconfig 查看。'),
@@ -407,21 +411,21 @@ class DualPcTab(CustomTab):
         bind = self.bind_edit.text().strip() or dpc.DEFAULT_BRIDGE_BIND
         port = int(self.bridge_port_spin.value())
         token = self.bridge_token_edit.text().strip()
-        cmd = f'python ok\\dualpc\\host_screen_bridge.py --bind {bind} --port {port}'
+        cmd = f'python host_bridge\\okww_host_bridge.py --bind {bind} --port {port}'
         if token:
-            cmd += f' --token {token}'
+            cmd = f'set "OKWW_BRIDGE_TOKEN={token}" && ' + cmd
         return cmd
 
     def _copy_bridge_command(self):
         QApplication.clipboard().setText(self._bridge_command_line())
-        self._toast('已复制屏幕桥启动命令，可在宿主机 cmd（working 目录）里运行。', '已复制')
+        self._toast('已复制独立被控端启动命令（在宿主机 working 目录 cmd 里运行，不需要启动 ok-ww）。', '已复制')
 
     def _copy_bridge_info(self):
         status = self._runtime.status()
         urls = status.get('urls') or dpc.bridge_urls(
             self.bind_edit.text().strip() or dpc.DEFAULT_BRIDGE_BIND,
             int(self.bridge_port_spin.value()))
-        token = self.bridge_token_edit.text().strip()
+        token = (status.get('token') if status.get('running') else '') or self.bridge_token_edit.text().strip()
         lines = ['宿主桥地址: ' + (urls[0] if urls else ''),
                  '访问令牌: ' + (token or '（未设置）')]
         QApplication.clipboard().setText('\n'.join(lines))
@@ -432,48 +436,67 @@ class DualPcTab(CustomTab):
             bind = self.bind_edit.text().strip() or dpc.DEFAULT_BRIDGE_BIND
             port = int(self.bridge_port_spin.value())
             token = self.bridge_token_edit.text().strip()
-            self._runtime.start(bind, port, token)
+            if bind not in ('127.0.0.1', 'localhost', '::1', '[::1]') and not token:
+                token = dpc.generate_token()
+                self.bridge_token_edit.setText(token)
+                self._toast('监听对外地址必须设置访问令牌，已自动生成，请把它填到虚拟机。', '已生成访问令牌')
+            status = self._runtime.start(bind, port, token)
+            self._refresh_bridge_view()
+            self._toast(
+                f'独立被控端已启动（PID {status.get("pid")}），关闭 ok-ww 不会停止它。'
+                '运行任务时请让游戏窗口保持在宿主机最前台。', '被控端已启动')
         except Exception as e:  # noqa: BLE001
             self._refresh_bridge_view()
-            self._toast(f'启动屏幕桥失败：{e}', '启动失败', danger=True)
-            return
-        self._refresh_bridge_view()
-        self._toast('屏幕桥已启动。运行任务时请让游戏窗口保持在宿主机最前台。', '屏幕桥已启动')
+            self._toast(f'启动独立被控端失败：{e}', '启动失败', danger=True)
 
     def stop_bridge(self):
-        self._runtime.stop()
-        self._refresh_bridge_view()
-        self._toast('屏幕桥已停止。', '已停止')
-
-    def _stop_bridge_on_quit(self):
         try:
-            self._runtime.stop()
-        except Exception:
-            pass
+            stopped = self._runtime.stop()
+        except Exception as e:  # noqa: BLE001
+            self._refresh_bridge_view()
+            self._toast(f'停止独立被控端失败：{e}', '停止失败', danger=True)
+            return
+        self._refresh_bridge_view()
+        self._toast('独立被控端已停止。' if stopped else '独立被控端本来就没有运行。', '已停止')
 
     def _refresh_bridge_view(self):
         status = self._runtime.status()
-        if status['running']:
-            self.bridge_pill.setText('运行中')
-            self.bridge_pill.set_tone('success')
+        if status.get('running'):
+            healthy = status.get('healthy', True)
+            self.bridge_pill.setText('运行中' if healthy else '异常')
+            self.bridge_pill.set_tone('success' if healthy else 'warning')
             urls = status.get('urls') or []
+            pid = status.get('pid', '-')
+            self.bind_edit.setText(str(status.get('bind') or ''))
+            self.bridge_port_spin.setValue(int(status.get('port') or dpc.DEFAULT_BRIDGE_PORT))
+            self.bridge_token_edit.setText(str(status.get('token') or ''))
             self.bridge_state_desc.setText(
-                f'监听 {status["bind"]}:{status["port"]}'
-                + (f'  ｜  虚拟机可访问：{urls[0]}' if urls else ''))
-            self.bridge_detail.setText(
-                '可用地址：' + '  /  '.join(urls)
-                + '\n把第一个局域网地址和访问令牌填到虚拟机的第 2 步；'
-                  '运行任务期间不要关闭本窗口（或改用「复制命令行」在独立 cmd 里运行），'
-                  '并保持游戏窗口在宿主机最前台。')
+                f'独立进程 PID {pid}  ｜  监听 {status["bind"]}:{status["port"]}'
+                + (f'  ｜  虚拟机可访问：{urls[0]}' if urls else '')
+                + '  ｜  不随 ok-ww 退出')
+            if healthy:
+                self.bridge_detail.setText(
+                    '可用地址：' + '  /  '.join(urls)
+                    + '\n把第一个局域网地址和访问令牌填到虚拟机的第 2 步；被控端运行在独立进程中，'
+                      '现在关闭 ok-ww 或本窗口都不会停止它，需要停止请点「停止被控端」。\n'
+                      '运行任务期间请保持游戏窗口在宿主机最前台，并保持被控端进程存活。'
+                      f'\n日志：{status.get("log_path") or self._runtime.log_path()}')
+            else:
+                self.bridge_detail.setText(
+                    f'独立被控端进程（PID {pid}）仍在，但健康检查失败：{status.get("error") or "未知错误"}\n'
+                    f'可以点「停止被控端」后重新启动；日志：{status.get("log_path") or self._runtime.log_path()}')
             self.bridge_start_btn.setEnabled(False)
             self.bridge_stop_btn.setEnabled(True)
         else:
             self.bridge_pill.setText('未启动')
             self.bridge_pill.set_tone('neutral')
-            self.bridge_state_desc.setText('尚未在本进程启动屏幕桥')
+            self.bridge_state_desc.setText('独立被控端未运行（不在 ok-ww 进程内）')
             self.bridge_detail.setText(
-                '点「启动屏幕桥」后把生成的地址和令牌填到虚拟机；'
-                '运行任务时游戏窗口必须保持在宿主机最前台，且不要动宿主的键盘鼠标。')
+                '点「启动被控端」会以独立进程启动 host_bridge\\okww_host_bridge.py，'
+                '界面会显示单独的 PID；关闭 ok-ww 后它仍会继续运行，需要停止时点「停止被控端」。'
+                '\n也可以把 host_bridge 目录单独拷到被控机，双击「启动-宿主屏幕桥.cmd」完全脱离 ok-ww 运行。'
+                '\n启动后把生成的地址和令牌填到虚拟机；运行任务时游戏窗口必须保持在宿主机最前台，'
+                '且不要动宿主的键盘鼠标。')
             self.bridge_start_btn.setEnabled(True)
             self.bridge_stop_btn.setEnabled(False)
 

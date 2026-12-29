@@ -36,6 +36,7 @@ RELEASES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 
 # git tag -> (release 标题, 目标 commit)
 PLAN = [
+    ('v1.10.39', 'v1.10.39 · 被控端（宿主屏幕桥）拆成独立进程 + 安全加固（不再跑在 ok-ww 进程里，关闭 ok-ww 不中断；附 v1.10.38→v1.10.39 手动增量包） / Standalone controlled-side host bridge process + security hardening (no longer running inside ok-ww; survives ok-ww exit; manual v1.10.38→v1.10.39 delta zip)', 'HEAD'),
     ('v1.10.38', 'v1.10.38 · 单电脑双机完整 UI 与操作全流程教程 + 修复工坊离线代码包缺失（桌面「双机模式」页签 + Web 控制台内嵌设置/预览/教程；附 v1.10.37→v1.10.38 手动增量包） / Full UI and guided workflow for single-PC dual-machine mode + restore missing offline workshop archives (desktop tab + Web console settings/preview/tutorial, manual v1.10.37→v1.10.38 delta zip)', 'HEAD'),
     ('v1.10.37', 'v1.10.37 · 修复单电脑双机宿主屏幕桥损坏（v1.10.32–v1.10.36 成品包里的 host_screen_bridge.py 被 p→y 破坏）+ 宿主本机 ok web / 屏幕桥端到端验证（附 v1.10.36→v1.10.37 手动增量包） / Fix the corrupted single-PC dual-machine host screen bridge in v1.10.32–v1.10.36 packages and verify ok web + screen bridge end to end (manual v1.10.36→v1.10.37 delta zip)', 'HEAD'),
     ('v1.10.36', 'v1.10.36 · 增量更新跨盘 WinError 17 修复 + 重启降级（WinError 5）+ 4C 结束文字强制脱战、拾取白线裁剪 OCR、拾取后强制 ESC→重新挑战（附 v1.10.35→v1.10.36 手动增量包） / Fix cross-drive incremental updates (WinError 17/5), exit 4C combat on end-of-challenge text, crop-OCR pickup after two white lines, and always ESC→rechallenge after pickup (manual v1.10.35→v1.10.36 delta zip)', 'HEAD'),
@@ -160,6 +161,10 @@ PLAN = [
 # tag -> [(本地文件, 附件显示名)]; 只在发布时上传, 同名附件已存在会先删后传(幂等)。
 # 路径相对仓库根目录, 允许 ../ 指到仓库外(成品包不放进 git)。
 ASSETS = {
+    'v1.10.39': [
+        ('../_pkg/ok-ww-custom-v1.10.39-full.7z', 'ok-ww-custom-v1.10.39-full.7z'),
+        ('dist/update-manifest.json', 'update-manifest.json'),
+    ],
     'v1.10.38': [
         ('../_pkg/ok-ww-custom-v1.10.38-full.7z', 'ok-ww-custom-v1.10.38-full.7z'),
         ('dist/update-manifest.json', 'update-manifest.json'),
@@ -502,13 +507,14 @@ def incremental_section(tag, prev_tag, asset_name):
 ## 增量更新 / Incremental update
 
 - **可直接在线增量的底包 / Base versions**:
-  - **v1.10.37 及以上**：可直接在线增量到本版（屏幕桥已修复；同盘原子替换，跨盘走复制+原子替换）。
-  - **v1.10.24–v1.10.36**：只有安装目录与 `%APPDATA%` 在**同一个盘**时旧更新器才能在线升到本版；
-    装在 D 盘/其他盘而 `%APPDATA%` 在 C 盘的用户，旧版更新器换文件会报 **WinError 17** 并回滚，
-    请用下方手动增量包或完整包更新一次到 v1.10.37 或更高（之后在线增量就正常了）。
-  - **v1.10.31–v1.10.33** 整包缺少运行库（opencc）会启动闪退，请直接下载 v1.10.34+ 完整包
+  - **v1.10.38 及以上**：可直接在线增量到本版（v1.10.39 起被控端为独立进程，关闭 ok-ww 不再停止；换文件同盘原子替换，跨盘走复制+原子替换）。
+  - **v1.10.37**：请先在线升到 v1.10.38，或用本版完整包更新一次；不要直接套用手动增量包（只相对 v1.10.38）。
+  - **v1.10.24–v1.10.36**：只有安装目录与 `%APPDATA%` 在**同一个盘**时旧更新器才能在线升到 v1.10.37+，
+    再升到 v1.10.38 / 本版；跨盘旧更新器换文件会报 **WinError 17** 并回滚，请用本版完整包（或先到 v1.10.38）
+    更新一次，之后在线增量就正常了。
+  - **v1.10.31–v1.10.33** 整包缺少运行库（opencc）会启动闪退，请直接下载 v1.10.39 完整包
     （v1.10.34 起已补齐 opencc 并做启动冒烟）；**v1.10.32–v1.10.36** 成品包里的屏幕桥损坏，
-    需先升级到 v1.10.37+。
+    也请直接升到 v1.10.38 或本版完整包。
   - **低于 v1.10.24**：先用完整包更新到 v1.10.24 或更高一次，之后每版都能走增量。
   - 程序会自己挑镜像、逐个文件校验 SHA256，失败会整批回滚；v1.10.36 起换完文件还会再复核落盘哈希，
     重启被作业对象拒绝时自动去掉 BREAKAWAY 标志重试。

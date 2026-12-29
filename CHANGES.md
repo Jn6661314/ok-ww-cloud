@@ -9,6 +9,17 @@
 
 ---
 
+## 2026-12-29 v1.10.39：被控端（宿主屏幕桥）拆成独立进程 + 安全加固
+
+- **不再跑在 ok-ww 进程内**：新增 `working/host_bridge/` 独立被控端目录（`okww_host_bridge.py` + 启动/停止脚本 + README），不导入 ok-ww 代码，只依赖标准库 + Pillow；可整个目录拷到被控机脱离 ok-ww 运行。`BridgeRuntime` 改为 `DETACHED_PROCESS + CREATE_NEW_PROCESS_GROUP` 启动独立子进程，状态写入 `configs/host_bridge_runtime.json`，通过 `/health` 校验 PID、`/shutdown` 鉴权停止；关闭 ok-ww 不再停掉被控端。旧 `ok/dualpc/host_screen_bridge.py` 仅保留兼容转发。
+- **安全加固**：监听非回环地址强制访问令牌（独立脚本自动生成到 `host_bridge/bridge_token.txt`，UI 必填或启动时自动生成）；所有接口（含 `/health`、`/shutdown`）令牌校验改为 `hmac.compare_digest`；请求体限制 256 KiB；日志不记录查询参数，避免 `?token=` 进日志；新增 `--stop` 与停止脚本。
+- **桌面端「双机模式」页签**：按钮改为「启动被控端 / 停止被控端 / 复制独立启动命令」，显示独立 PID 与「不随 ok-ww 退出」，可识别外部已启动实例；退出 ok-ww 不再触发停止；复制命令改用 `OKWW_BRIDGE_TOKEN` 环境变量。
+- **文档/Web 教程**：`docs/dualpc-single-pc.md` 与 `ok/web/index.html` 全量更新独立被控端流程、脱离 ok-ww 的启停方式、FAQ 与安全说明。
+- **测试**：`TestDualPcUi` 23 项通过（含父进程退出后子进程仍存活、后续 `/shutdown` 可停止、桌面 UI 自动生成令牌）；`TestV11037Fixes` 7 项通过（含独立脚本不导入 ok、`/shutdown` 鉴权、令牌生成/复用）。
+- **底包说明**：v1.10.38 及以上可直接在线增量（手动增量包 `v1.10.39-update-from-v1.10.38.zip` 以 v1.10.38 为底包）；v1.10.37 先升到 v1.10.38 或用完整包；v1.10.24–v1.10.36 跨盘/v1.10.31–33、v1.10.32–36、v1.10.23 及更早用完整包更新一次。
+
+---
+
 ## 2026-12-29 v1.10.38：单电脑双机完整 UI 与操作全流程教程 + 修复工坊离线种子缺失
 
 - **工坊显示错误 / 用不了（根因修复）**：v1.10.30 起打包脚本漏掉了「把完整 `workshop_cache` 铺进成品包」这一步，`.gitignore` 又忽略了 `workshop_cache/codes/`，成品包缺 94 个角色代码 zip，`workshop_seed.py` 也读不到顶层 `working/workshop_cache`。本次把 94 个代码 zip 纳入版本库，打包时铺满 `working/workshop_cache`、`working/configs/workshop_cache`、`repo/configs/workshop_cache` 三处并断言 185 文件/94 codes，`workshop_seed.py` 增加顶层 `working/workshop_cache` 回退；旧用户增量更新即可同步顶层种子。

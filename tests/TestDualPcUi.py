@@ -11,7 +11,10 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import base64
 import json
+import os
 import socket
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -155,12 +158,36 @@ class DualPcConfigTest(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == 'win32', 'host screen bridge uses Win32 SendInput')
 class BridgeRuntimeTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.cfg = Path(self.temp.name) / 'configs' / 'dualpc.json'
+        self.state_path = self.cfg.parent / 'host_bridge_runtime.json'
+        self.env = patch.dict(os.environ, {'OKWW_DUALPC_CONFIG': str(self.cfg)})
+        self.env.start()
+
+    def tearDown(self):
+        self.env.stop()
+        self.temp.cleanup()
+
     def test_start_probe_wrong_token_and_stop(self):
         rt = BridgeRuntime()
         status = rt.start('127.0.0.1', 0, 'tok')
         try:
             self.assertTrue(status['running'])
+            self.assertTrue(status['healthy'])
+            self.assertTrue(status['standalone'])
+            self.assertNotEqual(status['pid'], os.getpid())
+            self.assertTrue(self.state_path.is_file())
             url = status['urls'][0]
+            health = dpc.check_bridge_health(url, token='tok')
+            self.assertTrue(health['ok'], health)
+            self.assertEqual(health['pid'], status['pid'])
+            self.assertTrue(health.get('standalone'))
+            # 另一个管理器实例（模拟 ok-ww 重启后）也能看到并接管已在运行的外置进程
+            rt2 = BridgeRuntime()
+            st2 = rt2.status()
+            self.assertTrue(st2['running'])
+            self.assertEqual(st2['pid'], status['pid'])
             ok = dpc.probe_bridge(url, token='tok', timeout=3)
             self.assertTrue(ok['ok'], ok)
             self.assertGreater(ok['screen']['width'], 0)
@@ -177,6 +204,50 @@ class BridgeRuntimeTest(unittest.TestCase):
         finally:
             rt.stop()
         self.assertFalse(rt.running)
+        self.assertFalse(self.state_path.exists())
+
+    def test_non_loopback_requires_token(self):
+        with self.assertRaises(ValueError):
+            BridgeRuntime().start('0.0.0.0', _free_port(), '')
+        self.assertFalse(self.state_path.exists())
+
+    def test_child_process_survives_launcher_exit_and_can_be_stopped_later(self):
+        port = _free_port()
+        pid_file = Path(self.temp.name) / 'started_pid.txt'
+        code = (
+            'import sys\n'
+            f'sys.path.insert(0, {str(Path(_WORK))!r})\n'
+            'from ok.dualpc.bridge_runtime import BridgeRuntime\n'
+            f"s = BridgeRuntime().start('127.0.0.1', {port}, 'survtok')\n"
+            f"open({str(pid_file)!r}, 'w', encoding='utf-8').write(str(s['pid']))\n"
+        )
+        res = subprocess.run(
+            [sys.executable, '-c', code], cwd=_WORK, env=os.environ.copy(),
+            capture_output=True, text=True, timeout=30)
+        self.assertEqual(res.returncode, 0, res.stdout + '\n' + res.stderr)
+        child_pid = int(pid_file.read_text(encoding='utf-8').strip())
+        self.assertNotEqual(child_pid, os.getpid())
+        rt = BridgeRuntime()
+        try:
+            st = rt.status()
+            self.assertTrue(st['running'], st)
+            self.assertEqual(st['pid'], child_pid)
+            health = dpc.check_bridge_health(f'http://127.0.0.1:{port}', token='survtok')
+            self.assertTrue(health['ok'], health)
+            self.assertEqual(health['pid'], child_pid)
+            # 启动它的父进程（模拟 ok-ww）已经退出，但被控端仍在运行
+            self.assertTrue(rt.stop())
+            self.assertFalse(rt.running)
+            self.assertFalse(self.state_path.exists())
+            self.assertFalse(dpc.check_bridge_health(
+                f'http://127.0.0.1:{port}', token='survtok', timeout=0.4)['ok'])
+        finally:
+            if rt.status().get('running'):
+                try:
+                    rt.stop()
+                except Exception:
+                    subprocess.run(['taskkill', '/PID', str(child_pid), '/F'],
+                                   capture_output=True, timeout=5)
 
 
 class WebServerDualPcTest(unittest.TestCase):
@@ -219,7 +290,8 @@ class WebServerDualPcTest(unittest.TestCase):
     def test_index_contains_setup_and_tutorial(self):
         status, html = self._get('/')
         self.assertEqual(status, 200)
-        for marker in ('单电脑双机设置', '完整操作流程', '测试连接并预览', '常见问题排查'):
+        for marker in ('单电脑双机设置', '完整操作流程', '测试连接并预览', '常见问题排查',
+                       '独立被控端', 'host_bridge'):
             self.assertIn(marker, html)
 
     def test_state_exposes_dualpc_and_requires_token(self):
@@ -282,7 +354,36 @@ class DualPcTabTest(unittest.TestCase):
             self.assertEqual(tab.bridge_port_spin.value(), 8766)
             self.assertEqual(tab.web_port_spin.value(), 8800)
             self.assertEqual(tab.bridge_pill.text(), '未启动')
-            self.assertIn('host_screen_bridge.py', tab._bridge_command_line())
+            self.assertIn('host_bridge\\okww_host_bridge.py', tab._bridge_command_line())
+            self.assertIn('独立进程', tab.bridge_detail.text())
+            tab.bind_edit.setText('0.0.0.0')
+            tab.bridge_token_edit.setText('abc')
+            cmd = tab._bridge_command_line()
+            self.assertIn('OKWW_BRIDGE_TOKEN=abc', cmd)
+            self.assertNotIn('host_screen_bridge', cmd)
+        finally:
+            tab.deleteLater()
+
+    def test_start_bridge_auto_generates_token_for_non_loopback(self):
+        tab = DualPcTab()
+        try:
+            tab.bind_edit.setText('0.0.0.0')
+            tab.bridge_token_edit.setText('')
+            fake_start = {
+                'running': True, 'healthy': True, 'bind': '0.0.0.0',
+                'port': 8766, 'token': 'generated-token', 'pid': 43210,
+                'urls': ['http://192.168.1.2:8766'], 'standalone': True,
+            }
+            with patch.object(tab, '_toast'), \
+                    patch.object(tab._runtime, 'start', return_value=fake_start) as start, \
+                    patch.object(tab._runtime, 'status', return_value={
+                        'running': False, 'bind': '', 'port': 0, 'token': '', 'urls': []}):
+                tab.start_bridge()
+            start.assert_called_once()
+            args = start.call_args.args
+            self.assertEqual(args[0], '0.0.0.0')
+            self.assertTrue(args[2])
+            self.assertEqual(tab.bridge_token_edit.text(), args[2])
         finally:
             tab.deleteLater()
 
@@ -366,13 +467,24 @@ class DualPcTabTest(unittest.TestCase):
             self.assertEqual(tab.bridge_pill.text(), '运行中')
             self.assertFalse(tab.bridge_start_btn.isEnabled())
             self.assertTrue(tab.bridge_stop_btn.isEnabled())
-            url = tab._runtime.status()['urls'][0]
+            st = tab._runtime.status()
+            self.assertNotEqual(st['pid'], os.getpid())
+            self.assertIn('独立进程 PID', tab.bridge_state_desc.text())
+            self.assertIn('不随 ok-ww 退出', tab.bridge_state_desc.text())
+            url = st['urls'][0]
             self.assertTrue(dpc.probe_bridge(url, token='btok')['ok'])
+            # 换一个管理器实例（模拟 ok-ww 重启/退出桌面页）仍能看到同一个独立进程
+            self.assertTrue(BridgeRuntime().running)
             with patch.object(tab, '_toast'):
                 tab.stop_bridge()
             self.assertFalse(tab._runtime.running)
             self.assertEqual(tab.bridge_pill.text(), '未启动')
         finally:
+            try:
+                if tab._runtime.running:
+                    tab._runtime.stop()
+            except Exception:
+                pass
             tab.deleteLater()
 
     def test_launch_web_console_saves_and_opens_script(self):

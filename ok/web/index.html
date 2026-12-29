@@ -213,7 +213,7 @@
 
 <div class="section" id="tutorial">
   <h3>单电脑双机 · 完整操作流程</h3>
-  <p class="lead">同一台电脑上开一台虚拟机：宿主机（真正开游戏的机器）跑屏幕桥，虚拟机跑 ok-ww 的 core + Web 控制台。下面按顺序做即可。</p>
+  <p class="lead">同一台电脑上开一台虚拟机：宿主机（真正开游戏的机器）运行独立的「被控端（屏幕桥）」进程，虚拟机跑 ok-ww 的 core + Web 控制台。被控端不在 ok-ww 进程里运行，关闭 ok-ww 也不会停掉它。下面按顺序做即可。</p>
   <div class="grid2">
     <section class="card">
       <h2>从零开始：5 步跑通</h2>
@@ -221,14 +221,16 @@
         <div class="step">
           <div class="num">1</div>
           <div>
-            <h4>宿主机：启动屏幕桥</h4>
-            <p>在开着游戏的宿主机打开 ok-ww，进入「双机模式」页签，第 1 步填好端口和访问令牌，点「启动屏幕桥」。也可以复制命令行到 working 目录的 cmd 运行：</p>
+            <h4>宿主机：启动独立被控端（屏幕桥）</h4>
+            <p>推荐做法：在开着游戏的宿主机打开 ok-ww，进入「双机模式」页签，第 1 步填好端口和访问令牌（监听 0.0.0.0 时令牌必填，可点「生成」），点「启动被控端」。它会在独立的 <code>host_bridge\okww_host_bridge.py</code> 子进程中运行（界面显示单独 PID），关闭 ok-ww 后仍继续运行；要停止时点「停止被控端」。</p>
+            <p>也可以完全脱离 ok-ww：把 <code>working\host_bridge</code> 整个目录拷到被控机（需要 Python 3.9+ 和 Pillow），双击 <code>启动-宿主屏幕桥.cmd</code>，或在 working 目录 cmd 里运行：</p>
             <div class="codeblock">
-              <pre id="code-bridge">python ok\dualpc\host_screen_bridge.py --bind 0.0.0.0 --port 8766 --token 换成你的口令</pre>
+              <pre id="code-bridge">set "OKWW_BRIDGE_TOKEN=换成你的口令" &amp;&amp; python host_bridge\okww_host_bridge.py --bind 0.0.0.0 --port 8766</pre>
               <button class="small" onclick="copyText(document.getElementById('code-bridge').textContent)">复制</button>
             </div>
             <ul>
               <li>默认监听 <code>0.0.0.0:8766</code>；Windows 防火墙弹窗要选「允许访问」。</li>
+              <li>监听 <code>0.0.0.0</code> 或局域网 IP 时必须提供令牌；完全手动启动且未设置令牌时，脚本会自动生成并保存到 <code>host_bridge\bridge_token.txt</code>，同时打印在控制台。</li>
               <li>「双机模式」页里点「复制连接信息」，把地址和令牌发到虚拟机。</li>
               <li>VMware NAT：宿主地址一般是 <code>ipconfig</code> 里 VMnet8 的 IPv4；桥接：用宿主局域网 IP。</li>
             </ul>
@@ -293,13 +295,14 @@
         <summary>常见问题排查</summary>
         <div class="body">
           <table class="kv-table">
-            <tr><td>测试返回 403</td><td>两边访问令牌不一致（注意空格）。设置令牌后连 <code>/health</code> 也会校验。</td></tr>
-            <tr><td>连接超时 / 拒绝</td><td>桥没启动、没监听 <code>0.0.0.0</code>、防火墙拦了 8766，或虚拟机网络与宿主不在同一网段（检查 VMnet8 / 桥接 IP）。</td></tr>
-            <tr><td>有画面但点不动</td><td>宿主游戏窗口没有在最前台，或游戏/桥权限不一致；游戏以管理员运行时桥也用管理员启动，SendInput 操作不了更高权限窗口。</td></tr>
-            <tr><td>画面黑屏 / 锁屏</td><td>屏幕桥抓宿主整块主屏，不是窗口内部画面；宿主不要锁屏、睡眠、关显示器，游戏窗口不要最小化。</td></tr>
+            <tr><td>测试返回 403</td><td>两边访问令牌不一致（注意空格）。监听对外地址时令牌必填；设置令牌后连 <code>/health</code> 也会校验。</td></tr>
+            <tr><td>连接超时 / 拒绝</td><td>被控端没启动、没监听 <code>0.0.0.0</code>、防火墙拦了 8766，或虚拟机网络与宿主不在同一网段（检查 VMnet8 / 桥接 IP）。</td></tr>
+            <tr><td>有画面但点不动</td><td>宿主游戏窗口没有在最前台，或游戏/被控端权限不一致；游戏以管理员运行时被控端也用管理员启动，SendInput 操作不了更高权限窗口。</td></tr>
+            <tr><td>画面黑屏 / 锁屏</td><td>被控端抓宿主整块主屏，不是窗口内部画面；宿主不要锁屏、睡眠、关显示器，游戏窗口不要最小化。</td></tr>
             <tr><td>改了配置没生效</td><td><code>configs/dualpc.json</code> 只在启动时读取：保存后重启 ok-ww / Web 控制台。</td></tr>
             <tr><td>坐标偏 / 尺寸不对</td><td>把「显示器编号」改成宿主游戏所在屏幕（0=主屏，1/2=扩展屏）；避免宿主游戏横跨多块显示器。</td></tr>
-            <tr><td>启动桥报脚本错误</td><td>旧版安装包里的 <code>host_screen_bridge.py</code> 有损坏，请更新到 v1.10.38 及以上。</td></tr>
+            <tr><td>关闭 ok-ww 后还能用吗</td><td>能。被控端是独立进程，不随 ok-ww 退出；要停止时在双机页签点「停止被控端」，或双击 <code>host_bridge\停止-宿主屏幕桥.cmd</code>（适用于命令行启动且令牌保存在 <code>bridge_token.txt</code> 的情况），也可用 <code>okww_host_bridge.py --stop</code>。</td></tr>
+            <tr><td>启动被控端失败</td><td>确认版本为 v1.10.39 及以上且 <code>working\host_bridge\okww_host_bridge.py</code> 存在；日志见 <code>working\logs\host_bridge.log</code>。端口被占用时换一个端口。</td></tr>
             <tr><td>节省资源</td><td>虚拟机只跑 Web 控制台即可；不需要开虚拟机桌面端 ok-ww 窗口（配置完保存后关闭即可）。</td></tr>
           </table>
         </div>
@@ -327,7 +330,7 @@
       <details class="card">
         <summary>接口与安全说明</summary>
         <div class="body">
-          <p>宿主屏幕桥：<code>GET /health</code>、<code>GET /info</code>、<code>GET /screenshot</code>、<code>POST /input</code>、<code>POST /activate</code>。设置令牌后所有请求都要带 <code>X-Bridge-Token</code> 或 <code>?token=</code>。</p>
+          <p>独立被控端（host_bridge）：<code>GET /health</code>、<code>GET /info</code>、<code>GET /screenshot</code>、<code>POST /input</code>、<code>POST /activate</code>、<code>POST /shutdown</code>。设置令牌后所有请求都要带 <code>X-Bridge-Token</code> 或 <code>?token=</code>；非回环监听强制要求令牌，令牌比较使用常量时间校验，请求体上限 256 KiB，<code>/shutdown</code> 同样需要令牌。</p>
           <p>Web 控制台：<code>GET /api/state</code>、<code>GET /api/screenshot.jpg</code>、<code>GET /api/logs</code>、<code>POST /api/start</code>、<code>POST /api/stop</code>、<code>POST /api/pause</code>、<code>POST /api/dualpc/config</code>、<code>POST /api/dualpc/probe</code>。配置了 Web 令牌时需要带 <code>?token=…</code> 或 <code>X-Web-Token</code>。</p>
           <p>该方案只建议在可信局域网/本机虚拟机网络中使用；不要把 8766 / 8800 直接暴露到公网。</p>
         </div>

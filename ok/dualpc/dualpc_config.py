@@ -230,6 +230,27 @@ def _http_error_message(exc, url: str):
     return f'连接宿主桥失败：{exc}'
 
 
+def check_bridge_health(url: str, token: str = '', timeout: float = 1.0) -> dict:
+    """轻量探测宿主桥 /health（用于独立被控端进程状态确认）。"""
+    try:
+        base = validate_url(url)
+    except ValueError as e:
+        return {'ok': False, 'error': str(e)}
+    req = urllib.request.Request(base + '/health', headers=_bridge_headers(token))
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            body = resp.read().decode('utf-8', errors='replace')
+        data = json.loads(body) if body else {}
+        out = {'ok': True, 'url': base}
+        if isinstance(data, dict):
+            out.update(data)
+        return out
+    except urllib.error.HTTPError as e:
+        return {'ok': False, 'error': _http_error_message(e, url), 'code': getattr(e, 'code', None)}
+    except Exception as e:  # noqa: BLE001
+        return {'ok': False, 'error': _http_error_message(e, url)}
+
+
 def probe_bridge(url: str, token: str = '', timeout: float = 3.0,
                  include_preview: bool = False, monitor: int = 0,
                  jpeg_quality: int = 70) -> dict:
