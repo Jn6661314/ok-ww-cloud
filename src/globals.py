@@ -89,6 +89,13 @@ class Globals:
         device_manager = getattr(og, 'device_manager', None)
         if device_manager is None:
             return False
+        before_mirror = False
+        if callable(getattr(device_manager, 'get_preferred_device', None)):
+            try:
+                from src.combat.axis_settings import is_phone_mirror_device
+                before_mirror = is_phone_mirror_device(device_manager.get_preferred_device())
+            except Exception:
+                before_mirror = False
         global_config = getattr(og, 'global_config', None)
         if global_config is None:
             global_config = getattr(device_manager, 'global_config', None)
@@ -106,6 +113,12 @@ class Globals:
         if stream_changed or mirror_changed:
             self._relax_resolution_for_phone_mirror(device_manager)
             self._refresh_device_list(device_manager)
+            if not before_mirror and callable(getattr(device_manager, 'get_preferred_device', None)):
+                try:
+                    from src.combat.axis_settings import schedule_phone_mirror_axis_hint
+                    schedule_phone_mirror_axis_hint(device_manager=device_manager)
+                except Exception as e:
+                    logger.debug(f'schedule phone mirror axis hint failed: {e}')
         return bool(stream_changed or mirror_changed)
 
     @staticmethod
@@ -162,6 +175,24 @@ class Globals:
             logger.debug(f'phone mirror config not available: {e}')
             return False
         try:
+            try:
+                from src.stream_window import stream_window_cloud_mode, stream_window_settings
+                remote_settings = stream_window_settings(global_config)
+                remote_cloud = bool(remote_settings and remote_settings[0]
+                                    and stream_window_cloud_mode(global_config))
+            except Exception:
+                remote_cloud = False
+            if remote_cloud:
+                # 远程串流已切到「云鸣潮 安卓UA」: 以浏览器云游戏窗口为准,
+                # 不能被残留的内置投屏引擎抢占成手机投屏窗口。
+                try:
+                    setter = getattr(device_manager, 'set_phone_mirror_engine', None)
+                    if callable(setter):
+                        setter(None)
+                except Exception as e:
+                    logger.debug(f'phone mirror cloud: 退出内置引擎模式失败({e})')
+                logger.info('云鸣潮安卓UA: 由「远程串流」窗口控制, 不启动内置投屏引擎。')
+                return False
             mode = str(option.get('模式', MODE_ENGINE) or MODE_ENGINE).strip()
             if mode == MODE_DESKTOP:
                 # 桌面端只走「远程串流」那一条链路: 由 _apply_stream_window()

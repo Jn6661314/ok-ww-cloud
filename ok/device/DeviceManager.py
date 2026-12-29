@@ -372,12 +372,15 @@ class DeviceManager:
         self.windows_capture_config['hwnd_class'] = None
         self.windows_capture_config['top_hwnd_class'] = None
         if phone and DesktopPhoneMirrorInteraction is not None:
-            # 桌面投屏窗口里是手机画面: 虽然输入仍走 Pynput 鼠标, 但按键必须
-            # 按手机键位表变成窗口里的点击, 再由 NectarLink 转成手机触点。
+            # 投屏窗口里是手机画面: 虽然输入仍走 Pynput 鼠标, 但按键必须
+            # 按手机键位表变成窗口里的点击, 再由投屏软件/云页面触摸桥转成手机触点。
             # 用普通 PynputInteraction 会让任务走 PC 语义(esc/F2), 正是这次的问题。
             self.win_interaction_class = DesktopPhoneMirrorInteraction
             self.config['interaction'] = 'Pynput'
-            logger.info('NectarLink 桌面投屏: 输入改用手机键位映射(按键 -> 投屏点击)')
+            if cloud:
+                logger.info('云·鸣潮安卓UA: 输入改用手机键位映射/云页面触摸桥')
+            else:
+                logger.info('NectarLink 桌面投屏: 输入改用手机键位映射(按键 -> 投屏点击)')
         elif force_pynput:
             self.win_interaction_class = PynputInteraction
             self.config['interaction'] = 'Pynput'
@@ -798,6 +801,22 @@ class DeviceManager:
                                                                    else self.config.get('selected_hwnd'),
                                                                    top_hwnd_class=self.windows_capture_config.get('top_hwnd_class'))
             if self.stream_window_mode and not hwnd:
+                if getattr(self, 'phone_mirror_cloud', False):
+                    # 云·鸣潮安卓UA 的窗口是浏览器本身, 没开窗口时绝不能退回
+                    # NectarLink 投屏占位设备, 否则下拉和启动流程都会把浏览器
+                    # 云游戏误当成手机投屏窗口。
+                    imei = 'pc_phone_mirror_cloud'
+                    pc_device = {
+                        "address": "", "imei": imei, "device": "windows",
+                        "model": "", "nick": "云·鸣潮 安卓UA(等待浏览器窗口)",
+                        "width": 0, "height": 0, "hwnd": "云鸣潮 安卓UA",
+                        "capture": "windows", "connected": False,
+                        "full_path": self.config.get('pc_full_path') or "",
+                        "real_hwnd": 0, "exe": None,
+                        "phone_mirror": True,
+                    }
+                    self._replace_pc_devices({imei: pc_device})
+                    return None
                 if self.phone_mirror_mode:
                     # 桌面端投屏要像云鸣潮浏览器那样"常驻": 窗口暂时没开也要在
                     # 设备下拉里看得到同一个条目, 否则刷新后 preferred 丢失、
@@ -822,11 +841,16 @@ class DeviceManager:
             if isinstance(exe_list, str):
                 exe_list = [exe_list]
             nick = name or (exe_list[0] if exe_list else "PC")
-            # 桌面端投屏用固定 imei(和云鸣潮的 'browser' 一样常驻), 不能跟着
-            # hwnd 变 —— NectarLink 重启后 hwnd 会换, 设备下拉里就成了另一个设备。
-            imei = ('pc_phone_mirror_desktop'
-                    if self.phone_mirror_mode and self.stream_window_mode
-                    else (f"pc_{hwnd}" if hwnd else "pc"))
+            # 投屏/云游戏窗口用固定 imei(和云鸣潮的 'browser' 一样常驻), 不能跟着
+            # hwnd 变 —— 窗口重启后 hwnd 会换, 设备下拉里就成了另一个设备。
+            # 云·鸣潮安卓UA 是浏览器云游戏, 必须和 NectarLink 桌面投屏分开,
+            # 否则会共用 preferred/占位设备, 切过去还是落在手机投屏窗口上。
+            if getattr(self, 'phone_mirror_cloud', False) and self.stream_window_mode:
+                imei = 'pc_phone_mirror_cloud'
+            elif self.phone_mirror_mode and self.stream_window_mode:
+                imei = 'pc_phone_mirror_desktop'
+            else:
+                imei = f"pc_{hwnd}" if hwnd else "pc"
             pc_device = {"address": "", "imei": imei, "device": "windows",
                          "model": "", "nick": nick, "width": width,
                          "height": height,
@@ -837,9 +861,10 @@ class DeviceManager:
                          "exe": exe_list
                          }
             if self.phone_mirror_mode:
-                # 手机投屏: 窗口里是安卓手机画面, 任务侧按安卓端处理(编队识别/切人等)。
+                # 手机投屏/云鸣潮安卓UA: 窗口里是安卓手机画面, 任务侧按安卓端处理(编队识别/切人等)。
                 pc_device["phone_mirror"] = True
-                if self.stream_window_mode and not getattr(self, 'phone_mirror_engine_mode', False):
+                if (self.stream_window_mode and not getattr(self, 'phone_mirror_cloud', False)
+                        and not getattr(self, 'phone_mirror_engine_mode', False)):
                     pc_device["desktop_exe"] = True
             logger.info(f'update_pc_device pc_device: {pc_device}')
             if full_path and full_path != self.config.get('pc_full_path'):
@@ -893,13 +918,22 @@ class DeviceManager:
         }
 
     def _ensure_preferred_phone_mirror(self):
-        """投屏模式把 preferred 指到投屏伪设备。
+        """投屏模式把 preferred 指到对应的常驻投屏/云窗口设备。
 
         设备刷新会替换 pc_* 条目, devices.json 里上次选的 imei 可能已经不存在;
         preferred 一丢, 任务侧 is_adb() 就退回 PC 分支, 手填的安卓编队不再生效。
         """
         preferred = self.get_preferred_device()
-        if preferred is not None and preferred.get('phone_mirror'):
+        # 三种投屏/云窗口各有自己的常驻 imei; 选错那个 preferred 会让任务在
+        # 桌面端、云·鸣潮安卓UA、内置引擎之间走错设备。
+        if getattr(self, 'phone_mirror_engine_mode', False):
+            wanted = 'pc_phone_mirror'
+        elif getattr(self, 'phone_mirror_cloud', False):
+            wanted = 'pc_phone_mirror_cloud'
+        else:
+            wanted = 'pc_phone_mirror_desktop'
+        if (preferred is not None and preferred.get('phone_mirror')
+                and preferred.get('imei') == wanted):
             return
         # 用户明确切到云游戏后, 后台刷新不能再把他拉回投屏窗口:
         # 打开下拉选「云游戏」→ device_manager.start() → do_refresh() 这条链路
@@ -924,19 +958,21 @@ class DeviceManager:
         candidates = [d for d in self.device_dict.values() if d.get('phone_mirror')]
         if not candidates:
             return
-        # 两种投屏模式各有自己的常驻 imei; 选错那个 preferred 会让任务在
-        # 桌面端模式下走到内置引擎的伪设备(或反过来)。
-        wanted = ('pc_phone_mirror' if getattr(self, 'phone_mirror_engine_mode', False)
-                  else 'pc_phone_mirror_desktop')
-        chosen = next((d for d in candidates if d.get('imei') == wanted), candidates[0])
+        chosen = next((d for d in candidates if d.get('imei') == wanted), None)
+        if chosen is None:
+            if wanted == 'pc_phone_mirror_cloud':
+                return
+            chosen = candidates[0]
         imei = chosen.get('imei')
         if imei and self.config.get('preferred') != imei:
             logger.info(f'手机投屏: 设备列表刷新, preferred 改为 {imei}')
             self.config['preferred'] = imei
 
     def is_desktop_phone_mirror(self, device=None):
-        """是否是抓 NectarLink 桌面窗口的投屏设备（不是内置引擎/普通远控）。"""
+        """是否是抓 NectarLink 桌面窗口的投屏设备（不是内置引擎/云·鸣潮UA）。"""
         if getattr(self, 'phone_mirror_engine_mode', False):
+            return False
+        if getattr(self, 'phone_mirror_cloud', False):
             return False
         device = device if device is not None else self.get_preferred_device()
         if not device or not device.get('phone_mirror') or not device.get('desktop_exe'):
@@ -1872,10 +1908,13 @@ class DeviceManager:
 
     def get_exe_path(self, device):
         if self.phone_mirror_mode and device.get('device') == 'windows':
-            # 手机投屏: 鸣潮跑在手机上, 本机没有可启动的 exe。
-            # 投屏窗口没开时只会提示"游戏路径不存在", 这里说明真实原因。
-            logger.info('手机投屏模式: 游戏在手机上运行, 本机不启动游戏; '
-                        '请确认 NectarLink 的手机投屏窗口已打开。')
+            # 投屏/云游戏: 鸣潮跑在手机或浏览器云端, 本机没有可启动的 exe。
+            if getattr(self, 'phone_mirror_cloud', False):
+                logger.info('云·鸣潮安卓UA模式: 游戏在浏览器云游戏窗口里, 本机不启动游戏; '
+                            '请先打开云·鸣潮安卓UA的浏览器窗口。')
+            else:
+                logger.info('手机投屏模式: 游戏在手机上运行, 本机不启动游戏; '
+                            '请确认 NectarLink 的手机投屏窗口已打开。')
             return None
         path = device.get('full_path')
         if device.get(

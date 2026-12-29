@@ -14,7 +14,13 @@ from src.challenge_entry import (
 )
 from src.task.BaseCombatTask import BaseCombatTask, CharDeadException, CharRevivedException, white_color
 from src.task import boss_picker
-from src.task.BaseWWTask import FIELD_BOSS_COUNT, RECHALLENGE_TEXT, TEAM_SCREEN_FEATURES
+from src.task.BaseWWTask import (
+    BOOK_SINGLE_CHALLENGE_TEXTS,
+    BOOK_SINGLE_SEARCH_BOX,
+    FIELD_BOSS_COUNT,
+    RECHALLENGE_TEXT,
+    TEAM_SCREEN_FEATURES,
+)
 from src.task.WWOneTimeTask import WWOneTimeTask
 from ok import find_boxes_by_name
 from src.combat.lock_settings import apply_lock_settings
@@ -251,6 +257,27 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             return False
         self.click(boxes[0], after_sleep=1, name=name)
         return True
+
+    def _finish_touch_book_target(self):
+        """触屏/投屏端点完书页入口后走完：详情页选等级/单人挑战 → 队伍页。"""
+        if not getattr(self, '_skip_book_level_select', False) and self.select_book_challenge_level():
+            self.log_info(self.tr('投屏：详情页已选等级并点单人挑战'))
+        if not self.wait_until(
+                lambda: self.ocr_contains(TEAM_SCREEN_TEXTS) or team_page_visible(self),
+                time_out=15, settle_time=0.5):
+            # 详情页点完「单人挑战」还停在原地（周本高发）：再补点一次。
+            if ensure_team_page(self, time_out=8, retries=1, label=self.tr('挑战入口')):
+                self.log_info(self.tr('投屏：补点「单人挑战」后已进入队伍界面'))
+        if team_page_visible(self) or self.ocr_contains(TEAM_SCREEN_TEXTS):
+            self.log_info(self.tr('投屏：已进入队伍界面'))
+            return True
+        confirm = self.wait_feature(['fast_travel_custom', 'gray_teleport', 'remove_custom'],
+                                    time_out=6, raise_if_not_found=False)
+        if confirm is not None:
+            self.click(confirm, after_sleep=1)
+        screen = self.wait_feature(list(TEAM_SCREEN_FEATURES), time_out=20,
+                                   settle_time=0.5, raise_if_not_found=False)
+        return screen is not None
 
     def _phone_wait_and_click_start_challenge(self, time_out=8):
         """点完「单人挑战」后，等手机端真正的「开启挑战」按钮并点掉。"""
@@ -889,10 +916,60 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         if len(left) == len(right) == 1 and left[0].name.strip() == '取消' and right[0].name.strip() == '确认':
             return right[0]
 
+    def _on_book_detail_page(self):
+        """OCR 判断当前是否停在「推荐等级 / 单人挑战」详情页。"""
+        try:
+            if self.book_level_boxes():
+                return True
+        except Exception:
+            pass
+        try:
+            return self.find_book_text(BOOK_SINGLE_CHALLENGE_TEXTS,
+                                       box=BOOK_SINGLE_SEARCH_BOX) is not None
+        except Exception:
+            return False
+
+    def _wait_book_destination_with_detail(self, serial_number, structure):
+        """点击书页入口后：地图/队伍/详情页三选一，详情页用 OCR 选等级进队。"""
+        features = ['fast_travel_custom', 'gray_teleport', 'remove_custom', *TEAM_SCREEN_FEATURES]
+        start = time.time()
+        last_detail_check = 0.0
+        while time.time() - start < 15:
+            if self._early_travel_confirm():
+                self.next_frame()
+                button = self._early_travel_confirm()
+                if button:
+                    self.click(button, after_sleep=0.6)
+                start = time.time()
+                continue
+            feature = self.find_one(features)
+            if feature:
+                return feature.name in TEAM_SCREEN_FEATURES
+            if time.time() - last_detail_check >= 1.0:
+                last_detail_check = time.time()
+                if self._on_book_detail_page():
+                    self.log_info(self.tr('识别到等级详情页，按 OCR 选择等级并进入挑战'))
+                    self.select_book_challenge_level()
+                    self.wait_click_skip_dialog_confirm(time_out=1)
+                    if self.wait_until(
+                            lambda: self.ocr_contains(TEAM_SCREEN_TEXTS) or team_page_visible(self),
+                            time_out=15, settle_time=0.5, raise_if_not_found=False):
+                        if not team_page_visible(self):
+                            ensure_team_page(self, time_out=8, retries=1,
+                                             label=self.tr('挑战入口'))
+                        self.log_info(self.tr('已进入队伍界面'))
+                        return True
+                    if ensure_team_page(self, time_out=8, retries=1, label=self.tr('挑战入口')):
+                        return True
+            self.sleep(0.5)
+        raise WaitFailedException(self.tr('未能进入队伍/地图界面'))
+
     def _wait_book_destination(self, serial_number, structure):
         mode = self._teleport_mode()
-        if structure or serial_number != 1 or mode not in ('Weekly Challenge', 'Boss Challenge'):
+        if structure or mode not in ('Weekly Challenge', 'Boss Challenge'):
             return super()._wait_book_destination(serial_number, structure)
+        if serial_number != 1:
+            return self._wait_book_destination_with_detail(serial_number, structure)
 
         # The first Boss Challenge can load straight into the arena,
         # skipping both the map and the team selection screen.
@@ -955,6 +1032,7 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
         # 特殊梦魇(大世界 4C)点「直接挑战」直接进队伍界面, 没有推荐等级详情页,
         # 让 click_on_book_target 跳过等级选择, 别白等 12 秒超时。
         self._skip_book_level_select = teleport_to_boss == 'Special Nightmare'
+        self._book_challenge_level_selected = False
         self.openF2Book('gray_book_boss')
         self.open_boss_book(feature)
         # special nightmares are listed after the nightmare nests
@@ -964,7 +1042,10 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
             button = boss_picker.BossRows.select(self, mode, name, sample)
             self.draw_boxes(boxes=button, color='red')
             self.click(button, after_sleep=.8)
-            is_team = self._wait_book_destination(code, structure)
+            if getattr(getattr(self, 'touch', None), 'is_touch', False):
+                is_team = self._finish_touch_book_target()
+            else:
+                is_team = self._wait_book_destination(code, structure)
         else:
             is_team = self.click_on_book_target(book_serial, total_number, structure)
         if is_team is DIRECT_WORLD:
@@ -1044,9 +1125,11 @@ class FarmEchoTask(WWOneTimeTask, BaseCombatTask):
 
     def click_configured_boss_level(self):
         boss_level = str(self.config.get('Boss Level', '80'))
-        # 只认配置里的独立等级（80 / 80级），不能让画面上的 Lv.90、血条数字
+        # 只认配置里的等级（80 / 80级 / 推荐等级 80 / Lv.80），不能让画面上的其他数字
         # 或 3000-6000 这类包含数字的文本把等级选择带偏。
-        level_re = re.compile(r'^\s*' + re.escape(boss_level) + r'(级)?\s*$')
+        level_re = re.compile(
+            r'^\s*(?:(?:推荐)?等级\s*|Lv\.?\s*)?' + re.escape(boss_level)
+            + r'\s*(?:级)?\s*$', re.I)
         region = ((0.0, 0.0, 1.0, 1.0) if self._is_phone_mirror()
                   else (0.030, 0.113, 0.323, 0.660))
         level_boxes = self.wait_ocr(*region, match=level_re,

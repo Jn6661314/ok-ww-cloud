@@ -4291,23 +4291,35 @@ class BaseWWTask(BaseTask):
         return target
 
     def book_level_boxes(self):
-        """OCR 读详情页左列的「推荐等级NN」, 返回 [(等级, box)] 按等级升序。"""
-        try:
-            boxes = self.ocr(*BOOK_LEVEL_SEARCH_BOX, log=self.debug) or []
-        except Exception as e:
-            self.log_debug(f'book_level_boxes failed: {e}')
-            return []
-        levels = []
-        for item in boxes:
-            text = str(getattr(item, 'name', '') or '')
-            found = re.search(r'等级\s*(\d+)', text)
-            if found:
-                levels.append((int(found.group(1)), item))
-        levels.sort(key=lambda pair: pair[0])
-        return levels
+        """OCR 读详情页左列的「推荐等级NN」/独立等级数字, 返回 [(等级, box)] 按等级升序。"""
+        touch = getattr(self, 'touch', None)
+        regions = [BOOK_LEVEL_SEARCH_BOX]
+        if getattr(touch, 'is_touch', False) or getattr(touch, 'is_phone_mirror', False):
+            # 手机端画面比例/布局有偏移，左列区域没读到时放宽到左半屏再试一次。
+            regions.append((0.0, 0.06, 0.55, 0.85))
+        for region in regions:
+            try:
+                boxes = self.ocr(*region, log=self.debug) or []
+            except Exception as e:
+                self.log_debug(f'book_level_boxes failed: {e}')
+                boxes = []
+            levels = []
+            for item in boxes:
+                text = str(getattr(item, 'name', '') or '')
+                found = re.search(r'(?:推荐)?等级\s*(\d{1,3})|Lv\.?\s*(\d{1,3})', text, re.I)
+                if not found:
+                    found = re.match(r'^\s*(\d{1,3})\s*(?:级|級)?\s*$', text)
+                if found:
+                    value = int(found.group(1) or found.group(2))
+                    if 10 <= value <= 200:
+                        levels.append((value, item))
+            if levels:
+                levels.sort(key=lambda pair: pair[0])
+                return levels
+        return []
 
     def select_book_challenge_level(self, time_out=12):
-        """详情页: 点最高推荐等级, 再点「单人挑战」/「开始挑战」。
+        """详情页: 点配置/最高推荐等级, 再点「单人挑战」/「开始挑战」。
 
         Returns:
             bool: True 表示走到了详情页并处理完; False 表示该模式点完直接挑战
@@ -4321,6 +4333,8 @@ class BaseWWTask(BaseTask):
             if levels:
                 break
             if self.ocr_contains(TEAM_SCREEN_TEXTS):
+                # 已经是队伍页(没有推荐等级详情页), 标记后续不再补点等级/单人挑战。
+                self._book_challenge_level_selected = True
                 return False
             self.sleep(0.5)
         if levels:
@@ -4329,12 +4343,14 @@ class BaseWWTask(BaseTask):
             phone_mirror = getattr(getattr(self, 'touch', None), 'is_phone_mirror', False) is True
             configured = (str(self.config.get('Boss Level', '') or '')
                           if phone_mirror and hasattr(self, 'config') else '')
-            picked = [item for item in levels if item[0] == configured] if configured else []
+            picked = [item for item in levels if str(item[0]) == str(configured).strip()] if configured else []
             level, target = picked[0] if picked else levels[-1]
             if phone_mirror:
                 self.log_info(self.tr('投屏：OCR 选推荐等级 {level}').format(level=level))
+            else:
+                self.log_info(f'详情页: OCR 选推荐等级 {level}')
             self.click(target, after_sleep=1)
-            self._book_challenge_level_selected = phone_mirror
+            self._book_challenge_level_selected = True
         start = time.time()
         while time.time() - start < time_out:
             found = self.find_book_text(BOOK_SINGLE_CHALLENGE_TEXTS, log=True,
@@ -4343,8 +4359,11 @@ class BaseWWTask(BaseTask):
                 self.log_info(self.tr('投屏：OCR 点 {name}').format(
                     name=getattr(found, 'name', '')))
                 self.click(found, after_sleep=1.2)
+                self._book_challenge_level_selected = True
+                self.wait_click_skip_dialog_confirm(time_out=1)
                 return True
             if self.ocr_contains(TEAM_SCREEN_TEXTS):
+                self._book_challenge_level_selected = True
                 return True
             self.sleep(0.5)
         return bool(levels)

@@ -270,6 +270,11 @@ class ConnectionPopover(Popover):
                 og.device_manager.set_preferred_device(index=index)
             self._refresh_device_state()
             self.changed.emit()
+            try:
+                from src.combat.axis_settings import show_phone_mirror_axis_hint
+                show_phone_mirror_axis_hint(parent=self, device_manager=og.device_manager)
+            except Exception as e:
+                logger.debug(f"phone mirror axis hint failed: {e}")
 
     def _refresh_devices(self) -> None:
         from ok import og

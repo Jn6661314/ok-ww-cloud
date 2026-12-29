@@ -9,6 +9,16 @@
 
 ---
 
+## 2026-12-29 v1.10.42：手机投屏战斗排轴提示 + 云鸣潮安卓UA 独立云端窗口 + 修复 4C 周本选头像卡推荐等级页
+
+- **手机投屏提示**：切换或热切换到手机投屏设备时，若「设置 → 云游戏 → 战斗排轴」未开启，弹出提示「由于目前队伍识别准确率问题，建议开启战斗排轴」，可一键跳转设置；已开启时不打扰。
+- **云鸣潮安卓UA 设备隔离**：云鸣潮安卓UA 使用独立设备标识 `pc_phone_mirror_cloud`；浏览器窗口未打开时显示「云·鸣潮 安卓UA(等待浏览器窗口)」，不再落成「NectarLink 手机投屏(桌面端) 已断开」，并自动纠正旧配置里指向桌面投屏的 preferred；同时开启远控串流时不再被内置投屏引擎抢占。
+- **4C 周本卡等级页修复**：头像目标（战歌重奏/达妮娅等）在触屏/手机投屏点完入口后补走完整详情页 OCR 流程（识别推荐等级/Lv.等级文本、按配置 Boss Level 选择、点单人挑战、补点并等待队伍页）；修复手机投屏选等级 int/str 比较导致总选最高等级的问题；PC/云游戏端详情页也增加 OCR 兜底。
+- **验证**：新增 `TestWeeklyBossDetailFlow` 7 项全绿；`TestPhoneMirrorAxisHint` 8、`TestCloudPhoneStreamMode` 6，以及 FarmEcho/PhoneMirror/Challenge 等相关回归均通过（全量测试结果见发布说明）。
+- **底包说明**：v1.10.41 可直接在线增量（手动增量包 `v1.10.42-update-from-v1.10.41.zip` 以 v1.10.41 为底包）；v1.10.38–40 可在线增量；v1.10.37 先升 v1.10.38 或用完整包；更早/跨盘/缺运行库/屏幕桥损坏版本用完整包更新一次。
+
+---
+
 ## 2026-12-29 v1.10.41：全面核查第三方代码使用情况，补齐 MIT 贡献者署名与完整许可声明
 
 - **核查结论**：逐目录盘点全部第三方代码与许可落地。主仓库 AGPL-3.0（`LICENSE.txt`）、coco-ww / MaaWuwa-WSL2 移植层（`ok_import/ok_coco_battle/LICENSE.txt` + `NOTICE.md` + 文件头）、工坊离线快照（`workshop_cache/WORKSHOP-NOTICES.md`）、NectarLink sidecar（MPL-2.0 / MIT OR Apache-2.0）与 pyperclip（BSD）均已有署名与许可；缺口集中在两个随包 MIT 插件。

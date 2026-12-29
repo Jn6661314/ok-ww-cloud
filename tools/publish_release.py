@@ -36,6 +36,7 @@ RELEASES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 
 # git tag -> (release 标题, 目标 commit)
 PLAN = [
+    ('v1.10.42', 'v1.10.42 · 手机投屏新增「战斗排轴」开启提示 + 云鸣潮安卓UA改用独立云端设备/窗口（不再误占 NectarLink 手机投屏）+ 修复云鸣潮/投屏刷 4C 战歌重奏选头像目标（如达妮娅）卡在推荐等级页（附 v1.10.41→v1.10.42 手动增量包） / Phone-mirror axis-combat hint, dedicated Cloud Android-UA device/window instead of NectarLink mirror placeholder, and fix 4C weekly avatar targets stuck on the recommended-level page (manual v1.10.41→v1.10.42 delta zip)', 'HEAD'),
     ('v1.10.41', 'v1.10.41 · 全面核查第三方代码使用情况，补齐 Ryshcyn 两个随包 MIT 插件（命运博弈 / 云鸣潮视角锁）的贡献者署名、源码版权头与完整 MIT 许可声明，并补 stealthfw 上游 AGPL 来源声明（附 v1.10.40→v1.10.41 手动增量包） / Audit third-party code usage, restore contributor attribution, source copyright headers and full MIT license texts for the bundled Ryshcyn plugins (Cube Duel / Cloud Pointer Lock), plus stealthfw AGPL upstream notice (manual v1.10.40→v1.10.41 delta zip)', 'HEAD'),
     ('v1.10.40', 'v1.10.40 · 独立被控端支持 UU远程 / Moonlight / ToDesk 三档伪装（进程映像/PE 版本资源与图标/窗口托盘/HTTP 指纹/令牌与日志落点，双机模式页签可选档位；附 v1.10.39→v1.10.40 手动增量包） / Disguise standalone controlled-side host bridge as UU Remote / Moonlight / ToDesk (process image, PE version resource and icon, window/tray, HTTP fingerprint, token/log paths; selectable in Dual-PC tab; manual v1.10.39→v1.10.40 delta zip)', 'HEAD'),
     ('v1.10.39', 'v1.10.39 · 被控端（宿主屏幕桥）拆成独立进程 + 安全加固（不再跑在 ok-ww 进程里，关闭 ok-ww 不中断；附 v1.10.38→v1.10.39 手动增量包） / Standalone controlled-side host bridge process + security hardening (no longer running inside ok-ww; survives ok-ww exit; manual v1.10.38→v1.10.39 delta zip)', 'HEAD'),
@@ -163,6 +164,10 @@ PLAN = [
 # tag -> [(本地文件, 附件显示名)]; 只在发布时上传, 同名附件已存在会先删后传(幂等)。
 # 路径相对仓库根目录, 允许 ../ 指到仓库外(成品包不放进 git)。
 ASSETS = {
+    'v1.10.42': [
+        ('../_pkg/ok-ww-custom-v1.10.42-full.7z', 'ok-ww-custom-v1.10.42-full.7z'),
+        ('dist/update-manifest.json', 'update-manifest.json'),
+    ],
     'v1.10.41': [
         ('../_pkg/ok-ww-custom-v1.10.41-full.7z', 'ok-ww-custom-v1.10.41-full.7z'),
         ('dist/update-manifest.json', 'update-manifest.json'),
@@ -517,7 +522,7 @@ def incremental_section(tag, prev_tag, asset_name):
 ## 增量更新 / Incremental update
 
 - **可直接在线增量的底包 / Base versions**:
-  - **v1.10.38 及以上**：可直接在线增量到本版（v1.10.39 起被控端为独立进程、关闭 ok-ww 不再停止；v1.10.40 新增可选伪装档位，默认 `none` 保持原行为；v1.10.41 补齐随包 MIT 插件的贡献者署名与完整许可声明；换文件同盘原子替换，跨盘走复制+原子替换）。
+  - **v1.10.38 及以上**：可直接在线增量到本版（v1.10.39 起被控端为独立进程、关闭 ok-ww 不再停止；v1.10.40 新增可选伪装档位，默认 `none` 保持原行为；v1.10.41 补齐随包 MIT 插件的贡献者署名与完整许可声明；v1.10.42 新增手机投屏战斗排轴提示、云鸣潮安卓UA 独立云端设备/窗口与 4C 周本详情页修复；换文件同盘原子替换，跨盘走复制+原子替换）。
   - **v1.10.37**：请先在线升到 v1.10.38，或用本版完整包更新一次；不要直接套用手动增量包（只相对上一版）。
   - **v1.10.24–v1.10.36**：只有安装目录与 `%APPDATA%` 在**同一个盘**时旧更新器才能在线升到 v1.10.37+，
     再升到 v1.10.38 / 本版；跨盘旧更新器换文件会报 **WinError 17** 并回滚，请用本版完整包（或先到 v1.10.38）
