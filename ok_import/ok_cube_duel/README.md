@@ -169,7 +169,8 @@ D:\ok-ww\data\apps\ok-ww\python\python.exe scripts\build_plugin.py --install
 
 ## 📄 许可证
 
-本插件基于 [OK-WW](https://ok-script.com/ok-ww) 与 [ok-script](https://ok-script.com) 开发，采用 **MIT** 开源许可证，详见 [LICENSE](LICENSE)。
+本插件基于 [OK-WW](https://ok-script.com/ok-ww) 与 [ok-script](https://ok-script.com) 开发，采用 **MIT** 开源许可证。
+版权所有：Copyright (c) 2026 Ryshcyn，完整 MIT 许可声明详见 [LICENSE](LICENSE)。
 
 ---
 

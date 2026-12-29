@@ -9,6 +9,16 @@
 
 ---
 
+## 2026-12-29 v1.10.41：全面核查第三方代码使用情况，补齐 MIT 贡献者署名与完整许可声明
+
+- **核查结论**：逐目录盘点全部第三方代码与许可落地。主仓库 AGPL-3.0（`LICENSE.txt`）、coco-ww / MaaWuwa-WSL2 移植层（`ok_import/ok_coco_battle/LICENSE.txt` + `NOTICE.md` + 文件头）、工坊离线快照（`workshop_cache/WORKSHOP-NOTICES.md`）、NectarLink sidecar（MPL-2.0 / MIT OR Apache-2.0）与 pyperclip（BSD）均已有署名与许可；缺口集中在两个随包 MIT 插件。
+- **MIT 补齐**：`ok_import/ok_cube_duel/LICENSE` 与 `ok_import/ok_cloud_pointer_lock/LICENSE` 按上游原文补齐完整 MIT 许可声明（`Copyright (c) 2026 Ryshcyn`，已核实上游唯一贡献者与 LICENSE）；16 个 `.py` 源码文件头逐一补版权行与 MIT 指向；`README.md`「上游与授权」新增完整 MIT 全文与贡献者署名，`docs/plugins.md`「鸣谢 / Credits」同步补齐，两个插件 README 补版权行与 `LICENSE` 指向。
+- **AGPL 来源补记**：新增 `stealthfw/NOTICE.md`，注明移植自 Moore-king/OKWW-GB（AGPL-3.0）及定制改动；`src/stealth_lite_native.py` 原有来源头保留。
+- **验证**：16 个 `.py` 编译通过、版权头覆盖 100%；插件回归 66 项全绿（`TestCloudPointerLockMode` 20、`TestCloudPointerLockPlugin` 16、`TestOkCubeDuelAutoRetry` 15、`TestOkCubeDuelPlugin` 7、`TestOkCocoPlugin` 8）。无功能改动。
+- **底包说明**：v1.10.40 可直接在线增量（手动增量包 `v1.10.41-update-from-v1.10.40.zip` 以 v1.10.40 为底包）；v1.10.38–39 可在线增量或先升 v1.10.40；v1.10.37 先升 v1.10.38 或用完整包；更早/跨盘/缺运行库/屏幕桥损坏版本用完整包更新一次。
+
+---
+
 ## 2026-12-29 v1.10.40：独立被控端支持 UU远程 / Moonlight / ToDesk 三档伪装
 
 - **五层伪装**：新增 `host_bridge/disguise_profiles.py`、`pe_disguise.py`、`win32_disguise.py`、`disguise_launcher.py`，支持 UU远程 / Moonlight / ToDesk 三档（另有默认 `none`）：

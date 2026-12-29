@@ -1,3 +1,7 @@
+# Copyright (c) 2026 Ryshcyn <https://github.com/Ryshcyn/ok-cube-duel>
+# Licensed under the MIT License; see LICENSE in this directory.
+# ok-ww-cloud 定制增量保留原作者署名，详见 README.md 与 docs/plugins.md。
+
 """Battle screen phase recognition, diamond pip detection, and HUD OCR."""
 import re
 import struct

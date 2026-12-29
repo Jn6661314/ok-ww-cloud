@@ -1,3 +1,7 @@
+# Copyright (c) 2026 Ryshcyn <https://github.com/Ryshcyn/ok-cube-duel>
+# Licensed under the MIT License; see LICENSE in this directory.
+# ok-ww-cloud 定制增量保留原作者署名，详见 README.md 与 docs/plugins.md。
+
 """Normalized (0..1) 16:9 UI regions derived from 1920x1080 FateDice gameplay captures."""
 from dataclasses import dataclass
 from typing import Tuple

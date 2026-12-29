@@ -1,6 +1,7 @@
 # ok_cloud_pointer_lock（云鸣潮视角锁 · 定制版适配）
 
 原仓库：[Ryshcyn/ok-cloud-pointer-lock](https://github.com/Ryshcyn/ok-cloud-pointer-lock)（MIT）。
+版权所有：Copyright (c) 2026 Ryshcyn；完整 MIT 许可声明见本目录 [`LICENSE`](LICENSE)。
 
 ## 这个副本和原版的区别
 

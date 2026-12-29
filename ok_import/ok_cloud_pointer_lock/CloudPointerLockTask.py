@@ -1,3 +1,7 @@
+# Copyright (c) 2026 Ryshcyn <https://github.com/Ryshcyn/ok-cloud-pointer-lock>
+# Licensed under the MIT License; see LICENSE in this directory.
+# 定制版适配实现由 ok-ww-cloud 维护，详见 README.md 与 docs/plugins.md。
+
 """OK-WW 插件: 云鸣潮指针锁一键切档(定制版适配实现)。
 
 原版 ``ok-cloud-pointer-lock`` 的做法是 import 时把

@@ -1,3 +1,7 @@
+# Copyright (c) 2026 Ryshcyn <https://github.com/Ryshcyn/ok-cube-duel>
+# Licensed under the MIT License; see LICENSE in this directory.
+# ok-ww-cloud 定制增量保留原作者署名，详见 README.md 与 docs/plugins.md。
+
 """Dedicated 0-9 Art-Deco digit recognizer for FateDice Score & HP ROIs (V3 P1.5).
 
 Replaces generic OCR on TURN_SCORE_VALUE, PLAYER_HP, and ENEMY_HP to eliminate 3<->5 font

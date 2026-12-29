@@ -53,10 +53,43 @@
 
 ## 鸣谢 / Credits
 
-- **Ryshcyn** —— 两个插件的作者，《命运博弈》的对局决策（离线精确 DP）、29 类骰子网络、活动字体数字识别、42 种场地规则，以及《云鸣潮视角锁》的可逆指针锁桥接思路，都是他做的。本仓库只做接线与适配，插件本身按 MIT 原样分发。
-  - https://github.com/Ryshcyn/ok-cube-duel
-  - https://github.com/Ryshcyn/ok-cloud-pointer-lock
+- **Ryshcyn**（Copyright (c) 2026 Ryshcyn）—— 两个插件的唯一作者与版权持有人：
+  - [Ryshcyn/ok-cube-duel](https://github.com/Ryshcyn/ok-cube-duel)（MIT）：《命运博弈》的对局决策（离线精确 DP 价值表）、29 类骰子网络、活动字体数字识别、42 种场地规则与 40 方块数据；本仓库基于上游 v1.2.5，另加「失败自动重开」定制增量。
+  - [Ryshcyn/ok-cloud-pointer-lock](https://github.com/Ryshcyn/ok-cloud-pointer-lock)（MIT）：《云鸣潮视角锁》的可逆指针锁桥接思路；本仓库为不注入 JS 的三档适配版。
 - **ok-ww / ok-script 上游（ok-oldking）** —— 插件体系（`ok_import` + `manifest.json` + 插件启停）本身就是上游提供的，没有它这两个插件装不进来。
+
+### 贡献者署名与许可落点
+
+两个随包插件的源码文件头均保留 `Copyright (c) 2026 Ryshcyn` 与 MIT 许可指向，完整 MIT 许可声明随包存放在：
+
+- `ok_import/ok_cube_duel/LICENSE`
+- `ok_import/ok_cloud_pointer_lock/LICENSE`
+
+完整 MIT 许可声明（两插件相同）：
+
+```text
+MIT License
+
+Copyright (c) 2026 Ryshcyn
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ## 与本体更新的关系
 

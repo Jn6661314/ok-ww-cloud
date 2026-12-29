@@ -1,3 +1,7 @@
+# Copyright (c) 2026 Ryshcyn <https://github.com/Ryshcyn/ok-cube-duel>
+# Licensed under the MIT License; see LICENSE in this directory.
+# ok-ww-cloud 定制增量保留原作者署名，详见 README.md 与 docs/plugins.md。
+
 """Core data models for Cube Duel (FateDice) automation."""
 from dataclasses import dataclass, field
 from enum import Enum
