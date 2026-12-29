@@ -21,8 +21,8 @@ devices.json
 *.cookie
 *.log
 
-# 工坊代码包体积较大，按需用 tools/download_workshop_cache.py 拉取
-workshop_cache/codes/
+# 工坊离线种子：codes 必须入库，在线增量更新才能把缺的离线代码包同步给用户
+# （之前被忽略导致整包/增量都缺 codes/*.zip，工坊离线导入报错）
 
 .idea/
 .vscode/

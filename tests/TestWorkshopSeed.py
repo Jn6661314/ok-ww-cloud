@@ -69,6 +69,19 @@ class SeedCachePathTest(unittest.TestCase):
         target.write_bytes(b"repo")
         self.assertEqual(self.ws.seed_cache_path("codes", "b.zip"), target)
 
+    def test_bundled_top_level_is_second_candidate(self):
+        (self.working / "workshop_cache" / "codes").mkdir(parents=True)
+        roots = self.ws.seed_cache_roots()
+        self.assertEqual(str(roots[0]), str(self.working / "configs" / "workshop_cache"))
+        self.assertEqual(str(roots[1]), str(self.working / "workshop_cache"))
+        self.assertEqual(str(roots[2]), str(self.repo / "configs" / "workshop_cache"))
+
+    def test_falls_back_to_bundled_top_level_when_configs_missing(self):
+        target = self.working / "workshop_cache" / "codes" / "c.zip"
+        target.parent.mkdir(parents=True)
+        target.write_bytes(b"bundled")
+        self.assertEqual(self.ws.seed_cache_path("codes", "c.zip"), target)
+
 
 if __name__ == "__main__":
     unittest.main()

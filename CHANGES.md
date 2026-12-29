@@ -9,8 +9,9 @@
 
 ---
 
-## 2026-12-29 v1.10.38：单电脑双机完整 UI 与操作全流程教程（桌面「双机模式」页签 + Web 控制台内嵌设置/预览/教程）
+## 2026-12-29 v1.10.38：单电脑双机完整 UI 与操作全流程教程 + 修复工坊离线种子缺失
 
+- **工坊显示错误 / 用不了（根因修复）**：v1.10.30 起打包脚本漏掉了「把完整 `workshop_cache` 铺进成品包」这一步，`.gitignore` 又忽略了 `workshop_cache/codes/`，成品包缺 94 个角色代码 zip，`workshop_seed.py` 也读不到顶层 `working/workshop_cache`。本次把 94 个代码 zip 纳入版本库，打包时铺满 `working/workshop_cache`、`working/configs/workshop_cache`、`repo/configs/workshop_cache` 三处并断言 185 文件/94 codes，`workshop_seed.py` 增加顶层 `working/workshop_cache` 回退；旧用户增量更新即可同步顶层种子。
 - **桌面端新增「双机模式」页签**：把原来手敲命令 + 手写 `configs/dualpc.json` 的流程收进 ok-ww：
   - 当前状态与配置路径一眼可见；
   - 第 1 步在宿主机一键启动/停止屏幕桥、生成访问令牌、复制命令行与连接信息；

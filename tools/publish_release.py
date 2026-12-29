@@ -36,7 +36,7 @@ RELEASES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 
 # git tag -> (release 标题, 目标 commit)
 PLAN = [
-    ('v1.10.38', 'v1.10.38 · 单电脑双机完整 UI 与操作全流程教程（桌面「双机模式」页签 + Web 控制台内嵌设置/预览/教程，附 v1.10.37→v1.10.38 手动增量包） / Full UI and guided workflow for single-PC dual-machine mode (desktop tab + Web console settings/preview/tutorial, manual v1.10.37→v1.10.38 delta zip)', 'HEAD'),
+    ('v1.10.38', 'v1.10.38 · 单电脑双机完整 UI 与操作全流程教程 + 修复工坊离线代码包缺失（桌面「双机模式」页签 + Web 控制台内嵌设置/预览/教程；附 v1.10.37→v1.10.38 手动增量包） / Full UI and guided workflow for single-PC dual-machine mode + restore missing offline workshop archives (desktop tab + Web console settings/preview/tutorial, manual v1.10.37→v1.10.38 delta zip)', 'HEAD'),
     ('v1.10.37', 'v1.10.37 · 修复单电脑双机宿主屏幕桥损坏（v1.10.32–v1.10.36 成品包里的 host_screen_bridge.py 被 p→y 破坏）+ 宿主本机 ok web / 屏幕桥端到端验证（附 v1.10.36→v1.10.37 手动增量包） / Fix the corrupted single-PC dual-machine host screen bridge in v1.10.32–v1.10.36 packages and verify ok web + screen bridge end to end (manual v1.10.36→v1.10.37 delta zip)', 'HEAD'),
     ('v1.10.36', 'v1.10.36 · 增量更新跨盘 WinError 17 修复 + 重启降级（WinError 5）+ 4C 结束文字强制脱战、拾取白线裁剪 OCR、拾取后强制 ESC→重新挑战（附 v1.10.35→v1.10.36 手动增量包） / Fix cross-drive incremental updates (WinError 17/5), exit 4C combat on end-of-challenge text, crop-OCR pickup after two white lines, and always ESC→rechallenge after pickup (manual v1.10.35→v1.10.36 delta zip)', 'HEAD'),
     ('v1.10.35', 'v1.10.35 · 拾取 OCR 反色兜底 + 移动画面稳定等待（云鸣潮 OCR 优化；附 v1.10.34→v1.10.35 手动增量包） / Inverted-OCR fallback for pickup text and stable-frame wait before phone-mirror OCR; ship v1.10.34→v1.10.35 manual delta zip', 'HEAD'),
