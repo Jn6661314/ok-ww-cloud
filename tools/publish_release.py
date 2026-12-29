@@ -36,6 +36,7 @@ RELEASES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 
 # git tag -> (release 标题, 目标 commit)
 PLAN = [
+    ('v1.10.44', 'v1.10.44 · 修复《命运博弈》在终焉矩阵等界面误点「重新挑战/开始挑战」+ 自动任务期间真实指针锁临时降为绝对坐标（修矩阵镜头乱转回不正）+ 云页面探活超时/退避加固（附 v1.10.43→v1.10.44 手动增量包） / Fix Cube Duel plugin mis-clicking retry/start buttons outside its battle, temporarily use absolute cursor during one-time cloud tasks to stop pointer-lock camera spin, and harden pointer-lock watcher timeouts/backoff (manual v1.10.43→v1.10.44 delta zip)', 'HEAD'),
     ('v1.10.43', 'v1.10.43 · 修复启动创建快捷方式失效（定制版禁用 pyappify 时被一并跳过）+ 修复启动/停止任务时云鸣潮登录页弹出「返回/刷新/另存为」右键菜单（收尾不再无条件抬起右键 + 页面拦截 contextmenu）（附 v1.10.42→v1.10.43 手动增量包） / Fix startup shortcut creation being skipped in the custom build and the browser right-click menu popping up on the cloud login screen at startup/stop (only release pressed buttons + suppress contextmenu; manual v1.10.42→v1.10.43 delta zip)', 'HEAD'),
     ('v1.10.42', 'v1.10.42 · 手机投屏新增「战斗排轴」开启提示 + 云鸣潮安卓UA改用独立云端设备/窗口（不再误占 NectarLink 手机投屏）+ 修复云鸣潮/投屏刷 4C 战歌重奏选头像目标（如达妮娅）卡在推荐等级页（附 v1.10.41→v1.10.42 手动增量包） / Phone-mirror axis-combat hint, dedicated Cloud Android-UA device/window instead of NectarLink mirror placeholder, and fix 4C weekly avatar targets stuck on the recommended-level page (manual v1.10.41→v1.10.42 delta zip)', 'HEAD'),
     ('v1.10.41', 'v1.10.41 · 全面核查第三方代码使用情况，补齐 Ryshcyn 两个随包 MIT 插件（命运博弈 / 云鸣潮视角锁）的贡献者署名、源码版权头与完整 MIT 许可声明，并补 stealthfw 上游 AGPL 来源声明（附 v1.10.40→v1.10.41 手动增量包） / Audit third-party code usage, restore contributor attribution, source copyright headers and full MIT license texts for the bundled Ryshcyn plugins (Cube Duel / Cloud Pointer Lock), plus stealthfw AGPL upstream notice (manual v1.10.40→v1.10.41 delta zip)', 'HEAD'),
@@ -165,6 +166,10 @@ PLAN = [
 # tag -> [(本地文件, 附件显示名)]; 只在发布时上传, 同名附件已存在会先删后传(幂等)。
 # 路径相对仓库根目录, 允许 ../ 指到仓库外(成品包不放进 git)。
 ASSETS = {
+    'v1.10.44': [
+        ('../_pkg/ok-ww-custom-v1.10.44-full.7z', 'ok-ww-custom-v1.10.44-full.7z'),
+        ('dist/update-manifest.json', 'update-manifest.json'),
+    ],
     'v1.10.43': [
         ('../_pkg/ok-ww-custom-v1.10.43-full.7z', 'ok-ww-custom-v1.10.43-full.7z'),
         ('dist/update-manifest.json', 'update-manifest.json'),
@@ -527,7 +532,7 @@ def incremental_section(tag, prev_tag, asset_name):
 ## 增量更新 / Incremental update
 
 - **可直接在线增量的底包 / Base versions**:
-  - **v1.10.38 及以上**：可直接在线增量到本版（v1.10.39 起被控端为独立进程、关闭 ok-ww 不再停止；v1.10.40 新增可选伪装档位，默认 `none` 保持原行为；v1.10.41 补齐随包 MIT 插件的贡献者署名与完整许可声明；v1.10.42 新增手机投屏战斗排轴提示、云鸣潮安卓UA 独立云端设备/窗口与 4C 周本详情页修复；换文件同盘原子替换，跨盘走复制+原子替换）。
+  - **v1.10.38 及以上**：可直接在线增量到本版（v1.10.39 起被控端为独立进程、关闭 ok-ww 不再停止；v1.10.40 新增可选伪装档位，默认 `none` 保持原行为；v1.10.41 补齐随包 MIT 插件的贡献者署名与完整许可声明；v1.10.42 新增手机投屏战斗排轴提示、云鸣潮安卓UA 独立云端设备/窗口与 4C 周本详情页修复；v1.10.43 修复启动创建快捷方式与误弹右键菜单；v1.10.44 修复命运博弈误点并让自动任务期间临时使用绝对坐标避免镜头乱转；换文件同盘原子替换，跨盘走复制+原子替换）。
   - **v1.10.37**：请先在线升到 v1.10.38，或用本版完整包更新一次；不要直接套用手动增量包（只相对上一版）。
   - **v1.10.24–v1.10.36**：只有安装目录与 `%APPDATA%` 在**同一个盘**时旧更新器才能在线升到 v1.10.37+，
     再升到 v1.10.38 / 本版；跨盘旧更新器换文件会报 **WinError 17** 并回滚，请用本版完整包（或先到 v1.10.38）

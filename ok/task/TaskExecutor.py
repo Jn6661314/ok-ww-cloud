@@ -830,6 +830,7 @@ class TaskExecutor:
                 self.current_task = task
                 if not is_trigger_task:
                     communicate.task.emit(task)
+                    self._set_cloud_automation(True)
                 self._prepare_task_for_run(is_trigger_task)
                 if cycled or self._frame is None:
                     if self.next_frame(time_out=4) is None and is_trigger_task:
@@ -911,7 +912,16 @@ class TaskExecutor:
         # 一直收到移动/攻击 —— 表现就是「自动战斗关了, 画面还在自己乱动」。
         self._release_stuck_inputs()
         if not is_trigger_task:
+            self._set_cloud_automation(False)
             communicate.task.emit(task)
+
+    def _set_cloud_automation(self, active):
+        """云游戏: 一次性任务期间临时关掉真实指针锁，避免点击被当成转视角。"""
+        try:
+            from src import cloud_input
+            cloud_input.set_automation_active(active)
+        except Exception as exc:
+            logger.debug(f'set cloud automation failed: {exc}')
 
     def _release_stuck_inputs(self):
         """任务收尾时松开残留按键(见 _finish_task 的说明)。失败只记日志。"""

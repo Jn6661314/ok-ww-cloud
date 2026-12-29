@@ -231,12 +231,43 @@ class OkCubeDuelAutoRetryTest(unittest.TestCase):
         retry_rect = tuple(BattleRegions.RESULT_RETRY_SEARCH)
 
         class PhaseTask:
+            _in_battle = True
+
             def ocr(self, x, y, to_x, to_y, **k):
                 if (x, y, to_x, to_y) == retry_rect:
                     return [FakeBox('再次挑战')]
                 return []
 
         self.assertEqual(recognizer.detect_phase(PhaseTask()), BattlePhase.DEFEAT)
+
+    def test_detect_phase_ignores_retry_button_outside_battle(self):
+        # 终焉矩阵等界面底栏也有「重新挑战/开始挑战」，没进方块对局时不能认成失败结算
+        from vision.battle_recognizer import BattleRecognizer
+        recognizer = object.__new__(BattleRecognizer)
+        retry_rect = tuple(BattleRegions.RESULT_RETRY_SEARCH)
+        start_rect = tuple(BattleRegions.CHALLENGE_START_BTN)
+
+        class PhaseTask:
+            _in_battle = False
+
+            def ocr(self, x, y, to_x, to_y, **k):
+                if (x, y, to_x, to_y) == retry_rect:
+                    return [FakeBox('重新挑战')]
+                if (x, y, to_x, to_y) == start_rect:
+                    return [FakeBox('开始挑战')]
+                return []
+
+        self.assertEqual(recognizer.detect_phase(PhaseTask()), BattlePhase.OUT_OF_BATTLE)
+
+    def test_non_battle_defeat_screen_never_clicks(self):
+        # 没确认进过对局时，即使识别层误报结算也不允许盲点「再次挑战/确定」
+        retry_box = FakeBox('重新挑战')
+        task = make_task(BattlePhase.DEFEAT, {'失败自动重开': True}, [retry_box])
+        task._in_battle = False
+        plugin.CubeDuelBattleTask.run(task)
+        self.assertEqual(task.clicks, [])
+        self.assertEqual(task._actuator.confirm_clicks, 0)
+        self.assertFalse(task._pending_auto_retry)
 
     def test_updater_refuses_to_overwrite_custom_build(self):
         import plugin_updater

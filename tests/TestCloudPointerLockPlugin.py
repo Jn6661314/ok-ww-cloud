@@ -109,6 +109,7 @@ class LiveSwitchApiTest(unittest.TestCase):
         cap.global_config.get_config.return_value = {'锁定鼠标模式': mode_text,
                                                      '隐藏系统鼠标光标': True}
         cap.page = None
+        cap._automation_active = False
         return cap
 
     def test_methods_exist(self):
@@ -145,6 +146,33 @@ class LiveSwitchApiTest(unittest.TestCase):
     def test_label_map_round_trips(self):
         for internal, label in bc_mod._POINTER_LOCK_LABELS.items():
             self.assertEqual(bc_mod._POINTER_LOCK_MODES[label], internal, label)
+
+    def test_automation_temporarily_uses_absolute_mode(self):
+        # 自动任务期间真实锁定会把点击时的 CDP 鼠标移动当成转视角，临时按绝对坐标跑
+        cap = self._capture('真实锁定')
+        self.assertEqual(cap.effective_pointer_lock_mode(), 'real')
+        cap._automation_active = True
+        self.assertEqual(cap.effective_pointer_lock_mode(), 'off')
+        # 配置档位本身不能被改掉：任务结束后还要恢复真实锁定
+        self.assertEqual(cap.global_config.get_config.return_value['锁定鼠标模式'], '真实锁定')
+        cap._automation_active = False
+        self.assertEqual(cap.effective_pointer_lock_mode(), 'real')
+
+    def test_plugin_expected_mode_follows_automation_override(self):
+        spec = importlib.util.spec_from_file_location(
+            '_cloud_pl_plugin_mod', PLUGIN / 'CloudPointerLockTask.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        task = object.__new__(mod.CloudPointerLockTask)
+        cap = self._capture('真实锁定')
+        self.assertEqual(task._expected_mode(cap), 'real')
+        cap._automation_active = True
+        self.assertEqual(task._expected_mode(cap), 'off')
+        # 老 capture 没提供 effective_pointer_lock_mode 时退回插件期望档位
+        class OldCapture:
+            pass
+        task._enabled = True
+        self.assertEqual(task._expected_mode(OldCapture()), 'real')
 
 
 class LaunchUsesBridgeTest(unittest.TestCase):

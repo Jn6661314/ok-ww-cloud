@@ -130,7 +130,7 @@ class CloudPointerLockTask(TriggerTask):
         except Exception as exc:
             logger.debug(f'ok_cloud_pointer_lock: config write skipped: {exc}')
 
-    def _sync_now(self, force: bool = False) -> None:
+    def _sync_now(self, force: bool = False, timeout: int = 15) -> None:
         mode = self._desired_mode()
         self._sync_cursor_option(mode)
         capture = _cloud_capture()
@@ -139,9 +139,19 @@ class CloudPointerLockTask(TriggerTask):
             if force:
                 self._persist_mode(mode)
             return
-        applied = capture.set_pointer_lock_mode(mode)
+        applied = capture.set_pointer_lock_mode(mode, timeout=timeout)
         if force or applied is not None:
             logger.info(f'ok_cloud_pointer_lock: pointer lock -> {mode} (applied={applied})')
+
+    def _expected_mode(self, capture) -> str:
+        """页面当前应有的档位：自动任务运行时真实锁定会临时按绝对坐标生效。"""
+        getter = getattr(capture, 'effective_pointer_lock_mode', None)
+        if callable(getter):
+            try:
+                return getter()
+            except Exception:
+                pass
+        return self._desired_mode()
 
     def _applied_mode(self, capture):
         page = getattr(capture, 'page', None)
@@ -149,7 +159,8 @@ class CloudPointerLockTask(TriggerTask):
             return None
         try:
             return capture.run_in_loop(
-                page.evaluate('() => (window.__okPointerLockBridge || {}).mode || null'))
+                page.evaluate('() => (window.__okPointerLockBridge || {}).mode || null'),
+                timeout=3)
         except Exception:
             return None
 
@@ -159,21 +170,35 @@ class CloudPointerLockTask(TriggerTask):
         self._watcher_started = True
         exit_event = getattr(og, 'exit_event', None)
 
+        def _wait(seconds):
+            if exit_event is not None:
+                return bool(exit_event.wait(seconds))
+            import time
+            time.sleep(seconds)
+            return False
+
         def _watch():
+            backoff = 0
             try:
                 while True:
-                    if exit_event is not None:
-                        if exit_event.wait(2.0):
-                            break
-                    else:
-                        import time
-                        time.sleep(2.0)
+                    if _wait(5.0):
+                        break
                     capture = _cloud_capture()
                     if capture is None:
                         continue
+                    applied = self._applied_mode(capture)
+                    if applied is None:
+                        # 页面没就绪/卡顿时别每 2 秒连续 evaluate+切档，越堆越卡；
+                        # 退避后再试，避免拖慢长挂机的云游戏页面。
+                        backoff = min(backoff + 1, 6)
+                        if backoff >= 2:
+                            logger.debug(f'ok_cloud_pointer_lock: page not ready, backoff={backoff}')
+                        _wait(min(30.0, 5.0 * backoff))
+                        continue
+                    backoff = 0
                     # 页面重建后桥接会丢, 这里补回当前档位。
-                    if self._applied_mode(capture) != self._desired_mode():
-                        self._sync_now()
+                    if applied != self._expected_mode(capture):
+                        self._sync_now(timeout=3)
             except Exception as exc:  # pragma: no cover - 仅防御
                 logger.warning(f'ok_cloud_pointer_lock: watcher stopped: {exc}')
 

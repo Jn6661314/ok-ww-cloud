@@ -210,6 +210,10 @@ LIVE_POINTER_LOCK_BRIDGE_JS = '''(mode) => {
       setMode(next) {
         const target = next === 'real' ? 'real' : (next === 'fake' ? 'fake' : 'off');
         const changed = bridge.mode !== target;
+        let nativeLocked = false;
+        try {
+          nativeLocked = !!(nativeDesc && nativeDesc.get && nativeDesc.get.call(document));
+        } catch (e) {}
         // 先无条件还原原生实现, 再按目标档位覆盖; 这样任何档位都能从任何档位切过去。
         Element.prototype.requestPointerLock = nativeReq;
         Document.prototype.exitPointerLock = nativeExit;
@@ -221,6 +225,10 @@ LIVE_POINTER_LOCK_BRIDGE_JS = '''(mode) => {
           }
         } catch (e) {}
         window.__okFakePointerLock = null;
+        if (target !== 'real' && nativeLocked) {
+          // 运行中从真实锁定切走时先真正释放 OS 级指针锁, 否则系统光标仍被窗口捕获
+          try { nativeExit.call(document); } catch (e) {}
+        }
         let elementFn = nativeReq;
         if (target === 'fake') {
           window.__okRequestPointerLock = fakeReq;
@@ -524,6 +532,9 @@ class BrowserCaptureMethod(BaseCaptureMethod):
         self._next_tap_check = 0.0
         self._frame_source = None
         self._frame_lock = threading.Lock()
+        # 一次性自动任务运行中为 True：真实指针锁会把 CDP 的点技能移动当成转视角，
+        # 临时按“绝对坐标”跑，任务结束恢复配置档位。
+        self._automation_active = False
         # 关闭可能被任务线程和抓帧线程同时触发(exit_event 分支), 串行化避免同一 loop
         # 被两个线程同时 run_until_complete 而互锁。
         self._closing_lock = threading.Lock()
@@ -570,12 +581,41 @@ class BrowserCaptureMethod(BaseCaptureMethod):
         mode = _POINTER_LOCK_MODES.get(option.get(_CLOUD_POINTER_LOCK_KEY), _POINTER_LOCK_DEFAULT)
         if mode == 'fake' and not self.config.get('fake_pointer_lock', True):
             mode = 'off'
+        if mode == 'real' and getattr(self, '_automation_active', False):
+            # 自动任务（矩阵/深塔/日常/刷声骸等）运行时 CDP 会移动鼠标点技能和菜单；
+            # 真实锁定下这些移动会被云游戏当成转视角输入，镜头被带着乱转、回不正。
+            # 任务期间临时用绝对坐标，不改用户配置，任务结束恢复真实锁定。
+            return 'off'
         if mode == 'real' and not option.get(_CLOUD_HIDE_CURSOR_KEY, False):
             logger.warning(
                 f'cloud pointer lock: "{_CLOUD_HIDE_CURSOR_KEY}" is off and a real lock hides the '
                 'system cursor by browser rule; falling back to absolute coordinates')
             mode = 'off'
         return mode
+
+    def effective_pointer_lock_mode(self) -> str:
+        """当前页面实际应生效的档位（已考虑自动化任务临时降档）。"""
+        return self._pointer_lock_mode()
+
+    def set_automation_active(self, active: bool):
+        """一次性自动任务开始/结束时切换临时档位，不写配置、不重载页面。"""
+        active = bool(active)
+        if active == getattr(self, '_automation_active', False):
+            return
+        self._automation_active = active
+        mode = self._pointer_lock_mode()
+        page = getattr(self, 'page', None)
+        if page is None or page.is_closed():
+            logger.info(f'cloud pointer lock: automation active={active}, next page mode={mode}')
+            return
+
+        async def _apply():
+            if page.is_closed():
+                return None
+            return await page.evaluate(LIVE_POINTER_LOCK_BRIDGE_JS, mode)
+
+        applied = self.run_in_loop(_apply(), timeout=3)
+        logger.info(f'cloud pointer lock: automation active={active}, applied={applied}')
 
     def revert_page_cursor(self) -> None:
         """离开浏览器设备时尽力移除页面层 ``cursor:none``(断开观察器/监听器并还原样式)。"""
@@ -605,12 +645,13 @@ class BrowserCaptureMethod(BaseCaptureMethod):
             logger.debug(f'cloud config write failed: {key}={value}: {exc}')
             return False
 
-    def set_pointer_lock_mode(self, mode: str, persist: bool = True):
+    def set_pointer_lock_mode(self, mode: str, persist: bool = True, timeout: int = 15):
         """运行中切指针锁档位, 返回页面里实际生效的档位。
 
         ``mode`` 接受内部标识(``real``/``fake``/``off``)或配置里的中文选项名
         (``真实锁定``/``绝对坐标``/``伪锁定(旧)``)。切档走可逆桥接, **不重载页面**,
         所以不会丢云游戏连接与进度。没有活着的页面时只写配置并返回 ``None``。
+        自动任务运行中时 ``real`` 会临时按 ``off`` 生效，配置仍保存 ``real``。
         """
         target = _POINTER_LOCK_MODES.get(mode, mode)
         if target not in ('real', 'fake', 'off'):
@@ -628,13 +669,14 @@ class BrowserCaptureMethod(BaseCaptureMethod):
         page = getattr(self, 'page', None)
         if page is None or page.is_closed():
             return None
+        effective = self._pointer_lock_mode()
 
         async def _apply():
             if page.is_closed():
                 return None
-            return await page.evaluate(LIVE_POINTER_LOCK_BRIDGE_JS, target)
+            return await page.evaluate(LIVE_POINTER_LOCK_BRIDGE_JS, effective)
 
-        return self.run_in_loop(_apply())
+        return self.run_in_loop(_apply(), timeout=timeout)
 
     def apply_hide_cursor(self, enabled: bool, persist: bool = True):
         """运行中开关「隐藏系统鼠标光标」, 返回页面里实际生效的开关值。"""

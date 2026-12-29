@@ -537,9 +537,11 @@ class BattleRecognizer:
         title_text = _ocr_text(task, BattleRegions.RESULT_TITLE)
         if "挑战失败" in title_text or "对局失败" in title_text or ("失败" in title_text and "确定" in confirm_text):
             return BattlePhase.DEFEAT
-        # 定制版增量（失败自动重开）：标题/确定读丢了也能凭结算页的「再次挑战」认出失败页
+        # 定制版增量（失败自动重开）：标题/确定读丢了也能凭结算页的「再次挑战」认出失败页。
+        # 必须已经在方块对局里：终焉矩阵等界面的底栏也有「重新挑战/开始挑战」，
+        # 不能把别的玩法误认成命运博弈的结算页（否则会跑来乱点）。
         retry_text = _ocr_text(task, BattleRegions.RESULT_RETRY_SEARCH)
-        if "再次挑战" in retry_text or "重新挑战" in retry_text:
+        if getattr(task, "_in_battle", False) and ("再次挑战" in retry_text or "重新挑战" in retry_text):
             return BattlePhase.DEFEAT
         if "确定" in confirm_text and ("奖励" in victory_text or "对手" in _ocr_text(task, BattleRegions.RESULT_NEXT_BTN)):
             return BattlePhase.VICTORY

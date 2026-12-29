@@ -221,5 +221,23 @@ def apply_cloud_input() -> dict:
     }
 
 
+def set_automation_active(active: bool) -> None:
+    """一次性自动任务开始/结束: 浏览器云游戏真实锁定期间临时改绝对坐标。
+
+    真实锁定下 CDP 移动鼠标点技能/菜单会被游戏当成转视角输入，矩阵等 3D 场景
+    会镜头乱转、回正不了；任务结束恢复用户配置的档位。非浏览器设备无操作。
+    """
+    capture = _browser_capture()
+    if capture is None:
+        return
+    setter = getattr(capture, 'set_automation_active', None)
+    if not callable(setter):
+        return
+    try:
+        setter(bool(active))
+    except Exception as exc:
+        logger.debug(f'cloud input: automation pointer lock toggle failed: {exc}')
+
+
 def status() -> dict:
     return dict(_state)

@@ -372,6 +372,11 @@ class CubeDuelBattleTask(TriggerTask):
 
         self._out_of_battle_since = 0.0
 
+        # 没确认进入过方块对局就只处理“进入对局”的强信号；结算/重开按钮在终焉矩阵等
+        # 其他玩法里也有同名文案，宁可这次不自动重开，也不能在别的界面盲点。
+        if not self._in_battle and phase in (BattlePhase.VICTORY_NEXT, BattlePhase.VICTORY, BattlePhase.DEFEAT):
+            return False
+
         if not self._in_battle:
             self._in_battle = True
             self._reset_battle_session_state()
