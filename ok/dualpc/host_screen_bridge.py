@@ -523,6 +523,15 @@ class BridgeServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
+    @classmethod
+    def create(cls, bind, port, token="", verbose=False):
+        """创建独立 token/verbose 的服务实例（供桌面 UI 在进程内启动）。"""
+        handler = type("BoundBridgeHandler", (BridgeHandler,), {
+            "token": token or "",
+            "verbose": bool(verbose),
+        })
+        return cls((bind, int(port)), handler)
+
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="ok-ww 单电脑双机 · 宿主主屏桥")
@@ -536,7 +545,7 @@ def main(argv=None):
     w, h = _screen_size()
     BridgeHandler.token = args.token or ""
     BridgeHandler.verbose = args.verbose
-    srv = BridgeServer((args.bind, args.port), BridgeHandler)
+    srv = BridgeServer.create(args.bind, args.port, args.token, args.verbose)
     print(f"[host_screen_bridge] listening on http://{args.bind}:{args.port}  primary screen {w}x{h}", flush=True)
     if not args.token:
         print("[host_screen_bridge] 未设置 --token：请只在局域网/虚拟机网卡内使用", flush=True)

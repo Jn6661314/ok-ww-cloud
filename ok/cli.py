@@ -92,6 +92,17 @@ def run_web_command(args):
     config["gui"] = None
     web = dict(config.get("web") or {})
     web["enabled"] = True
+    # 单电脑双机: 未显式传 --port / --token 时，沿用 dualpc.json 里 UI 保存的 Web 控制台设置。
+    if getattr(args, "port", None) is None or getattr(args, "token", None) is None:
+        try:
+            from ok.dualpc.dualpc_config import load_settings
+            dualpc = load_settings()
+            if getattr(args, "port", None) is None:
+                web.setdefault("port", dualpc.get("web_port") or 8800)
+            if getattr(args, "token", None) is None:
+                web.setdefault("token", dualpc.get("web_token") or "")
+        except Exception:
+            pass
     if getattr(args, "host", None):
         web["host"] = args.host
     if getattr(args, "port", None) is not None:

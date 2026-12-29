@@ -15,6 +15,7 @@
 """
 
 import json
+import os
 import threading
 import time
 import traceback
@@ -22,6 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from ok.dualpc import dualpc_config as dpc
 from ok.util.logger import Logger
 
 logger = Logger.get_logger(__name__)
@@ -38,6 +40,8 @@ class LocalWebServer:
         self.host = str(self.config.get('host') or '0.0.0.0')
         self.port = int(self.config.get('port') or 8800)
         self.token = str(self.config.get('token') or '')
+        self.dualpc_path = self.config.get('dualpc_config_path') or None
+        self._initial_dualpc = dpc.load_settings(self.dualpc_path)
         self._httpd = None
         self._thread = None
         self._shot_lock = threading.Lock()
@@ -109,6 +113,7 @@ class LocalWebServer:
         out['remote_desktop'] = {
             'enabled': bool(rd.get('enabled')), 'url': rd.get('url', ''),
         }
+        out['dualpc'] = self.dualpc_state()
         if ex is not None:
             cur = getattr(ex, 'current_task', None)
             out['paused'] = bool(getattr(ex, 'paused', False))
@@ -212,6 +217,57 @@ class LocalWebServer:
             self._last_shot = (data, time.time())
             return data
 
+    # ------------------------------------------------------------------ dualpc
+    def dualpc_state(self):
+        settings = dpc.load_settings(self.dualpc_path)
+        rt, _, _ = self._runtime_parts()
+        active = (getattr(rt, 'config', None) or {}).get('remote_desktop') or {}
+        fields = ('enabled', 'url', 'token', 'monitor', 'timeout', 'jpeg_quality')
+        restart_required = any(settings.get(k) != self._initial_dualpc.get(k) for k in fields)
+        return {
+            'config_path': str(dpc.config_path(self.dualpc_path).resolve()),
+            'env_url': os.environ.get('OKWW_REMOTE_DESKTOP', ''),
+            'settings': settings,
+            'restart_required': restart_required,
+            'active': {'enabled': bool(active.get('enabled')), 'url': active.get('url', '')},
+            'web': {
+                'port': self.port,
+                'urls': dpc.web_console_urls(self.port, self.token),
+            },
+            'bridge_urls': dpc.bridge_urls(dpc.DEFAULT_BRIDGE_BIND, dpc.DEFAULT_BRIDGE_PORT),
+            'default_bridge_port': dpc.DEFAULT_BRIDGE_PORT,
+            'default_web_port': dpc.DEFAULT_WEB_PORT,
+            'probe_endpoint': '/api/dualpc/probe',
+        }
+
+    def save_dualpc_settings(self, data):
+        current = dpc.load_settings(self.dualpc_path)
+        merged = dict(current)
+        if isinstance(data, dict):
+            merged.update(data)
+        settings, path = dpc.save_settings(merged, path=self.dualpc_path)
+        return {
+            'ok': True,
+            'settings': settings,
+            'config_path': str(path.resolve()),
+            'restart_required': bool(
+                any(settings.get(k) != self._initial_dualpc.get(k)
+                    for k in ('enabled', 'url', 'token', 'monitor', 'timeout', 'jpeg_quality'))),
+        }
+
+    def probe_dualpc(self, data):
+        data = data if isinstance(data, dict) else {}
+        saved = dpc.load_settings(self.dualpc_path)
+        url = data.get('url', saved.get('url', ''))
+        token = data.get('token', saved.get('token', ''))
+        timeout = data.get('timeout', saved.get('timeout', 3.0))
+        monitor = data.get('monitor', saved.get('monitor', 0))
+        quality = min(int(data.get('jpeg_quality', saved.get('jpeg_quality', 85)) or 70), 75)
+        return dpc.probe_bridge(
+            url, token=token, timeout=timeout, include_preview=True,
+            monitor=monitor, jpeg_quality=quality,
+        )
+
     def tail_log(self, lines=120):
         rt = self.runtime
         path = None
@@ -264,7 +320,7 @@ class LocalWebServer:
 class _WebHandler(BaseHTTPRequestHandler):
     web: LocalWebServer = None
     protocol_version = 'HTTP/1.1'
-    server_version = 'ok-ww-web/1.0'
+    server_version = 'ok-ww-web/1.1'
 
     def log_message(self, fmt, *args):
         logger.debug('web %s' % (fmt % args))
@@ -313,6 +369,9 @@ class _WebHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         try:
             u = urlparse(self.path)
+            if u.path.rstrip('/') == '/favicon.ico':
+                self._send(204, b'', 'image/x-icon')
+                return
             q = parse_qs(u.query)
             if not self._token_ok(q):
                 self._json({'error': 'unauthorized'}, 401)
@@ -327,6 +386,9 @@ class _WebHandler(BaseHTTPRequestHandler):
                 return
             if p == '/api/state':
                 self._json(self.web.state())
+                return
+            if p == '/api/dualpc':
+                self._json(self.web.dualpc_state())
                 return
             if p == '/api/screenshot.jpg':
                 try:
@@ -371,6 +433,15 @@ class _WebHandler(BaseHTTPRequestHandler):
             if p == '/api/pause':
                 res = self.web.set_paused(bool(body.get('paused', True)))
                 self._json(res)
+                return
+            if p == '/api/dualpc/config':
+                try:
+                    self._json(self.web.save_dualpc_settings(body))
+                except ValueError as e:
+                    self._json({'ok': False, 'error': str(e)}, 400)
+                return
+            if p == '/api/dualpc/probe':
+                self._json(self.web.probe_dualpc(body))
                 return
             self._json({'error': 'not found', 'path': p}, 404)
         except Exception as e:

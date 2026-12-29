@@ -671,6 +671,8 @@ config = {
         # 主主不再直接注册，插件停用时任务与页签都不加载。
         # 减特征设置：界面勾选框写 stealth_lite.json，重启生效（默认全关）
         ["src.gui.StealthLiteTab", "StealthLiteTab"],
+        # 单电脑双机：宿主桥启停 / 虚拟机配置 / Web 控制台启动与全流程教程
+        ["src.gui.DualPcTab", "DualPcTab"],
     ],
     # 手机投屏/远程串流三合一, 只保留一个 option(内部名仍为 MuMu 安卓 Config)
     'global_configs': [basic_config_option, key_config_option, char_config_option, monthly_card_config_option,
@@ -873,7 +875,7 @@ def _load_dualpc_config():
         windows_cfg = config.get('windows')
         if isinstance(windows_cfg, dict):
             windows_cfg['start_exe'] = False
-        logger.info(f'单电脑双机已开启: 主主主屏桥 {config_out["url"]}')
+        logger.info(f'单电脑双机已开启: 主屏桥 {config_out["url"]}')
     else:
         config_out['enabled'] = False
     return config_out
