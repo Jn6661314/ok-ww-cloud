@@ -42,6 +42,15 @@ def cloud_touch_bridge():
     开关: configs/cloud_touch_bridge.json
         {"enabled": true, "url": "http://127.0.0.1:9611/cmd"}
     """
+    # 应用内自动启动的安卓UA浏览器自带触摸桥，优先于手工配置文件；
+    # 这样用户不用再手动跑 harness / 写 cloud_touch_bridge.json。
+    try:
+        from src import cloud_phone_browser
+        builtin_url = cloud_phone_browser.bridge_url()
+        if builtin_url:
+            return {'url': builtin_url}
+    except Exception:
+        pass
     if 'cfg' in _CLOUD_TOUCH_BRIDGE:
         return _CLOUD_TOUCH_BRIDGE['cfg']
     cfg = None

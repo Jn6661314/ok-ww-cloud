@@ -370,6 +370,22 @@ class StartController:
         communicate.starting_emulator.emit(True, None, 0)
         return True
 
+    def _ensure_cloud_phone_browser_ready(self, device=None):
+        """云·鸣潮安卓UA: 点击开始任务时先确保自动启动的浏览器窗口已拉起。"""
+        dm = og.device_manager
+        try:
+            from src.cloud_phone_browser import ensure_started
+            url = (getattr(dm, 'browser_config', None) or {}).get('url')
+            ok = ensure_started(getattr(dm, 'global_config', None), url=url)
+        except Exception as e:
+            logger.error(f'云·鸣潮安卓UA: 自动启动浏览器异常: {e}')
+            ok = False
+        if not ok:
+            logger.error('云·鸣潮安卓UA: 安卓UA浏览器未能自动启动, 详见 logs/cloud_phone_browser.log')
+            communicate.starting_emulator.emit(
+                True, self.tr("Start game failed, please start game first"), 0)
+        return ok
+
     def start_device(self, initial_refresh_done=False):
         device = og.device_manager.get_preferred_device()
         logger.info(f'start_device: {device}')
@@ -378,6 +394,17 @@ class StartController:
             return self._start_child_session(device, initial_refresh_done)
 
         if device and not device['connected']:
+            if (device.get('device') == 'windows'
+                    and getattr(og.device_manager, 'phone_mirror_cloud', False)):
+                # 云·鸣潮 安卓UA: 与 PC 云一样自动拉起浏览器, 不要求管理员权限,
+                # 也不走"找不到游戏 exe"的提示。
+                if not self._ensure_cloud_phone_browser_ready(device):
+                    return False
+                if not self._wait_until_device_ready():
+                    return False
+                self.resize_to_requested_size()
+                communicate.starting_emulator.emit(True, None, 0)
+                return True
             if device['device'] == "windows" and not is_admin():
                 communicate.starting_emulator.emit(True,
                                                    self.tr("PC version requires admin privileges, Please restart this app with admin privileges!"),

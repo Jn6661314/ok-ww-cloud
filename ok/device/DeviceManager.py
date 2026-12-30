@@ -320,6 +320,24 @@ class DeviceManager:
     #   1. 远控软件不处理窗口消息(PostMessage 打到它窗口上不会转发), 必须用 Pynput;
     #   2. 窗口客户区必须是 16:9 且画面铺满, 否则坐标换算和识图会整体偏移。
     # ------------------------------------------------------------------
+    def _ensure_cloud_phone_browser_started(self):
+        """云·鸣潮安卓UA: 没有云游戏窗口时自动启动安卓UA浏览器(含触摸桥)。"""
+        try:
+            from src.cloud_phone_browser import ensure_started
+            url = (getattr(self, 'browser_config', None) or {}).get('url')
+            return ensure_started(getattr(self, 'global_config', None), url=url)
+        except Exception as e:
+            logger.warning(f'云·鸣潮安卓UA: 自动启动浏览器失败: {e}')
+            return False
+
+    def _stop_cloud_phone_browser(self):
+        """关闭由本程序自动启动的安卓UA浏览器(手工打开的窗口不受影响)。"""
+        try:
+            from src.cloud_phone_browser import stop
+            stop()
+        except Exception as e:
+            logger.debug(f'云·鸣潮安卓UA: 停止自动启动浏览器失败: {e}')
+
     def set_stream_window(self, title, force_pynput=True, phone=False, cloud=False):
         """把窗口标题匹配 ``title`` 的远控/串流窗口当作 windows 设备。
 
@@ -355,11 +373,15 @@ class DeviceManager:
             if not getattr(pattern, 'pattern', ''):
                 pattern = None
 
+        new_cloud_phone = bool(phone) and bool(cloud)
+        if getattr(self, 'phone_mirror_cloud', False) and not new_cloud_phone:
+            # 从云·鸣潮安卓UA切到 NectarLink 或普通串流: 关掉自动启动的安卓UA浏览器。
+            self._stop_cloud_phone_browser()
         self.stream_window_mode = True
         # 手机投屏: 窗口里是安卓手机画面, 任务侧要按安卓端处理。
         self.phone_mirror_mode = bool(phone)
         # 云游戏(浏览器窗口): 不做窗口最大化, 画面就是整块网页。
-        self.phone_mirror_cloud = bool(phone) and bool(cloud)
+        self.phone_mirror_cloud = new_cloud_phone
         if phone:
             # 配置热更新重新打开投屏: 之前的云游戏选择已经作废, 允许刷新把
             # preferred 从残留的 browser 纠正回投屏设备。
@@ -430,7 +452,10 @@ class DeviceManager:
         """
         backup = getattr(self, '_stream_window_backup', None)
         was_stream = bool(getattr(self, 'stream_window_mode', False))
+        was_cloud_phone = bool(getattr(self, 'phone_mirror_cloud', False))
         if backup is None and not was_stream:
+            if was_cloud_phone:
+                self._stop_cloud_phone_browser()
             return False
         if backup is not None:
             cfg = self.windows_capture_config
@@ -455,6 +480,8 @@ class DeviceManager:
         self.phone_mirror_mode = False
         self.phone_mirror_cloud = False
         self._stream_window_backup = None
+        if was_cloud_phone:
+            self._stop_cloud_phone_browser()
         logger.info('stream window mode disabled, restored default PC client config')
         return True
 
@@ -464,6 +491,9 @@ class DeviceManager:
         Args:
             engine: SidecarEngine 实例; None 表示关掉内置引擎。
         """
+        if engine is not None and getattr(self, 'phone_mirror_cloud', False):
+            self._stop_cloud_phone_browser()
+            self.phone_mirror_cloud = False
         self.phone_mirror_engine = engine
         self.phone_mirror_engine_mode = engine is not None
         if engine is not None:
@@ -1690,6 +1720,18 @@ class DeviceManager:
                         # 手机投屏: 窗口客户区里是手机画面(可能带 NectarLink 工具条
                         # 和黑边), 不做 16:9 参考尺寸裁剪 —— 手机画面比例由手机决定,
                         # 强行按 16:9 裁会把画面切掉。抓屏时由投屏适配层裁到画面区。
+                        if getattr(self, 'phone_mirror_cloud', False):
+                            # 云·鸣潮 安卓UA: 与 PC 端云鸣潮一样自动启动浏览器。
+                            # 先关掉 PC 云浏览器, 释放共享的 playwright profile 锁。
+                            old_capture = getattr(self, 'capture_method', None)
+                            if isinstance(old_capture, BrowserCaptureMethod):
+                                try:
+                                    old_capture.close()
+                                except Exception as e:
+                                    logger.warning(f'关闭旧云游戏浏览器失败: {e}')
+                                self.capture_method = None
+                            if not self._ensure_cloud_phone_browser_started():
+                                logger.warning('云·鸣潮安卓UA: 自动启动浏览器暂未就绪, 稍后刷新会继续尝试')
                         self.ensure_hwnd(title, exe,
                                          hwnd_class=self.windows_capture_config.get('hwnd_class'),
                                          top_hwnd_class=self.windows_capture_config.get('top_hwnd_class'))
@@ -1755,6 +1797,8 @@ class DeviceManager:
                 preferred['connected'] = connected
             self.check_stream_window_resolution()
         elif preferred['device'] == 'browser':
+            # 切到 PC 端云鸣潮: 释放安卓UA自动启动的浏览器及其 profile 锁。
+            self._stop_cloud_phone_browser()
             if not isinstance(self.capture_method, BrowserCaptureMethod):
                 if self.capture_method is not None:
                     self.capture_method.close()
@@ -1769,6 +1813,7 @@ class DeviceManager:
 
             preferred['connected'] = self.capture_method.connected()
         else:
+            self._stop_cloud_phone_browser()
             width, height = self.get_resolution()
             # 安卓设备下 capture 必须按当前设备纠偏：从 PC/云游戏切过来时
             # devices.json 可能残留 'windows'，照它走会去找启动器 exe 而 hwnd=0，
@@ -1911,7 +1956,7 @@ class DeviceManager:
             # 投屏/云游戏: 鸣潮跑在手机或浏览器云端, 本机没有可启动的 exe。
             if getattr(self, 'phone_mirror_cloud', False):
                 logger.info('云·鸣潮安卓UA模式: 游戏在浏览器云游戏窗口里, 本机不启动游戏; '
-                            '请先打开云·鸣潮安卓UA的浏览器窗口。')
+                            '由内置启动器自动打开安卓UA浏览器窗口(含触摸桥)。')
             else:
                 logger.info('手机投屏模式: 游戏在手机上运行, 本机不启动游戏; '
                             '请确认 NectarLink 的手机投屏窗口已打开。')
