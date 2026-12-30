@@ -320,6 +320,17 @@ class DeviceManager:
     #   1. 远控软件不处理窗口消息(PostMessage 打到它窗口上不会转发), 必须用 Pynput;
     #   2. 窗口客户区必须是 16:9 且画面铺满, 否则坐标换算和识图会整体偏移。
     # ------------------------------------------------------------------
+    def _pc_browser_config(self):
+        """PC 端云鸣潮浏览器配置：应用「云游戏 → 云鸣潮打开地址」自定义覆盖。
+
+        只用于 PC 浏览器设备；「云鸣潮 安卓UA」仍使用 browser_config 中的
+        内置官方地址，不受 PC 自定义地址影响。
+        """
+        from src.cloud_url import resolve_cloud_url
+        cfg = dict(self.browser_config or {})
+        cfg['url'] = resolve_cloud_url(cfg, self.global_config)
+        return cfg
+
     def _ensure_cloud_phone_browser_started(self):
         """云·鸣潮安卓UA: 没有云游戏窗口时自动启动安卓UA浏览器(含触摸桥)。"""
         try:
@@ -937,7 +948,7 @@ class DeviceManager:
         if isinstance(self.capture_method, BrowserCaptureMethod):
             connected = self.capture_method.connected()
         self.device_dict['browser'] = {
-            "address": self.browser_config.get('url'),
+            "address": self._pc_browser_config().get('url'),
             "imei": 'browser',
             "device": "browser",
             "nick": nick,
@@ -1803,7 +1814,7 @@ class DeviceManager:
                 if self.capture_method is not None:
                     self.capture_method.close()
                 self.capture_method = BrowserCaptureMethod(
-                    self.browser_config, self.exit_event, global_config=self.global_config)
+                    self._pc_browser_config(), self.exit_event, global_config=self.global_config)
                 communicate.overlay_source_changed.emit()
             if not isinstance(self.interaction, BrowserInteraction):
                 self.interaction = BrowserInteraction(self.capture_method)

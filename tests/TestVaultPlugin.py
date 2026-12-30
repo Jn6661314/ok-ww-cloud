@@ -174,5 +174,34 @@ class VaultTabVmUiTest(unittest.TestCase):
                                              f'{type(item.widget()).__name__} 在 {width}px 下溢出')
 
 
+    def test_stale_vault_module_does_not_break_install(self):
+        """旧版 working/vault 已加载时，插件仍应加载自带的新版 vault 包。"""
+        import types
+        module, app, tab = self._load_tab()
+        stale = types.ModuleType('vault')
+        stale.__file__ = str(Path(_WORK) / 'vault' / '__init__.py')
+        stale.__path__ = [str(Path(_WORK) / 'vault')]
+        saved = dict(sys.modules)
+        sys.modules['vault'] = stale
+        try:
+            # 旧包里没有 vm_provider，修复前这里会抛 ImportError 使 _vl=None
+            vc, vl, vp = module._vault_modules()
+            self.assertTrue(str(vl.__file__).startswith(str(PLUGIN / 'vault')))
+            self.assertTrue(str(vp.__file__).startswith(str(PLUGIN / 'vault')))
+        finally:
+            sys.modules.clear()
+            sys.modules.update(saved)
+
+    def test_buttons_safe_when_vault_modules_unavailable(self):
+        """模块不可用时点安装/自检等按钮应给出提示，不抛 AttributeError。"""
+        module, app, tab = self._load_tab()
+        tab._vc = tab._vl = tab._vp = None
+        tab._vault_error = 'ImportError: simulated'
+        for fn in (tab._doctor, tab._install, tab._start, tab._stop, tab._uninstall):
+            fn()
+        self.assertIn('独立空间模块不可用', tab.status_label.text())
+        self.assertIn('simulated', tab.output.toPlainText())
+
+
 if __name__ == '__main__':
     unittest.main()

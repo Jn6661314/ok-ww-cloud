@@ -54,7 +54,14 @@ def notify_device_config_changed(config, key):
 
 
 def notify_global_config_changed(config, key):
-    """云游戏光标/指针锁设置写回后热应用到当前页面; 返回是否真的应用了。"""
+    """云游戏光标/指针锁/打开地址设置写回后热应用; 返回是否真的应用了。"""
+    if key == '云鸣潮打开地址':
+        try:
+            from src import cloud_url
+            return bool(cloud_url.apply_cloud_url_hot(config, key))
+        except Exception as e:
+            logger.warning(f'云鸣潮打开地址热更新失败: {e}')
+            return False
     if key not in CLOUD_CURSOR_KEYS:
         return False
     try:

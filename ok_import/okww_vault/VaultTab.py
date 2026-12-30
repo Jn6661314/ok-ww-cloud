@@ -9,6 +9,7 @@
 边界：无 Hyper-V / VMware / Windows Sandbox 依赖，不引入虚拟机硬件特征；
 Windows 进程枚举与 ACE 内核驱动仍可看到进程名/PID，不承诺内核级不可见或防封。
 """
+import importlib
 import json
 import os
 import sys
@@ -97,10 +98,26 @@ class _FlowLayout(QLayout):
 
 
 def _vault_modules():
-    """延迟导入插件自带的 vault 包，避免非 Windows 或精简包启动时报错。"""
-    plugin_root = os.path.dirname(os.path.abspath(__file__))
+    """延迟导入插件自带的 vault 包，避免非 Windows 或精简包启动时报错。
+
+    旧版（v1.10.45/46）把 ``vault/`` 放在工作目录根，进程里可能已经加载过
+    旧 ``vault`` 包；此时 ``sys.modules['vault']`` 会挡住插件自带的新版包，
+    导致 ``from vault import vm_provider`` 抛 ImportError。这里先清理所有
+    不指向插件目录的 ``vault*`` 模块再导入，保证始终使用插件内版本。
+    """
+    plugin_root = os.path.abspath(os.path.dirname(__file__))
+    plugin_vault = os.path.abspath(os.path.join(plugin_root, 'vault'))
+    for name in list(sys.modules):
+        if name != 'vault' and not name.startswith('vault.'):
+            continue
+        module = sys.modules.get(name)
+        path = getattr(module, '__file__', '') or ''
+        if path and os.path.abspath(path).startswith(plugin_vault):
+            continue
+        sys.modules.pop(name, None)
     if plugin_root not in sys.path:
         sys.path.insert(0, plugin_root)
+    importlib.invalidate_caches()
     from vault import vault_config as vc
     from vault import vault_launcher as vl
     from vault import vm_provider as vp
@@ -131,11 +148,13 @@ class VaultTab(CustomTab):
         self._worker = None
         self._busy = False
         self._suppress_dialog = os.environ.get('QT_QPA_PLATFORM', '').lower() == 'offscreen'
+        self._vault_error = ''
         try:
             self._vc, self._vl, self._vp = _vault_modules()
         except Exception as exc:
             self._vc = self._vl = self._vp = None
-            logger.warning(f'vault unavailable: {exc}')
+            self._vault_error = f'{type(exc).__name__}: {exc}'
+            logger.warning(f'vault unavailable: {self._vault_error}')
 
         # 滚动区内容宽度始终跟随视口，禁止任何子项把 view 撑宽。
         self.view.setMinimumWidth(0)
@@ -331,9 +350,10 @@ class VaultTab(CustomTab):
         if not self._vp:
             self.vm_hint.setText('虚拟机提供器不可用。')
             return
+        vp = self._vp
         worker = _VaultWorker(lambda: {
-            'detected': self._vp.detect_providers(),
-            'host': self._vp.detect_bridge_host(),
+            'detected': vp.detect_providers(),
+            'host': vp.detect_bridge_host(),
         })
         self._vm_probe_worker = worker
         worker.finished_ok.connect(self._on_vm_probe)
@@ -346,7 +366,8 @@ class VaultTab(CustomTab):
 
     def _reload(self):
         if not self._vc or not self._vl:
-            self.status_label.setText('独立空间模块不可用（仅 Windows 绿色包支持）。')
+            detail = f'（{self._vault_error}）' if self._vault_error else '（仅 Windows 绿色包支持）'
+            self.status_label.setText(f'独立空间模块不可用{detail}；请重启 ok-ww 或更新插件后重试。')
             return
         cfg = self._settings()
         vm_mode = cfg.get('backend', 'container') == 'vm'
@@ -421,8 +442,20 @@ class VaultTab(CustomTab):
 
     # ---------- 后台执行 ----------
 
+    def _require_vault(self):
+        """模块加载失败时给出明确提示，避免点击按钮抛 AttributeError。"""
+        if self._vc and self._vl and self._vp:
+            return True
+        detail = self._vault_error or '仅 Windows 绿色包支持'
+        msg = f'独立空间模块不可用：{detail}'
+        self.status_label.setText(msg)
+        self.output.appendPlainText(msg)
+        if not self._suppress_dialog:
+            show_toast(self.window(), msg, title='独立空间不可用', tone='danger')
+        return False
+
     def _run(self, fn, *args, **kwargs):
-        if self._busy or not self._vl:
+        if not self._require_vault() or self._busy:
             return
         self._busy = True
         for btn in (self.doctor_button, self.install_button, self.start_button,
@@ -454,9 +487,13 @@ class VaultTab(CustomTab):
         show_toast(self.window(), f'独立空间操作失败：{message}', title='错误', tone='danger')
 
     def _doctor(self):
+        if not self._require_vault():
+            return
         self._run(self._vl.doctor)
 
     def _install(self):
+        if not self._require_vault():
+            return
         self._apply_settings(installed=True)
         cfg = self._settings()
         self._run(self._vl.install, 'default',
@@ -472,13 +509,19 @@ class VaultTab(CustomTab):
                   bridge_host=cfg.get('bridge_host', ''))
 
     def _start(self):
+        if not self._require_vault():
+            return
         self._apply_settings(installed=False)
         self._run(self._vl.start, 'default',
                   bridge_disguise=self.bridge_disguise_box.currentText(),
                   force=True)
 
     def _stop(self):
+        if not self._require_vault():
+            return
         self._run(self._vl.stop, 'default', stop_bridge=True)
 
     def _uninstall(self):
+        if not self._require_vault():
+            return
         self._run(self._vl.uninstall, 'default', purge_data=False)

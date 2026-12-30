@@ -289,6 +289,8 @@ RELATIVE_FILES = [
     'src/gui/UserDataTab.py',
     'src/user_data_transfer.py',
     'src/cloud_input.py',
+    # PC 端云鸣潮打开地址自定义（设置页「云鸣潮打开地址」→ browser.url）
+    'src/cloud_url.py',
     # 战斗期间浏览器按键连发（修 CDP 按键被吞/掉包）：次数与间隔走「云游戏」配置，
     # 只在 BaseCombatTask / AutoCombatTask / WastesTask 的战斗循环内生效。
     'src/browser_key_repeat.py',

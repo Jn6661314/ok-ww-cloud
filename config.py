@@ -525,6 +525,7 @@ android_config_option = ConfigOption('MuMu 安卓 Config', {
 # 真实指针锁会让浏览器按规范收掉光标, 两者必须自洽, 否则用户关掉开关也还是看不见光标。
 cloud_config_option = ConfigOption('云游戏', {
     '兼容模式Enable': False,
+    '云鸣潮打开地址': '',
     '画面分辨率': '1600x900',
     '隐藏系统鼠标光标': True,
     '锁定鼠标模式': '真实锁定',
@@ -540,6 +541,7 @@ cloud_config_option = ConfigOption('云游戏', {
     '战斗排轴Enable': False,
 }, description='云鸣潮(浏览器云游戏)兼容设置', config_type={
     '兼容模式Enable': {'group': '云鸣潮兼容'},
+    '云鸣潮打开地址': {'type': 'line_edit', 'minimum_width': 340, 'group': '云鸣潮兼容'},
     '画面分辨率': {'type': 'drop_down', 'options': ['1600x900', '1920x1080', '1280x720'],
                     'group': '云鸣潮兼容'},
     '隐藏系统鼠标光标': {'group': '输入与视角'},
@@ -563,6 +565,10 @@ cloud_config_option = ConfigOption('云游戏', {
         '开启后: 任务判不到大世界时不再自动反复按 ESC(改由云游戏错误恢复链重启浏览器), '
         '并给返回键加刹车(10秒内最多5次)、放宽16:9分辨率校验。'
         '用于修复「OCR正常但识别框偏移→一直重复ESC卡死」。默认关闭, 需要重启 ok-ww。',
+    '云鸣潮打开地址':
+        'PC 端云鸣潮浏览器打开地址（http/https 完整链接）。留空使用内置官方地址 '
+        'https://mc.kurogames.com/cloud/#/；填写后仅影响 PC 端云鸣潮浏览器，'
+        '不影响「云鸣潮 安卓UA」。无效地址会自动回退内置地址。改完需重新选择云游戏设备或重启 ok-ww 生效。',
     '画面分辨率':
         '云游戏浏览器窗口/画布分辨率。默认 1600x900; Win11 可上 1920x1080, '
         'Win10 上 1080p+WebRTC 会闪退请勿选。改完需重启 ok-ww。',
