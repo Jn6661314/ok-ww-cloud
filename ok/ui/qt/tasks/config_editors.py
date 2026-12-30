@@ -34,6 +34,10 @@ def _is_device_config(config):
         return False
 
 
+# 云游戏光标/指针锁设置写回后需要立即作用到当前浏览器页面，不能等重启。
+CLOUD_CURSOR_KEYS = frozenset({'隐藏系统鼠标光标', '锁定鼠标模式'})
+
+
 def notify_device_config_changed(config, key):
     """配置写回后按需触发设备模式热更新; 返回是否真的触发了。"""
     if key not in DEVICE_MODE_KEYS or not _is_device_config(config):
@@ -46,6 +50,18 @@ def notify_device_config_changed(config, key):
         return bool(reapply())
     except Exception as e:
         logger.warning(f'设备配置热更新失败: {e}')
+        return False
+
+
+def notify_global_config_changed(config, key):
+    """云游戏光标/指针锁设置写回后热应用到当前页面; 返回是否真的应用了。"""
+    if key not in CLOUD_CURSOR_KEYS:
+        return False
+    try:
+        from src import cloud_input
+        return bool(cloud_input.apply_cursor_setting_hot(config, key))
+    except Exception as e:
+        logger.warning(f'云游戏光标设置热更新失败: {e}')
         return False
 from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.cards import CONTROL_COLUMN, SettingRow
@@ -91,6 +107,7 @@ class ConfigEditor(SettingRow):
         self.config[self.key] = value
         self.value_changed.emit(value)
         notify_device_config_changed(self.config, self.key)
+        notify_global_config_changed(self.config, self.key)
 
     def update_value(self) -> None:
         pass

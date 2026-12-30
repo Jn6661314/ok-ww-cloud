@@ -39,7 +39,10 @@ logger = Logger.get_logger(__name__)
 
 CONFIG_NAME = '云游戏'
 KEY_HIDE_CURSOR = '隐藏系统鼠标光标'
+KEY_POINTER_LOCK = '锁定鼠标模式'
 KEY_MIDDLE_NO_MOVE = '中键居中不移动鼠标'
+# 设置页改完这些键需要立即作用到当前云游戏页面，不能等重启。
+HOT_CURSOR_KEYS = frozenset({KEY_HIDE_CURSOR, KEY_POINTER_LOCK})
 
 _state = {
     'cursor_hidden': False,
@@ -219,6 +222,48 @@ def apply_cloud_input() -> dict:
         'cursor_hidden': False,
         'middle_no_move': _setting_enabled(KEY_MIDDLE_NO_MOVE, True),
     }
+
+
+def _is_cloud_cursor_config(config) -> bool:
+    """确认改动的配置对象确实是「云游戏」全局配置，避免任务配置误触发。"""
+    if not isinstance(config, dict):
+        return False
+    if KEY_HIDE_CURSOR in config or KEY_POINTER_LOCK in config:
+        return True
+    try:
+        from ok import og
+        executor = getattr(og, 'executor', None)
+        gc = getattr(executor, 'global_config', None)
+        return gc is not None and gc.get_config(CONFIG_NAME) is config
+    except Exception:
+        return False
+
+
+def apply_cursor_setting_hot(config=None, key=None) -> bool:
+    """设置页切换「隐藏系统鼠标光标」/「锁定鼠标模式」后热生效，不重载页面。
+
+    返回 True 表示已应用到当前活着的浏览器页面；False 表示改动与本功能无关，
+    或当前没有浏览器页面（配置已落盘，下次进入云游戏设备时生效）。
+    """
+    if key is not None and key not in HOT_CURSOR_KEYS:
+        return False
+    if config is not None and not _is_cloud_cursor_config(config):
+        return False
+    capture = _browser_capture()
+    if capture is None:
+        return False
+    apply = getattr(capture, 'apply_hide_cursor', None)
+    if not callable(apply):
+        return False
+    cfg = config if isinstance(config, dict) and KEY_HIDE_CURSOR in config else _cloud_config()
+    enabled = bool(cfg.get(KEY_HIDE_CURSOR, False))
+    try:
+        applied = apply(enabled, persist=False)
+        logger.info(f'cloud input: hot cursor setting applied enabled={enabled}, result={applied}')
+        return True
+    except Exception as exc:
+        logger.warning(f'cloud input: hot cursor setting failed: {exc}')
+        return False
 
 
 def set_automation_active(active: bool) -> None:

@@ -679,28 +679,47 @@ class BrowserCaptureMethod(BaseCaptureMethod):
         return self.run_in_loop(_apply(), timeout=timeout)
 
     def apply_hide_cursor(self, enabled: bool, persist: bool = True):
-        """运行中开关「隐藏系统鼠标光标」, 返回页面里实际生效的开关值。"""
+        """运行中开关「隐藏系统鼠标光标」, 返回页面里实际生效的开关值。
+
+        热开启时补注册 context init script（启动时开关关闭则没注册过，否则页面
+        刷新/导航后会退回显示光标）；关闭时 ``REMOVE_CURSOR_JS`` 会把禁用标记写进
+        ``localStorage``，新页面同样保持可见。最后同步指针锁档位：隐藏开关关闭时
+        真实锁定必须同步降级为绝对坐标，否则浏览器仍会按规范收掉系统光标。
+        """
         enabled = bool(enabled)
         if persist:
             self._cloud_config_write(_CLOUD_HIDE_CURSOR_KEY, enabled)
+        browser = getattr(self, 'browser', None)
+        loop = getattr(self, 'loop', None)
+        if enabled and browser is not None and loop is not None and loop.is_running():
+            try:
+                self.run_in_loop(
+                    browser.add_init_script(script=f'({HIDE_CURSOR_JS})()'), timeout=3)
+            except Exception as exc:
+                logger.debug(f'cloud cursor init script register failed: {exc}')
         page = getattr(self, 'page', None)
-        if page is None or page.is_closed():
-            return None
+        result = None
+        if page is not None and not page.is_closed():
 
-        async def _apply():
-            if page.is_closed():
-                return None
-            if enabled:
-                await page.evaluate(CLEAR_DISABLED_JS)
-                await page.evaluate(HIDE_CURSOR_JS)
-            else:
-                await page.evaluate(REMOVE_CURSOR_JS)
-                # 关掉隐藏后仍然要压住页面自己写的 cursor:none —— 否则登录页
-                # 还是没光标。关着状态的脚本只在登录界面注入 cursor:auto。
-                await page.evaluate(HIDE_CURSOR_JS)
-            return enabled
+            async def _apply():
+                if page.is_closed():
+                    return None
+                if enabled:
+                    await page.evaluate(CLEAR_DISABLED_JS)
+                    await page.evaluate(HIDE_CURSOR_JS)
+                else:
+                    await page.evaluate(REMOVE_CURSOR_JS)
+                    # 关掉隐藏后仍然要压住页面自己写的 cursor:none —— 否则登录页
+                    # 还是没光标。关着状态的脚本只在登录界面注入 cursor:auto。
+                    await page.evaluate(HIDE_CURSOR_JS)
+                return enabled
 
-        return self.run_in_loop(_apply())
+            result = self.run_in_loop(_apply())
+        try:
+            self.set_pointer_lock_mode(self._pointer_lock_mode(), persist=False, timeout=3)
+        except Exception as exc:
+            logger.debug(f'cloud pointer lock sync after hide cursor failed: {exc}')
+        return result
 
     def _start_loop(self):
         asyncio.set_event_loop(self.loop)

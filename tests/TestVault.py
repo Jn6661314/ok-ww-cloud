@@ -110,7 +110,8 @@ class VaultWin32Test(unittest.TestCase):
 
 
 class VaultTabTest(unittest.TestCase):
-    def test_tab_offscreen(self):
+    @staticmethod
+    def _load_tab():
         import importlib.util
         from PySide6.QtWidgets import QApplication
         path = Path(_REPO) / 'src' / 'gui' / 'VaultTab.py'
@@ -118,9 +119,45 @@ class VaultTabTest(unittest.TestCase):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         app = QApplication.instance() or QApplication([])
-        tab = module.VaultTab()
+        return module, app, module.VaultTab()
+
+    def test_tab_offscreen(self):
+        module, app, tab = self._load_tab()
         self.assertEqual(tab.name, '独立空间')
         self.assertIsNotNone(tab.status_label.text())
+
+    def test_layout_fits_window_width_and_wraps(self):
+        from PySide6.QtGui import QGuiApplication
+        module, app, tab = self._load_tab()
+        if QGuiApplication.platformName() != 'offscreen':
+            self.skipTest('需要 offscreen 平台进行布局回归')
+        for width, height in ((560, 460), (800, 700), (1280, 800)):
+            tab.resize(width, height)
+            tab.show()
+            app.processEvents()
+            vp = tab.viewport()
+            self.assertLessEqual(tab.view.width(), vp.width() + 1,
+                                 f'滚动内容在 {width}px 宽度下被撑宽')
+            stack = [tab.vBoxLayout]
+            while stack:
+                lay = stack.pop()
+                for i in range(lay.count()):
+                    item = lay.itemAt(i)
+                    if item.layout() is not None:
+                        stack.append(item.layout())
+                    elif item.widget() is not None:
+                        geom = item.widget().geometry()
+                        self.assertLessEqual(geom.right(), vp.width() + 1,
+                                             f'{type(item.widget()).__name__} 在 {width}px 下溢出')
+                        self.assertGreaterEqual(geom.left(), -1)
+        # 说明文字按宽度自动换行，而不是撑成单行
+        tab.resize(560, 460)
+        app.processEvents()
+        narrow = tab.vBoxLayout.itemAt(1).widget().height()
+        tab.resize(1280, 800)
+        app.processEvents()
+        wide = tab.vBoxLayout.itemAt(1).widget().height()
+        self.assertGreater(narrow, wide)
 
 
 if __name__ == '__main__':

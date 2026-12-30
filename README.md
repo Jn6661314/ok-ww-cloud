@@ -59,7 +59,7 @@ Rust 业务内核 + Qt 界面，基线为 ok-ww-enhanced 与老版 ok-script）�
 
 - 隔离层：Medium IL 受限令牌、独立 WindowStation/Desktop（`WinSta0\vault`）、Job Object、私有 `APPDATA`/`LOCALAPPDATA`/`TEMP`/配置根、裁剪宿主痕迹的环境块；可选独立子会话与容器/屏幕桥 PE 伪装。不依赖 Hyper-V / VMware / Windows Sandbox。
 - 私有运行时镜像：可执行映像独立复制（Medium IL），其余文件同卷 NTFS 硬链接零复制，不修改宿主安装目录的 ACL/标签。
-- 入口：设置页「独立空间」页签，或命令行 `python vault/vault_launcher.py doctor|install|start|status|stop|uninstall`。
+- 入口：设置页「独立空间」页签（支持窗口宽高自适应，说明分段换行），或命令行 `python vault/vault_launcher.py doctor|install|start|status|stop|uninstall`。
 - **边界**：用户态跨进程句柄、窗口枚举与资源访问受隔离，但 Windows 进程枚举与反作弊内核驱动仍可看到系统进程表中的 PID/映像名；**不承诺「ACE 扫不到」或防封**。
 
 ## 更新日志

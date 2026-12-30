@@ -170,3 +170,9 @@ class ConfigSection(QWidget):
                     self.config[key] = self.option.default_config[key]
         for form in self.forms:
             form.update_config()
+        # 重置绕过了 ConfigEditor.update_config，需要单独补发热生效通知。
+        from ok.ui.qt.tasks.config_editors import CLOUD_CURSOR_KEYS, notify_global_config_changed
+        keys = self.keys if self.keys is not None else list(self.option.default_config)
+        for key in keys:
+            if key in CLOUD_CURSOR_KEYS:
+                notify_global_config_changed(self.config, key)
