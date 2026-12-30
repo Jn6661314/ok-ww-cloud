@@ -1,5 +1,5 @@
 # 交给 Agent 的一键安装提示词
-
+如果可以的话请给我们的项目ok-ww-cloud点个start，非常感谢！
 把下面整段复制给 Agent（WorkBuddy / Claude / Cursor 等）。脚本会先备份被改文件，**不会**覆盖你的 Cookie、多账号配置和自定义队伍。
 
 > **先选对提示词**：云鸣潮 / 多账号日常 / MuMu / 远控窗口 / 云游戏 → 用本文件；双机 / 采集卡 / KMBox / 游戏机+控制机 → 用 [`AGENT_INSTALL_DUALPC.md`](AGENT_INSTALL_DUALPC.md)。两者独立安装、不同目录，不能混装。
