@@ -673,6 +673,8 @@ config = {
         ["src.gui.StealthLiteTab", "StealthLiteTab"],
         # 单电脑双机：宿主桥启停 / 虚拟机配置 / Web 控制台启动与全流程教程
         ["src.gui.DualPcTab", "DualPcTab"],
+        # 独立空间（可选安装）：OS 级隔离容器运行 okww 本体，游戏留在真机主会话
+        ["src.gui.VaultTab", "VaultTab"],
     ],
     # 手机投屏/远程串流三合一, 只保留一个 option(内部名仍为 MuMu 安卓 Config)
     'global_configs': [basic_config_option, key_config_option, char_config_option, monthly_card_config_option,
