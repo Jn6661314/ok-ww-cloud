@@ -333,9 +333,25 @@ def _prepare_isolated_dir(dest_dir: Path, src: Path) -> bool:
             str(src.parent / 'Lib'),
             str(src.parent / 'Lib' / 'site-packages'),
             str(src.parent / 'DLLs'),
-            'import site',
         ]
+        # ._pth 隔离模式不会自动处理 pywin32.pth，需要显式补上它添加的目录与 bootstrap。
+        site_packages = src.parent / 'Lib' / 'site-packages'
+        for extra in (site_packages / 'win32', site_packages / 'win32' / 'lib', site_packages / 'Pythonwin'):
+            if extra.is_dir():
+                lines.append(str(extra))
+        lines.append('import site')
         (dest_dir / (tag + '._pth')).write_text('\n'.join(lines) + '\n', encoding='utf-8')
+        # ._pth 里不能执行 pywin32_bootstrap，改为把它的 DLL 放到 exe 同目录供加载。
+        pywin32_dlls = site_packages / 'pywin32_system32'
+        if pywin32_dlls.is_dir():
+            for s in pywin32_dlls.glob('*.dll'):
+                d = dest_dir / s.name
+                if d.exists():
+                    continue
+                try:
+                    os.link(s, d)
+                except OSError:
+                    shutil.copy2(s, d)
         return True
     except Exception:  # noqa: BLE001
         return False
@@ -366,12 +382,8 @@ def create_disguised_exe(profile: DisguiseProfile, python_exe=None, target_dir=N
     last_error = ''
     for attempt in range(2):
         try:
-            if dest.exists() and dest.resolve() != src.resolve():
-                try:
-                    dest.unlink()
-                except OSError:
-                    pass
             if dest.resolve() != src.resolve():
+                # 直接覆盖已有副本，避免先 unlink 导致正在运行的旧 exe/宿主批量删除守卫拦截。
                 shutil.copy2(src, dest)
             resources = apply_disguise_resources(dest, profile)
             ok = bool(resources.get('version'))

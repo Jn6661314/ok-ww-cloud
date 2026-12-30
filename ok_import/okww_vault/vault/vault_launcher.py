@@ -173,13 +173,16 @@ def build_container_disguise(app_root: Path, profile: str, disguise: str,
     if not helpers:
         return [], 'none'
     script = script_path or str(app_root / 'main.py')
+    target_dir = str(vc.profile_root(profile) / 'runtime')
     try:
         prof = helpers['profiles'].get_profile(disguise)
         created = helpers['pe'].create_disguised_exe(
             prof, python_exe=python_exe or str(detect_python_exe(app_root)),
-            target_dir=str(vc.profile_root(profile) / 'runtime'))
+            target_dir=target_dir, isolated_dir=target_dir)
         exe = created.get('exe_path')
-        if created.get('ok') and exe and Path(exe).is_file():
+        # exe 在 runtime 根目录，必须同时在同目录准备 python312.dll 与 ._pth，
+        # 否则启动会直接以 0xC0000135（找不到 DLL）退出。
+        if created.get('ok') and created.get('isolated') and exe and Path(exe).is_file():
             return [str(exe), script], created.get('mode', 'software')
     except Exception:
         pass
@@ -228,8 +231,11 @@ def install(profile: str = vc.DEFAULT_PROFILE, *, disguise: str = 'none',
         try:
             ac_info = wv.create_app_container(ac_name, f'okww-vault {profile}')
             ac_info['created'] = True
-            ac_info.update(wv.prepare_private_acl(dirs['root'], ac_info['sid']))
-            ac_info['granted'] = bool(ac_info.get('app_container_granted'))
+            # 默认使用受限令牌+私有桌面，不用 AppContainer；只有显式开启时才遍历 ACL，
+            # 避免每次安装都对整个 runtime 做几万次安全描述符写入而卡住。
+            if settings.get('app_container'):
+                ac_info.update(wv.prepare_private_acl(dirs['root'], ac_info['sid']))
+                ac_info['granted'] = bool(ac_info.get('app_container_granted'))
         except OSError as error:
             ac_info['error'] = str(error)
 
@@ -347,9 +353,11 @@ def _spawn_isolated(profile: str, app_root: Path, *, no_bridge: bool = False,
     try:
         ac_name = vc.app_container_name(profile)
         ac_sid = wv.app_container_sid_string(ac_name) if settings.get('app_container') else ''
-        # 镜像后统一给私有根与所有子目录打 Low IL 标签并授予当前用户/AC 完全控制
-        wv.prepare_private_acl(dirs['root'], ac_sid)
         low_il = bool(settings.get('low_il_token', False))
+        # 默认的 Medium IL 受限令牌与当前用户同 SID，现有私有目录 ACL 已可直接读写；
+        # 不要无条件递归重写全部 runtime 的 ACL/标签（几万个子项会卡住数分钟）。
+        if low_il or ac_sid:
+            layers['acl'] = wv.prepare_private_acl(dirs['root'], ac_sid)
         if low_il or not ac_sid:
             token_handle, layers['token'], layers['token_detail'] = wv.build_isolated_token(
                 ac_name, low_il=low_il)
@@ -359,8 +367,11 @@ def _spawn_isolated(profile: str, app_root: Path, *, no_bridge: bool = False,
             winsta, desktop_name, detail = wv.create_private_desktop(station, 'vault')
             layers['desktop'] = desktop_name if desktop_name else 'none'
             layers['desktop_detail'] = detail
+        job_name = ''
+        watch_stamp = int(time.time() * 1000)
         if settings.get('job_object', True) and wv.IS_WINDOWS:
-            job = wv.create_job()
+            job_name = f'okww-vault-{vc.normalize_profile(profile)}-{os.getpid()}-{watch_stamp}'
+            job = wv.create_job(job_name)
             layers['job'] = job is not None
 
         if ac_sid:
@@ -390,14 +401,27 @@ def _spawn_isolated(profile: str, app_root: Path, *, no_bridge: bool = False,
         if job:
             layers['job_assigned'] = bool(wv.assign_job(job, pid))
             if layers['job_assigned'] and not attach:
-                # 交给独立看管进程持有 job 句柄，主进程退出后清理容器子树
-                wv.set_handle_inheritable(job, True)
+                # 交给独立看管进程持有 job 句柄，主进程退出后清理容器子树。
+                # 用命名 job + ready 文件握手，看护进程以 close_fds=True 启动，避免继承调用方的 stdout 管道。
+                ready_file = dirs['root'] / f'watch_{pid}_{watch_stamp}.ready'
                 subprocess.Popen(
                     [str(detect_python_exe(app_root)), str(_HERE / LAUNCHER_NAME),
-                     '_watch', '--pid', str(pid), '--job', str(int(job))],
-                    cwd=str(dirs['root']), close_fds=False,
+                     '_watch', '--pid', str(pid), '--job-name', job_name,
+                     '--ready', str(ready_file)],
+                    cwd=str(dirs['root']), close_fds=True,
+                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                layers['job_watcher'] = True
+                for _ in range(60):
+                    if ready_file.is_file():
+                        break
+                    time.sleep(0.05)
+                if ready_file.is_file() and ready_file.read_text(encoding='utf-8', errors='ignore') == 'ready':
+                    wv.set_job_kill_on_close(job)
+                    layers['job_watcher'] = True
+                else:
+                    layers['job_watcher'] = False
+            elif layers['job_assigned'] and attach:
+                wv.set_job_kill_on_close(job)
         state.update({
             'profile': profile,
             'pid': pid,
@@ -505,6 +529,20 @@ def start(profile: str = vc.DEFAULT_PROFILE, *, app_root: Path | None = None,
     if settings.get('backend', 'container') == 'vm':
         return _start_vm(profile, app_root, settings, no_bridge=no_bridge)
     state = vc.load_state(profile)
+    old_pid = int(state.get('pid') or 0)
+    if old_pid and old_pid != os.getpid() and wv.is_alive(old_pid):
+        if not force:
+            state['already_running'] = True
+            return state
+        wv.terminate(old_pid)
+        for _ in range(30):
+            if not wv.is_alive(old_pid):
+                break
+            time.sleep(0.1)
+        if wv.is_alive(old_pid):
+            raise RuntimeError(f'旧容器进程 {old_pid} 无法结束，请先停止独立空间')
+        state['pid'] = 0
+        vc.save_state(state, profile)
     token = state.get('bridge_token') or vc.generate_token()
     state['bridge_token'] = token
     vc.save_state(state, profile)
@@ -543,15 +581,29 @@ def start(profile: str = vc.DEFAULT_PROFILE, *, app_root: Path | None = None,
     return result
 
 
-def _watch(pid: int, job_handle: int) -> int:
+def _watch(pid: int, job_handle: int = 0, job_name: str = '', ready_path: str = '') -> int:
     """独立看管进程：持有 job 句柄，容器主进程退出后清理其子进程树。"""
-    handle = ctypes.c_void_p(int(job_handle))
+    handle = None
+    if job_handle:
+        handle = ctypes.c_void_p(int(job_handle))
+    elif job_name:
+        opened = wv.open_job(job_name)
+        if opened:
+            handle = ctypes.c_void_p(int(opened))
+    if ready_path:
+        try:
+            Path(ready_path).write_text('ready' if handle else 'failed', encoding='utf-8')
+        except OSError:
+            pass
     try:
+        if not handle:
+            return 1
         while wv.is_alive(pid):
             time.sleep(0.5)
         wv.terminate_job(handle)
     finally:
-        wv.close_job(handle)
+        if handle:
+            wv.close_job(handle)
     return 0
 
 
@@ -686,7 +738,9 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument('--stop-bridge', action='store_true')
         if name == '_watch':
             p.add_argument('--pid', type=int, required=True)
-            p.add_argument('--job', type=int, required=True)
+            p.add_argument('--job', type=int, default=0)
+            p.add_argument('--job-name', default='')
+            p.add_argument('--ready', default='')
     return parser
 
 
@@ -722,7 +776,7 @@ def main(argv=None) -> int:
                                      detect_app_root(args.app_root),
                                      no_bridge=args.no_bridge, attach=args.attach)
         elif cmd == '_watch':
-            return _watch(args.pid, args.job)
+            return _watch(args.pid, args.job, args.job_name, args.ready)
         else:
             raise ValueError(f'未知命令: {cmd}')
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))

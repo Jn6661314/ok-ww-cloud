@@ -231,7 +231,13 @@ def _kernel32():
         wintypes.BOOL, wintypes.DWORD, ctypes.c_void_p, wintypes.LPCWSTR,
         ctypes.c_void_p, ctypes.POINTER(_PROCESS_INFORMATION)]
     lib.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    lib.OpenProcess.restype = wintypes.HANDLE
     lib.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    lib.CreateJobObjectW.restype = wintypes.HANDLE
+    lib.OpenJobObjectW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
+    lib.OpenJobObjectW.restype = wintypes.HANDLE
+    lib.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    lib.TerminateJobObject.restype = wintypes.BOOL
     lib.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
     lib.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
     lib.LocalFree.argtypes = [ctypes.c_void_p]
@@ -247,9 +253,15 @@ def _kernel32():
 def _user32():
     lib = ctypes.WinDLL('user32', use_last_error=True)
     lib.CreateWindowStationW.argtypes = [wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p]
+    lib.CreateWindowStationW.restype = wintypes.HANDLE
+    lib.OpenWindowStationW.argtypes = [wintypes.LPCWSTR, wintypes.BOOL, wintypes.DWORD]
+    lib.OpenWindowStationW.restype = wintypes.HANDLE
     lib.CreateDesktopW.argtypes = [
         wintypes.LPWSTR, wintypes.LPWSTR, ctypes.c_void_p, wintypes.DWORD,
         wintypes.DWORD, ctypes.c_void_p]
+    lib.CreateDesktopW.restype = wintypes.HANDLE
+    lib.OpenDesktopW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    lib.OpenDesktopW.restype = wintypes.HANDLE
     lib.SetProcessWindowStation.argtypes = [wintypes.HANDLE]
     lib.SetThreadDesktop.argtypes = [wintypes.HANDLE]
     return lib
@@ -341,19 +353,28 @@ def prepare_private_acl(path: str | Path, app_container_sid: str = '') -> dict:
               'dirs': len(dirs), 'files': len(files)}
     user_sid = current_user_sid_string()
     result['hardlink_skipped'] = 0
+    if not app_container_sid:
+        # 默认 Medium IL 受限令牌与当前用户同 SID，不需要补 ACL；只给可写数据目录
+        # 打 Low IL 标签，跳过只读 runtime/bridge，避免对硬链接文件做安全描述符传播。
+        result['owner_granted'] = bool(user_sid)
+        if root.is_dir():
+            for sub in root.iterdir():
+                if sub.is_dir() and sub.name not in ('runtime', 'bridge'):
+                    result['low_label'] |= set_low_integrity_label(sub)
+        return result
     for item in targets:
         # 硬链接与宿主共享安全描述符：改 ACL/标签会污染宿主安装目录，必须跳过。
         if item.is_file() and os.name == 'nt' and item.stat().st_nlink > 1:
             result['hardlink_skipped'] += 1
             continue
+        # 逐项写显式 ACE（不带继承标志），避免 SetNamedSecurityInfo 对每个目录
+        # 触发整棵子树的继承传播，否则几万个 runtime 文件会让启动卡住数分钟。
         if user_sid:
-            result['owner_granted'] |= grant_app_container_access(item, user_sid)
-        # 只给目录打 Low IL 标签（让受限进程可写私有 TEMP/configs）；
-        # 可执行映像若带 Low 标签，加载器在部分 Windows 版本会 0xc0000135，必须保持默认 Medium。
+            result['owner_granted'] = True
         if item.is_dir():
             result['low_label'] |= set_low_integrity_label(item)
-        if app_container_sid:
-            result['app_container_granted'] |= grant_app_container_access(item, app_container_sid)
+        result['app_container_granted'] |= grant_app_container_access(
+            item, app_container_sid, inherit=False)
     return result
 
 
@@ -451,8 +472,9 @@ def delete_app_container(profile_name: str) -> bool:
 
 
 def grant_app_container_access(path: str | Path, sid_string: str,
-                               access_mask: int = FILE_ALL_ACCESS) -> bool:
-    """给目录追加 AppContainer SID 的 ACE（可继承）。"""
+                               access_mask: int = FILE_ALL_ACCESS, *,
+                               inherit: bool = True) -> bool:
+    """给对象追加 SID 的 ACE。inherit=False 时只作用于该对象，不触发子树继承传播。"""
     if not IS_WINDOWS or not sid_string:
         return False
     advapi = _advapi()
@@ -470,7 +492,7 @@ def grant_app_container_access(path: str | Path, sid_string: str,
             ea = _EXPLICIT_ACCESS_W()
             ea.grfAccessPermissions = access_mask
             ea.grfAccessMode = GRANT_ACCESS
-            ea.grfInheritance = OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE
+            ea.grfInheritance = (OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE) if inherit else 0
             ea.Trustee.TrusteeForm = TRUSTEE_IS_SID
             ea.Trustee.TrusteeType = TRUSTEE_IS_USER
             ea.Trustee.ptstrName = ctypes.c_void_p(sid_holder.value)
@@ -597,6 +619,9 @@ def create_private_desktop(station_name: str, desktop_name: str = 'vault') -> tu
     try:
         desktop = user32.CreateDesktopW(desktop_name, None, None, 0, DESKTOP_ALL_ACCESS, None)
         if not desktop:
+            # 上一次容器异常退出可能留下同名桌面，直接复用，避免重复启动时报 Access Denied。
+            desktop = user32.OpenDesktopW(desktop_name, 0, False, DESKTOP_ALL_ACCESS)
+        if not desktop:
             return None, '', f'CreateDesktopW(WinSta0) failed: {ctypes.get_last_error()}'
         k32.CloseHandle(desktop)
         return None, f'WinSta0\\{desktop_name}', 'independent desktop in WinSta0'
@@ -644,6 +669,22 @@ def create_job(name: str | None = None, *, kill_on_close: bool = False):
     return job
 
 
+def set_job_kill_on_close(job) -> bool:
+    if not job or not IS_WINDOWS:
+        return False
+    info = _JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
+    info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    return bool(_kernel32().SetInformationJobObject(
+        job, JobObjectExtendedLimitInformation, ctypes.byref(info), ctypes.sizeof(info)))
+
+
+def open_job(name: str, access: int = 0x001F001F):
+    if not name or not IS_WINDOWS:
+        return None
+    handle = _kernel32().OpenJobObjectW(access, False, str(name))
+    return handle or None
+
+
 def terminate_job(job) -> bool:
     if not job or not IS_WINDOWS:
         return False
@@ -661,7 +702,8 @@ def assign_job(job, pid: int) -> bool:
     if not job or not IS_WINDOWS:
         return False
     k32 = _kernel32()
-    proc = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE, False, int(pid))
+    # AssignProcessToJobObject 需要 SET_QUOTA 权限，缺少时 OpenProcess 会直接失败。
+    proc = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | 0x0100, False, int(pid))
     if not proc:
         return False
     try:

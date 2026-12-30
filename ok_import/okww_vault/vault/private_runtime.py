@@ -24,56 +24,107 @@ _IMAGE_SUFFIXES = {'.exe', '.dll', '.pyd', '.so', '.ocx'}
 _MAX_COPY_BYTES = 20 * 1024 * 1024
 
 
-def _link_or_copy(src: Path, dst: Path, *, force_copy: bool = False) -> str:
-    tmp = dst.parent / (dst.name + '.vaulttmp')
+def _scan_dir(path) -> dict:
+    """用 os.scandir 一次读目录项并缓存 stat，避免 pathlib 逐个 stat 在 Windows 上极慢。"""
+    entries = {}
+    try:
+        with os.scandir(path) as it:
+            for entry in it:
+                if entry.name in _EXCLUDE_NAMES:
+                    continue
+                try:
+                    if entry.is_dir(follow_symlinks=False):
+                        kind = 'dir'
+                    elif entry.is_file(follow_symlinks=False):
+                        kind = 'file'
+                    else:
+                        continue
+                    stat = entry.stat(follow_symlinks=False)
+                except OSError:
+                    continue
+                entries[entry.name] = (entry.path, kind, int(stat.st_size), int(stat.st_nlink))
+    except OSError:
+        return {}
+    return entries
+
+
+def _tmp_path(dst: str) -> str:
+    return f'{dst}.{os.getpid()}.vaulttmp'
+
+
+def _link_or_copy(src, dst, *, force_copy: bool = False, src_size=None, dst_entry=None) -> str:
+    src = str(src)
+    dst = str(dst)
+    if src_size is None:
+        src_size = os.path.getsize(src)
     replace = False
-    if dst.exists() or dst.is_symlink():
-        same_size = dst.stat().st_size == src.stat().st_size
-        linked = (not dst.is_symlink()) and os.name == 'nt' and dst.stat().st_nlink > 1
-        if same_size and (not force_copy or not linked):
+    if dst_entry is not None:
+        _path, kind, dst_size, dst_nlink = dst_entry
+        if kind == 'file' and dst_size == src_size and (not force_copy or dst_nlink <= 1):
             return 'exists'
         replace = True
-    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = _tmp_path(dst)
     if force_copy:
         shutil.copy2(src, tmp)
         os.replace(tmp, dst)
         return 'copy'
     try:
-        if replace:
-            os.link(src, tmp)
-            os.replace(tmp, dst)
-        else:
-            os.link(src, dst)
+        os.link(src, tmp)
+        os.replace(tmp, dst)
         return 'hardlink'
     except OSError as error:
         # 跨卷（EXDEV / WinError 17）或文件系统不支持硬链接
-        if src.stat().st_size > _MAX_COPY_BYTES:
+        if os.path.getsize(src) > _MAX_COPY_BYTES:
             raise RuntimeError(
-                f'无法硬链接 {src.name}（跨卷或文件系统不支持），且文件超过 {_MAX_COPY_BYTES // 1048576} MB；'
-                '请将 OKWW_VAULT_ROOT 设到与 ok-ww 同一磁盘（默认 %LOCALAPPDATA%\\okww-vault 即同卷）'
-            ) from error
+                f'无法硬链接 {os.path.basename(src)}（跨卷或文件系统不支持），且文件超过 {_MAX_COPY_BYTES // 1048576} MB；'
+                '请将 OKWW_VAULT_ROOT 设到与 ok-ww 同一磁盘（默认 %LOCALAPPDATA%\\okww-vault 即同卷）') from error
         shutil.copy2(src, tmp)
         os.replace(tmp, dst)
         return 'copy'
 
 
-def _mirror_tree(src: Path, dst: Path, *, stats: dict) -> None:
-    if not src.exists():
-        return
-    if src.is_file():
-        key = _link_or_copy(src, dst, force_copy=src.suffix.lower() in _IMAGE_SUFFIXES)
+def _mirror_tree(src, dst, *, stats: dict) -> None:
+    src = str(src)
+    dst = str(dst)
+    if os.path.isfile(src):
+        name = os.path.basename(dst)
+        force_copy = os.path.splitext(name)[1].lower() in _IMAGE_SUFFIXES
+        dst_entry = None
+        try:
+            st = os.stat(dst, follow_symlinks=False)
+            if os.path.isfile(dst):
+                dst_entry = (dst, 'file', int(st.st_size), int(st.st_nlink))
+        except OSError:
+            pass
+        try:
+            src_size = os.path.getsize(src)
+        except OSError:
+            return
+        key = _link_or_copy(src, dst, force_copy=force_copy, src_size=src_size, dst_entry=dst_entry)
         stats[key] = stats.get(key, 0) + 1
         return
-    dst.mkdir(parents=True, exist_ok=True)
-    for entry in src.iterdir():
-        if entry.name in _EXCLUDE_NAMES:
+    if not os.path.isdir(src):
+        return
+    os.makedirs(dst, exist_ok=True)
+    src_entries = _scan_dir(src)
+    dst_entries = _scan_dir(dst)
+    for name, (src_path, kind, src_size, _nlink) in src_entries.items():
+        target = os.path.join(dst, name)
+        if kind == 'dir':
+            dst_entry = dst_entries.get(name)
+            if dst_entry is None or dst_entry[1] != 'dir':
+                if dst_entry is not None:
+                    try:
+                        os.unlink(target)
+                    except OSError:
+                        continue
+                os.makedirs(target, exist_ok=True)
+            _mirror_tree(src_path, target, stats=stats)
             continue
-        target = dst / entry.name
-        if entry.is_dir():
-            _mirror_tree(entry, target, stats=stats)
-        elif entry.is_file():
-            key = _link_or_copy(entry, target, force_copy=entry.suffix.lower() in _IMAGE_SUFFIXES)
-            stats[key] = stats.get(key, 0) + 1
+        force_copy = os.path.splitext(name)[1].lower() in _IMAGE_SUFFIXES
+        key = _link_or_copy(src_path, target, force_copy=force_copy,
+                            src_size=src_size, dst_entry=dst_entries.get(name))
+        stats[key] = stats.get(key, 0) + 1
 
 
 def find_python_dir(app_root: Path) -> Path | None:

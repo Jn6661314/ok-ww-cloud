@@ -46,7 +46,9 @@ def build_launcher(profile_key='todesk', python_exe=None, bridge_dir=None,
         raise FileNotFoundError(f'未找到被控端主脚本: {src_script}')
 
     if target_dir is not None:
-        isolated = None
+        # target_dir 不在 python.exe 同目录，必须同步生成 python312._pth 并链接运行时 DLL，
+        # 否则伪装 exe 启动时找不到 python312.dll（0xC0000135）。
+        isolated = str(Path(target_dir).resolve())
     elif profile.data_dir:
         local = Path(os.environ.get('LOCALAPPDATA') or Path.home() / 'AppData' / 'Local')
         isolated = str(local / profile.data_dir)
@@ -55,8 +57,16 @@ def build_launcher(profile_key='todesk', python_exe=None, bridge_dir=None,
     created = pe_disguise.create_disguised_exe(
         profile, python_exe=str(python_exe), target_dir=target_dir, isolated_dir=isolated)
 
+    exe_path = created.get('exe_path') or ''
+    exe_ok = bool(created.get('ok') and exe_path)
+    if exe_ok and isolated and not created.get('isolated'):
+        exe_ok = False
+        exe_path = ''
+    if not exe_ok:
+        exe_path = ''
+
     # 隔离模式下把核心脚本也放进伪装目录，使命令行完全不含 ok-ww / python 路径
-    core_dir = Path(created['exe_path']).parent if created.get('isolated') else bridge_dir
+    core_dir = Path(exe_path).parent if exe_path else bridge_dir
     script = core_dir / CORE_COPY_NAME
     try:
         if not script.is_file() or script.read_bytes() != src_script.read_bytes():
@@ -69,9 +79,9 @@ def build_launcher(profile_key='todesk', python_exe=None, bridge_dir=None,
 
     return {
         'profile': profile.key,
-        'exe_path': created.get('exe_path') or '',
+        'exe_path': exe_path,
         'script_path': str(script),
-        'mode': created.get('mode', 'software') if created.get('ok') else 'software',
+        'mode': ('exe' if exe_ok else 'software') if created.get('ok') else 'software',
         'isolated': bool(created.get('isolated')),
         'resources': created.get('resources', {}),
         'error': created.get('error', ''),

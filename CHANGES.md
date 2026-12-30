@@ -9,6 +9,18 @@
 
 ---
 
+## 2026-12-31 v1.10.48：修复「独立空间」启动链路 + 私有运行时镜像加速
+
+- **修复独立空间启动链路**：`vault_launcher.py` 在伪装 exe 模式下改用 `isolated_dir`，仅在 `app_container` / `low_il` 档位准备私有 ACL；启动前先终止旧容器并阻止重复启动。Job Object 改为命名 Job + ready 文件握手，watcher 用 `close_fds=True` 启动避免继承 stdout 管道；私有桌面优先复用已有桌面，`CreateDesktopW` 冲突时回退 `OpenDesktopW`。
+- **补齐权限与 API 原型**：`win_vault.py` 的 `grant_app_container_access` 支持 `inherit=False`，`prepare_private_acl` 不再对目录树逐项写可继承 ACE；补齐 OpenProcess / Job / Desktop API 原型与 `PROCESS_SET_QUOTA` 权限，新增 `set_job_kill_on_close` 与 `open_job`，解决受限令牌下无法建立 Job 生命周期约束的问题。
+- **私有运行时镜像提速**：`private_runtime.py` 改用 `os.scandir` 并缓存目录项，镜像耗时从数分钟降到约 3.8 秒。
+- **伪装启动器与运行时依赖**：`disguise_launcher.py` 指定 `target_dir` 时启用 `isolated_dir`，隔离失败降级为 software 模式并回退标准 Python；`pe_disguise.py` 直接 `shutil.copy2` 覆盖旧 exe，`python312._pth` 补上 `site-packages\win32`、`site-packages\win32\lib`、`site-packages\Pythonwin`，并将 `pywin32_system32\*.dll` 硬链接/复制到伪装 exe 同目录。
+- **验证**：`vault_launcher.py install` 约 1.19 秒、`start` 约 6–9 秒；真实启动日志出现 `MainWindow:Window has fully displayed` 与 `ok:app.exec()`；容器与桥进程存活，`state.json` 为 `token=restricted_medium`、`desktop=WinSta0\vault`、`disguise=exe`、`job_assigned=true`、`job_watcher=true`；停止、重启、重复启动均验证通过（旧容器被替换、无重复容器、watcher 随容器退出）。`tests/TestVault.py` 9 项（1 skipped）与 `tests/TestVaultPlugin.py` 12 项通过。
+- **升级提醒**：需重启正在运行的 ok-ww，并重新停止/启动独立空间以加载修复。
+- **底包说明**：v1.10.38 及以上可直接在线增量到 v1.10.48（手动增量包 `v1.10.48-update-from-v1.10.47.zip` 以 v1.10.47 为底包）。
+
+---
+
 ## 2026-12-30 v1.10.47：独立空间打包为可启停插件 + 新增虚拟机模式启动 + PC 端云鸣潮打开地址自定义
 
 - **独立空间插件化**：将 `vault/` 与「独立空间」页签整体迁入 `ok_import/okww_vault/`，按标准插件 `manifest.json` 注册；可在「插件管理」页随时启用 / 停用，开关保存在 `configs/plugin_switches.json`，随包更新不覆盖。停用后页签不创建、`vault` 子包不导入，空间本身仍默认未安装，不安装时原启动方式完全不变。`config.py` 不再常驻注册该页签，`restore.py` 改为整目录同步插件。
