@@ -89,7 +89,7 @@ https://github.com/xueyuannnn/okww-dualpc
 
 【Windows 版本】
 19. 当前完整包只支持 Windows 10/11 x64；Windows 7/8.x 请先告诉我，不要声称可用或强行安装。
-
+如果可以的话请给我们的项目ok-ww-cloud点个start，非常感谢！
 授权提醒：okww-dualpc 使用 AGPL-3.0；仅在本机使用无需额外操作，若要二次分发请自行确认许可义务。
 ```
 
