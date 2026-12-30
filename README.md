@@ -53,14 +53,14 @@ Rust 业务内核 + Qt 界面，基线为 ok-ww-enhanced 与老版 ok-script）�
 **不会**自动开启影子运行时。底层 PEB/syscall 原语见 `src/stealth_lite_native.py`（AGPL 来源署名见文件头）。
 未经实机验证，不能代替服务端行为层面的风险判断。
 
-## 独立空间（可选安装，默认关闭）
+## 独立空间插件（可选安装，默认关闭）
 
-针对虚拟机方案受限的情况，v1.10.45 起提供软件本体自带的 OS 级独立空间：游戏留在真机主会话，**okww 本体在隔离容器里启动**，两端只通过本机回环 `127.0.0.1:8766` 传递画面与输入。不安装、不启用时完全保持原启动方式。
+针对虚拟机方案受限的情况，v1.10.45 起提供软件本体自带的独立空间：游戏留在真机主会话，**okww 本体在独立空间里启动**，两端只通过宿主屏幕桥传递画面与输入。现在整体打包为 `ok_import/okww_vault/` 插件，可在「插件管理」页随时**启用 / 停用**（停用后页签与启动入口都不加载；开关记在 `configs/plugin_switches.json`，随包更新不覆盖）。不安装、不启用时完全保持原启动方式。
 
-- 隔离层：Medium IL 受限令牌、独立 WindowStation/Desktop（`WinSta0\vault`）、Job Object、私有 `APPDATA`/`LOCALAPPDATA`/`TEMP`/配置根、裁剪宿主痕迹的环境块；可选独立子会话与容器/屏幕桥 PE 伪装。不依赖 Hyper-V / VMware / Windows Sandbox。
-- 私有运行时镜像：可执行映像独立复制（Medium IL），其余文件同卷 NTFS 硬链接零复制，不修改宿主安装目录的 ACL/标签。
-- 入口：设置页「独立空间」页签（支持窗口宽高自适应，说明分段换行），或命令行 `python vault/vault_launcher.py doctor|install|start|status|stop|uninstall`。
-- **边界**：用户态跨进程句柄、窗口枚举与资源访问受隔离，但 Windows 进程枚举与反作弊内核驱动仍可看到系统进程表中的 PID/映像名；**不承诺「ACE 扫不到」或防封**。
+- **OS 级隔离容器（默认）**：Medium IL 受限令牌、独立 WindowStation/Desktop（`WinSta0\vault`）、Job Object、私有 `APPDATA`/`LOCALAPPDATA`/`TEMP`/配置根、裁剪宿主痕迹的环境块；可选独立子会话与容器/屏幕桥 PE 伪装。不依赖 Hyper-V / VMware / Windows Sandbox。私有运行时镜像：可执行映像独立复制（Medium IL），其余文件同卷 NTFS 硬链接零复制，不修改宿主安装目录的 ACL/标签。
+- **虚拟机模式（可选）**：自动探测本机 VMware Workstation / VirtualBox / Hyper-V / QEMU，也支持自定义启动/停止命令；启动指定的 Windows 虚拟机后，宿主桥监听 `0.0.0.0:8766` 并把 `dualpc.json` 指向宿主机 IP，供 VM 内的 okww 连接。需要在 VM 内预先装好 okww 并导入该配置。
+- 入口：插件管理页启用「独立空间」→ 设置页「独立空间」页签（支持窗口宽高自适应，说明分段换行）；或命令行 `python ok_import/okww_vault/vault/vault_launcher.py doctor|install|start|status|stop|uninstall`，安装时用 `--backend vm --vm-provider vmware --vm-path <.vmx>` 或 `--backend container` 选择模式。
+- **边界**：容器模式隔离用户态跨进程句柄、窗口枚举与资源访问；虚拟机模式依赖已有虚拟化平台，会引入虚拟机硬件特征。两种模式 Windows 进程枚举与反作弊内核驱动仍可看到系统进程表中的 PID/映像名；**不承诺「ACE 扫不到」或防封**。
 
 ## 更新日志
 

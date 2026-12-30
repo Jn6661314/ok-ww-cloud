@@ -283,13 +283,8 @@ RELATIVE_FILES = [
     'src/gui/EndgamePlanTab.py',
     # 减特征设置页：界面勾选框（四层开关默认全关，改完重启生效）
     'src/gui/StealthLiteTab.py',
-    # 独立空间（可选安装的 OS 级隔离容器）：模块与设置页
-    'vault/__init__.py',
-    'vault/vault_config.py',
-    'vault/win_vault.py',
-    'vault/private_runtime.py',
-    'vault/vault_launcher.py',
-    'src/gui/VaultTab.py',
+    # 独立空间插件（可选安装、可在插件管理页启用/停用）：OS 级隔离容器 + 虚拟机模式
+    'ok_import/okww_vault/',
     # 配置备份/迁移页：一键导出/导入账号登录态与多账号配置
     'src/gui/UserDataTab.py',
     'src/user_data_transfer.py',

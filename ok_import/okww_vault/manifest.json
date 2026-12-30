@@ -1,0 +1,10 @@
+{
+  "file_name": "okww_vault",
+  "script_name": "独立空间",
+  "version": "1.1.0",
+  "author": "ok-ww-cloud 定制版",
+  "description": "可选「独立空间」：支持 OS 级隔离容器或虚拟机模式启动 okww 本体，游戏留在真机主会话，仅通过宿主屏幕桥传递画面与输入。可在插件管理页随时启用/停用；停用后页签与启动入口均不加载。",
+  "custom_tabs": [
+    ["VaultTab", "VaultTab"]
+  ]
+}

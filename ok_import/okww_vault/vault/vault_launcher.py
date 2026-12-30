@@ -43,6 +43,7 @@ if str(_ROOT) not in sys.path:
 
 from vault import vault_config as vc  # noqa: E402
 from vault import win_vault as wv  # noqa: E402
+from vault import vm_provider as vp  # noqa: E402
 
 LAUNCHER_NAME = 'vault_launcher.py'
 SHORTCUT_NAME = 'okww-vault.lnk'
@@ -136,7 +137,7 @@ def _load_disguise_helpers(app_root: Path):
 
 
 def build_bridge_command(app_root: Path, profile: str, port: int, token: str,
-                         disguise: str) -> tuple[list[str], str]:
+                         disguise: str, *, bind: str = '127.0.0.1') -> tuple[list[str], str]:
     """构造主会话宿主屏幕桥命令（令牌走环境变量，不进命令行）。"""
     script = _bridge_script(app_root)
     if not script.is_file():
@@ -150,13 +151,13 @@ def build_bridge_command(app_root: Path, profile: str, port: int, token: str,
             target_dir=str(vc.profile_root(profile) / 'bridge'),
         )
         cmd = helpers['launcher'].build_command(
-            info, bind='127.0.0.1', port=port, tray=False)
+            info, bind=bind, port=port, tray=False)
         env = dict(os.environ)
         env['OKWW_BRIDGE_TOKEN'] = token
         env['OKWW_VAULT_BRIDGE'] = '1'
         return cmd, env
     cmd = [str(detect_python_exe(app_root)), str(script),
-           '--bind', '127.0.0.1', '--port', str(port)]
+           '--bind', bind, '--port', str(port)]
     env = dict(os.environ)
     env['OKWW_BRIDGE_TOKEN'] = token
     env['OKWW_VAULT_BRIDGE'] = '1'
@@ -191,24 +192,39 @@ def build_container_disguise(app_root: Path, profile: str, disguise: str,
 
 def install(profile: str = vc.DEFAULT_PROFILE, *, disguise: str = 'none',
             bridge_disguise: str = 'none', app_root: Path | None = None,
-            shortcut: bool = False, bridge_port: int = 8766) -> dict:
-    """可选安装：创建私有根、AppContainer profile、授权、写配置。幂等。"""
+            shortcut: bool = False, bridge_port: int = 8766,
+            backend: str | None = None, vm_provider: str | None = None,
+            vm_name: str | None = None, vm_path: str | None = None,
+            vm_start_cmd: str | None = None, vm_stop_cmd: str | None = None,
+            bridge_host: str | None = None,
+            bridge_bind_vm: str | None = None) -> dict:
+    """可选安装：创建私有根、写配置；容器模式下按需准备 AppContainer。幂等。"""
     profile = vc.normalize_profile(profile)
     app_root = detect_app_root(app_root)
     dirs = vc.ensure_private_dirs(profile)
     settings = vc.load_settings(profile)
-    settings.update({
+    backend = backend if backend in vc.BACKEND_CHOICES else settings.get('backend', 'container')
+    updates = {
         'enabled': True,
         'profile': profile,
         'disguise': disguise if disguise in vc.DISGUISE_CHOICES else 'none',
         'bridge_disguise': bridge_disguise if bridge_disguise in vc.DISGUISE_CHOICES else 'none',
         'bridge_port': int(bridge_port),
-    })
+        'backend': backend,
+    }
+    if vm_provider in vc.VM_PROVIDER_CHOICES:
+        updates['vm_provider'] = vm_provider
+    for key, value in (('vm_name', vm_name), ('vm_path', vm_path),
+                       ('vm_start_cmd', vm_start_cmd), ('vm_stop_cmd', vm_stop_cmd),
+                       ('bridge_host', bridge_host), ('bridge_bind_vm', bridge_bind_vm)):
+        if value is not None:
+            updates[key] = str(value).strip()
+    settings.update(updates)
     vc.save_settings(settings, profile)
 
     ac_name = vc.app_container_name(profile)
     ac_info = {'name': ac_name, 'sid': '', 'created': False, 'granted': False}
-    if wv.IS_WINDOWS and wv.capabilities()['app_container_api']:
+    if backend == 'container' and wv.IS_WINDOWS and wv.capabilities()['app_container_api']:
         try:
             ac_info = wv.create_app_container(ac_name, f'okww-vault {profile}')
             ac_info['created'] = True
@@ -411,7 +427,7 @@ def _spawn_isolated(profile: str, app_root: Path, *, no_bridge: bool = False,
 
 
 def _start_bridge(app_root: Path, profile: str, port: int, token: str,
-                  disguise: str = 'none') -> dict:
+                  disguise: str = 'none', *, bind: str = '127.0.0.1') -> dict:
     """在主会话启动宿主屏幕桥（如已在运行则复用）。"""
     import subprocess
 
@@ -419,7 +435,7 @@ def _start_bridge(app_root: Path, profile: str, port: int, token: str,
     if _bridge_health(url, token):
         state = vc.load_state(profile)
         return {'pid': int(state.get('bridge_pid') or 0), 'reused': True, 'url': url}
-    cmd, env = build_bridge_command(app_root, profile, port, token, disguise)
+    cmd, env = build_bridge_command(app_root, profile, port, token, disguise, bind=bind)
     flags = 0
     if os.name == 'nt':
         flags = getattr(subprocess, 'DETACHED_PROCESS', 0) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
@@ -433,20 +449,61 @@ def _start_bridge(app_root: Path, profile: str, port: int, token: str,
     return {'pid': int(proc.pid), 'reused': False, 'url': url, 'health': 'pending'}
 
 
+def _start_vm(profile: str, app_root: Path, settings: dict, *, no_bridge: bool = False) -> dict:
+    """虚拟机模式：拉起宿主桥并启动配置好的 Windows 虚拟机（容器层不加载）。"""
+    port = int(settings.get('bridge_port', 8766))
+    host = vp.detect_bridge_host(settings.get('bridge_host'))
+    vm_url = f'http://{host}:{port}'
+    state = vc.load_state(profile)
+    token = state.get('bridge_token') or vc.generate_token()
+    state['bridge_token'] = token
+    vc.save_state(state, profile)
+    bridge_info = {}
+    if not no_bridge:
+        bind = str(settings.get('bridge_bind_vm') or '0.0.0.0')
+        bridge_info = _start_bridge(
+            app_root, profile, port, token,
+            settings.get('bridge_disguise', 'none'), bind=bind)
+    state['bridge_bind'] = str(settings.get('bridge_bind_vm') or '0.0.0.0')
+    state['vm_bridge_url'] = vm_url
+    state['vm_bridge_host'] = host
+    state['bridge_pid'] = bridge_info.get('pid', int(state.get('bridge_pid') or 0))
+    state['bridge_url'] = bridge_info.get('url', f'http://127.0.0.1:{port}')
+    state['started_at'] = time.strftime('%Y-%m-%d %H:%M:%S')
+    if not no_bridge:
+        vc.write_bridge_dualpc_config(profile, url=vm_url, token=token)
+        state['dualpc_config'] = str(vc.dualpc_config_path(profile))
+        state['root'] = str(vc.profile_root(profile))
+    vc.save_state(state, profile)
+    vm_info = vp.start_vm(settings, state, bridge_host=host, bridge_token=token)
+    state['vm_provider_used'] = vm_info['provider']
+    vc.save_state(state, profile)
+    return {
+        'backend': 'vm',
+        'vm': vm_info,
+        'vm_bridge_url': vm_url,
+        'dualpc_config': state.get('dualpc_config', ''),
+        'hint': f'在虚拟机内启动 okww 并导入私有根 configs/dualpc.json（桥地址 {vm_url}）',
+        'bridge': bridge_info,
+    }
+
+
 def start(profile: str = vc.DEFAULT_PROFILE, *, app_root: Path | None = None,
           no_bridge: bool = False, bridge_disguise: str | None = None,
           force: bool = False, attach: bool = False, child_session: bool | None = None) -> dict:
-    """启动独立虚拟空间中的 okww（可选叠加独立 Windows 子会话）。"""
+    """启动独立虚拟空间中的 okww（容器模式或虚拟机模式）。"""
     profile = vc.normalize_profile(profile)
     settings = vc.load_settings(profile)
     if not settings['enabled'] and not force:
-        raise RuntimeError('vault 尚未安装：先运行 python vault/vault_launcher.py install')
+        raise RuntimeError('vault 尚未安装：先运行 python ok_import/okww_vault/vault/vault_launcher.py install')
     if bridge_disguise is not None:
         settings['bridge_disguise'] = bridge_disguise
     if child_session is not None:
         settings['child_session'] = bool(child_session)
     app_root = detect_app_root(app_root)
     dirs = vc.ensure_private_dirs(profile)
+    if settings.get('backend', 'container') == 'vm':
+        return _start_vm(profile, app_root, settings, no_bridge=no_bridge)
     state = vc.load_state(profile)
     token = state.get('bridge_token') or vc.generate_token()
     state['bridge_token'] = token
@@ -499,36 +556,64 @@ def _watch(pid: int, job_handle: int) -> int:
 
 
 def stop(profile: str = vc.DEFAULT_PROFILE, *, stop_bridge: bool = False) -> dict:
-    """停止容器内 okww（可选同时停止主会话屏幕桥）。"""
-    profile = vc.normalize_profile(profile)
-    state = vc.load_state(profile)
-    pid = int(state.get('pid') or 0)
-    stopped = bool(pid and wv.terminate(pid))
-    bridge_stopped = False
-    if stop_bridge:
-        bpid = int(state.get('bridge_pid') or 0)
-        bridge_stopped = bool(bpid and wv.terminate(bpid))
-        state['bridge_pid'] = 0
-    state['pid'] = 0
-    vc.save_state(state, profile)
-    return {'pid': pid, 'stopped': stopped, 'bridge_stopped': bridge_stopped}
-
-
-def status(profile: str = vc.DEFAULT_PROFILE) -> dict:
-    """返回当前容器状态（不输出令牌）。"""
+    """停止独立空间内的 okww / 虚拟机（可选同时停止主会话屏幕桥）。"""
     profile = vc.normalize_profile(profile)
     settings = vc.load_settings(profile)
     state = vc.load_state(profile)
+    result = {'pid': 0, 'stopped': False, 'bridge_stopped': False,
+              'backend': settings.get('backend', 'container')}
+    if settings.get('backend', 'container') == 'vm':
+        try:
+            vm_result = vp.stop_vm(
+                settings, state,
+                bridge_host=vp.detect_bridge_host(settings.get('bridge_host')),
+                bridge_token=state.get('bridge_token', ''))
+            result['vm'] = vm_result
+            result['stopped'] = True
+        except Exception as error:
+            result['vm_error'] = str(error)
+            pid = int(state.get('vm_pid') or 0)
+            result['stopped'] = bool(pid and wv.terminate(pid))
+            state['vm_pid'] = 0
+    else:
+        pid = int(state.get('pid') or 0)
+        result['pid'] = pid
+        result['stopped'] = bool(pid and wv.terminate(pid))
+    if stop_bridge:
+        bpid = int(state.get('bridge_pid') or 0)
+        result['bridge_stopped'] = bool(bpid and wv.terminate(bpid))
+        state['bridge_pid'] = 0
+    if settings.get('backend', 'container') != 'vm':
+        state['pid'] = 0
+    vc.save_state(state, profile)
+    return result
+
+
+def status(profile: str = vc.DEFAULT_PROFILE) -> dict:
+    """返回当前独立空间状态（不输出令牌）。"""
+    profile = vc.normalize_profile(profile)
+    settings = vc.load_settings(profile)
+    state = vc.load_state(profile)
+    backend = settings.get('backend', 'container')
     pid = int(state.get('pid') or 0)
     bpid = int(state.get('bridge_pid') or 0)
+    port = int(settings.get('bridge_port', 8766))
     url = state.get('bridge_url') or (
-        f"http://{settings.get('bridge_bind', '127.0.0.1')}:{int(settings.get('bridge_port', 8766))}")
+        f"http://{settings.get('bridge_bind', '127.0.0.1')}:{port}")
+    vm_url = state.get('vm_bridge_url') or vc.vm_bridge_url(settings)
+    vm_info = vp.vm_status(settings, state=state) if backend == 'vm' else {}
     return {
         'profile': profile,
+        'backend': backend,
         'installed': bool(state.get('installed') or settings.get('enabled')),
         'enabled': bool(settings.get('enabled')),
         'okww_pid': pid,
-        'okww_alive': wv.is_alive(pid),
+        'okww_alive': vm_info.get('running', False) if backend == 'vm' else wv.is_alive(pid),
+        'vm_provider': settings.get('vm_provider', 'auto') if backend == 'vm' else '',
+        'vm_provider_used': state.get('vm_provider_used', ''),
+        'vm_name': settings.get('vm_name') or settings.get('vm_path') or '',
+        'vm_detail': vm_info.get('detail', ''),
+        'vm_bridge_url': vm_url if backend == 'vm' else '',
         'bridge_pid': bpid,
         'bridge_alive': wv.is_alive(bpid),
         'bridge_url': url,
@@ -546,8 +631,13 @@ def doctor(app_root: Path | None = None) -> dict:
     app_root = detect_app_root(app_root)
     caps = wv.capabilities()
     bridge = _bridge_script(app_root)
+    vm_providers = vp.detect_providers()
     return {
         'capabilities': caps,
+        'backend': vc.load_settings().get('backend', 'container'),
+        'vm_providers': vm_providers,
+        'vm_available_providers': [k for k, v in vm_providers.items() if v['available']],
+        'vm_bridge_host': vp.detect_bridge_host(),
         'app_root': str(app_root),
         'okww_entry': [str(x) for x in detect_okww_command(app_root, vc.load_settings())]
         if (app_root / 'main.py').is_file() else [],
@@ -555,9 +645,9 @@ def doctor(app_root: Path | None = None) -> dict:
         'bridge_present': bridge.is_file(),
         'disguise_helpers': _load_disguise_helpers(app_root) is not None,
         'boundary': (
-            '无 Hyper-V/VMware 依赖，游戏留在真机主会话，okww 在 OS 级隔离空间运行；'
-            '用户态跨进程句柄、窗口枚举、钩子与资源访问受隔离，'
-            '但 Windows 进程枚举与 ACE 内核驱动仍可看到进程名/PID；不承诺内核级不可见或防封。'
+            '容器模式无 Hyper-V/VMware 依赖，游戏留在真机主会话，okww 在 OS 级隔离空间运行；'
+            '虚拟机模式需本机已装 VMware/VirtualBox/Hyper-V 等平台并准备 Windows 虚拟机，'
+            '在 VM 内运行 okww 并连接宿主屏幕桥。两种模式均不承诺绕过 ACE 检测或防封。'
         ),
     }
 
@@ -573,6 +663,14 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument('--bridge-disguise', choices=vc.DISGUISE_CHOICES, default='none')
             p.add_argument('--bridge-port', type=int, default=8766)
             p.add_argument('--shortcut', action='store_true')
+            p.add_argument('--backend', choices=vc.BACKEND_CHOICES, default=None)
+            p.add_argument('--vm-provider', choices=vc.VM_PROVIDER_CHOICES, default=None)
+            p.add_argument('--vm-name', default=None)
+            p.add_argument('--vm-path', default=None)
+            p.add_argument('--vm-start-cmd', default=None)
+            p.add_argument('--vm-stop-cmd', default=None)
+            p.add_argument('--bridge-host', default=None)
+            p.add_argument('--bridge-bind-vm', default=None)
         if name == 'uninstall':
             p.add_argument('--purge-data', action='store_true')
         if name in ('install', 'start', 'doctor', '_spawn'):
@@ -600,7 +698,12 @@ def main(argv=None) -> int:
             result = install(args.profile, disguise=args.disguise,
                              bridge_disguise=args.bridge_disguise,
                              app_root=detect_app_root(args.app_root),
-                             shortcut=args.shortcut, bridge_port=args.bridge_port)
+                             shortcut=args.shortcut, bridge_port=args.bridge_port,
+                             backend=args.backend, vm_provider=args.vm_provider,
+                             vm_name=args.vm_name, vm_path=args.vm_path,
+                             vm_start_cmd=args.vm_start_cmd, vm_stop_cmd=args.vm_stop_cmd,
+                             bridge_host=args.bridge_host,
+                             bridge_bind_vm=args.bridge_bind_vm)
         elif cmd == 'uninstall':
             result = uninstall(args.profile, purge_data=args.purge_data)
         elif cmd == 'start':

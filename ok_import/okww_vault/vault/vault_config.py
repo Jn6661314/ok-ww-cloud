@@ -34,7 +34,30 @@ DEFAULT_SETTINGS = {
     'bridge_bind': '127.0.0.1',
     'bridge_port': 8766,
     'okww_entry': '',           # 留空则自动探测 ok-ww.exe / main.py
+    # 启动模式：container=OS 级隔离容器（默认），vm=虚拟机模式
+    'backend': 'container',
+    'vm_provider': 'auto',      # auto / hyperv / vmware / virtualbox / qemu / custom
+    'vm_name': '',              # Hyper-V / VirtualBox 虚拟机名称
+    'vm_path': '',              # VMware .vmx 或 QEMU 磁盘镜像路径
+    'vm_start_cmd': '',         # 自定义启动命令（支持 {name}/{path}/{host}/{port}/{token} 占位符）
+    'vm_stop_cmd': '',          # 自定义停止命令（可选）
+    'bridge_bind_vm': '0.0.0.0',  # VM 模式下宿主桥监听地址
+    'bridge_host': '',          # VM 内访问宿主机的地址；留空自动探测
 }
+
+BACKEND_CHOICES = ('container', 'vm')
+VM_PROVIDER_CHOICES = ('auto', 'hyperv', 'vmware', 'virtualbox', 'qemu', 'custom')
+
+
+def vm_bridge_url(settings=None, *, host='', port=None) -> str:
+    """VM 内 okww 连接宿主屏幕桥的地址（容器模式仍用 127.0.0.1）。"""
+    settings = settings or {}
+    from . import vm_provider
+    bind_host = str(host or settings.get('bridge_host') or '').strip()
+    if not bind_host:
+        bind_host = vm_provider.detect_bridge_host()
+    number = int(port or settings.get('bridge_port') or 8766)
+    return f'http://{bind_host}:{number}'
 
 
 def normalize_profile(name=None) -> str:

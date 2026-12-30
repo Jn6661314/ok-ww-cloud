@@ -11,10 +11,11 @@ Windows 进程枚举与 ACE 内核驱动仍可看到进程名/PID，不承诺内
 """
 import json
 import os
+import sys
 
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, QThread, Signal
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QLayout,
-                               QPlainTextEdit, QSizePolicy, QVBoxLayout)
+                               QLineEdit, QPlainTextEdit, QSizePolicy, QVBoxLayout, QWidget)
 
 from ok import Icon, Logger
 from ok.ui.qt.kit.buttons import Button
@@ -69,6 +70,8 @@ class _FlowLayout(QLayout):
         left, top, right, bottom = self.getContentsMargins()
         max_w = max_h = 0
         for item in self._items:
+            if item.isEmpty():
+                continue
             hint = item.minimumSize()
             max_w = max(max_w, hint.width())
             max_h = max(max_h, hint.height())
@@ -79,6 +82,8 @@ class _FlowLayout(QLayout):
         line_height = 0
         spacing = self.spacing()
         for item in self._items:
+            if item.isEmpty():
+                continue
             hint = item.sizeHint()
             if x + hint.width() > rect.right() and line_height > 0:
                 x = rect.x()
@@ -92,10 +97,14 @@ class _FlowLayout(QLayout):
 
 
 def _vault_modules():
-    """延迟导入，避免非 Windows 或精简包启动时报错。"""
+    """延迟导入插件自带的 vault 包，避免非 Windows 或精简包启动时报错。"""
+    plugin_root = os.path.dirname(os.path.abspath(__file__))
+    if plugin_root not in sys.path:
+        sys.path.insert(0, plugin_root)
     from vault import vault_config as vc
     from vault import vault_launcher as vl
-    return vc, vl
+    from vault import vm_provider as vp
+    return vc, vl, vp
 
 
 class _VaultWorker(QThread):
@@ -123,9 +132,9 @@ class VaultTab(CustomTab):
         self._busy = False
         self._suppress_dialog = os.environ.get('QT_QPA_PLATFORM', '').lower() == 'offscreen'
         try:
-            self._vc, self._vl = _vault_modules()
+            self._vc, self._vl, self._vp = _vault_modules()
         except Exception as exc:
-            self._vc = self._vl = None
+            self._vc = self._vl = self._vp = None
             logger.warning(f'vault unavailable: {exc}')
 
         # 滚动区内容宽度始终跟随视口，禁止任何子项把 view 撑宽。
@@ -148,17 +157,58 @@ class VaultTab(CustomTab):
 
         # 说明拆成短段落并留空行，长文本自动换行，窄窗口也能完整显示。
         for text in (
-            '让 ok-ww 本体运行在自带独立容器里，游戏仍留在真机主会话，'
-            '只通过本机回环 127.0.0.1:8766 传递画面与输入。'
-            '默认不安装、不启用，不装时原启动方式完全不变。',
+            '让 ok-ww 本体运行在独立空间里，游戏仍留在真机主会话，'
+            '只通过宿主屏幕桥传递画面与输入。'
+            '默认不安装、不启用，不装时原启动方式完全不变。'
 
-            '无 Hyper-V / VMware / Windows Sandbox 依赖，不引入虚拟机硬件特征；'
-            '但 Windows 进程枚举与 ACE 内核驱动仍可看到进程名/PID，'
-            '不承诺内核级不可见或防封。',
+            '本页由「独立空间」插件提供，可在插件管理页随时启用或停用。',
 
-            '首次安装 / 启动会镜像私有运行时（约 1 分钟）。',
+            '支持两种启动模式：OS 级隔离容器（默认，无虚拟机硬件特征）'
+            '与虚拟机模式（需本机已装 VMware / VirtualBox / Hyper-V 等，'
+            '并准备一台 Windows 虚拟机，在 VM 内运行 okww 连接宿主桥）。',
+
+            '两种模式都不承诺绕过 ACE 检测或防封；'
+            '容器模式下 Windows 进程枚举与 ACE 内核驱动仍可看到进程名/PID。'
+            '容器首次安装 / 启动会镜像私有运行时（约 1 分钟）。',
         ):
             self.add_widget(self._wrapped_label(text))
+
+        self.add_widget(self._section_title('启动模式'))
+        backend_row = _FlowLayout(spacing=10)
+        backend_row.addWidget(QLabel('运行后端：'))
+        self.backend_box = QComboBox()
+        self.backend_box.addItems(['OS 级隔离容器（默认）', '虚拟机模式（VM）'])
+        self.backend_box.setMinimumWidth(240)
+        backend_row.addWidget(self.backend_box)
+        self.addLayout(backend_row)
+
+        self.vm_panel = QWidget()
+        self.vm_panel.setMinimumWidth(0)
+        vm_layout = QVBoxLayout(self.vm_panel)
+        vm_layout.setContentsMargins(0, 4, 0, 4)
+        vm_layout.setSpacing(8)
+        self.vm_hint = self._wrapped_label('')
+        vm_layout.addWidget(self.vm_hint)
+        provider_row = _FlowLayout(spacing=10)
+        provider_row.addWidget(QLabel('虚拟机平台：'))
+        self.vm_provider_box = QComboBox()
+        self.vm_provider_box.addItems(['auto（自动探测）', 'hyperv', 'vmware',
+                                       'virtualbox', 'qemu', 'custom（自定义命令）'])
+        self.vm_provider_box.setMinimumWidth(200)
+        provider_row.addWidget(self.vm_provider_box)
+        vm_layout.addLayout(provider_row)
+        self.vm_name_edit = self._add_vm_field(vm_layout, '虚拟机名称：',
+                                               'Hyper-V / VirtualBox 的虚拟机名称')
+        self.vm_path_edit = self._add_vm_field(vm_layout, '虚拟机路径：',
+                                               'VMware .vmx 或 QEMU 磁盘镜像路径')
+        self.vm_host_edit = self._add_vm_field(vm_layout, '宿主桥地址：',
+                                               'VM 内访问宿主机的 IP；留空自动探测')
+        self.vm_start_edit = self._add_vm_field(vm_layout, '启动命令：',
+                                                '可选；custom 模式必填，支持 {name}/{path}/{host}/{port}/{token}')
+        self.vm_stop_edit = self._add_vm_field(vm_layout, '停止命令：',
+                                               '可选；custom 模式不填则按进程 PID 结束')
+        self.add_widget(self.vm_panel)
+        self.backend_box.currentIndexChanged.connect(self._on_backend_changed)
 
         self.add_widget(self._section_title('隔离与伪装选项'))
         mode_row = _FlowLayout(spacing=10)
@@ -214,6 +264,7 @@ class VaultTab(CustomTab):
         self.stop_button.clicked.connect(self._stop)
         self.uninstall_button.clicked.connect(self._uninstall)
         self._reload()
+        self._probe_vm_providers()
 
     @staticmethod
     def _wrapped_label(text=''):
@@ -231,6 +282,18 @@ class VaultTab(CustomTab):
         label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         return label
 
+    @staticmethod
+    def _add_vm_field(parent_layout, title, placeholder):
+        row = _FlowLayout(spacing=10)
+        row.addWidget(QLabel(title))
+        edit = QLineEdit()
+        edit.setPlaceholderText(placeholder)
+        edit.setMinimumWidth(220)
+        edit.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        row.addWidget(edit)
+        parent_layout.addLayout(row)
+        return edit
+
     @property
     def name(self):
         return '独立空间'
@@ -246,11 +309,59 @@ class VaultTab(CustomTab):
             return {}
         return self._vc.load_settings('default')
 
+    def _on_backend_changed(self, *_args):
+        self.vm_panel.setVisible(self.backend_box.currentIndex() == 1)
+        self._refresh_vm_hint()
+
+    def _refresh_vm_hint(self):
+        data = getattr(self, '_vm_probe_result', None)
+        if not data:
+            self.vm_hint.setText('正在探测本机虚拟机平台...')
+            return
+        detected = data.get('detected', {})
+        available = [name for name, info in detected.items() if info.get('available')]
+        if available:
+            summary = '已检测到可用平台：' + '、'.join(available)
+        else:
+            summary = ('未检测到可用虚拟机平台：'
+                       + '；'.join(f'{k}: {v.get("reason", "")}' for k, v in detected.items()))
+        self.vm_hint.setText(summary + f'\nVM 内访问宿主桥的地址：{data.get("host", "")}（可手动覆盖）')
+
+    def _probe_vm_providers(self):
+        if not self._vp:
+            self.vm_hint.setText('虚拟机提供器不可用。')
+            return
+        worker = _VaultWorker(lambda: {
+            'detected': self._vp.detect_providers(),
+            'host': self._vp.detect_bridge_host(),
+        })
+        self._vm_probe_worker = worker
+        worker.finished_ok.connect(self._on_vm_probe)
+        worker.failed.connect(lambda msg: self.vm_hint.setText(f'虚拟机探测失败：{msg}'))
+        worker.start()
+
+    def _on_vm_probe(self, result):
+        self._vm_probe_result = result
+        self._refresh_vm_hint()
+
     def _reload(self):
         if not self._vc or not self._vl:
             self.status_label.setText('独立空间模块不可用（仅 Windows 绿色包支持）。')
             return
         cfg = self._settings()
+        vm_mode = cfg.get('backend', 'container') == 'vm'
+        self.backend_box.blockSignals(True)
+        self.backend_box.setCurrentIndex(1 if vm_mode else 0)
+        self.backend_box.blockSignals(False)
+        self.vm_panel.setVisible(vm_mode)
+        self.vm_provider_box.setCurrentText(
+            cfg.get('vm_provider', 'auto') if cfg.get('vm_provider', 'auto') in
+            ('auto', 'hyperv', 'vmware', 'virtualbox', 'qemu', 'custom') else 'auto')
+        self.vm_name_edit.setText(cfg.get('vm_name', ''))
+        self.vm_path_edit.setText(cfg.get('vm_path', ''))
+        self.vm_host_edit.setText(cfg.get('bridge_host', ''))
+        self.vm_start_edit.setText(cfg.get('vm_start_cmd', ''))
+        self.vm_stop_edit.setText(cfg.get('vm_stop_cmd', ''))
         self.mode_box.setCurrentIndex(2 if cfg.get('app_container') else
                                       1 if cfg.get('low_il_token') else 0)
         self.disguise_box.setCurrentText(cfg.get('disguise', 'none'))
@@ -261,13 +372,25 @@ class VaultTab(CustomTab):
         try:
             state = self._vl.status('default')
             lines = [
+                f"启动模式：{'虚拟机模式（VM）' if vm_mode else 'OS 级隔离容器'}",
                 f"安装状态：{'已安装' if state['installed'] else '未安装（原版启动不受影响）'}",
-                f"容器进程：{'运行中' if state['okww_alive'] else '未运行'}"
-                + (f" (PID {state['okww_pid']})" if state['okww_pid'] else ''),
+            ]
+            if vm_mode:
+                lines.extend([
+                    f"虚拟机状态：{'运行中' if state['okww_alive'] else '未运行'}"
+                    + (f"（{state.get('vm_provider_used') or state.get('vm_provider')}"
+                       + (f"：{state['vm_detail']}" if state.get('vm_detail') else '') + '）'),
+                    f"VM 桥地址：{state.get('vm_bridge_url') or ''}",
+                ])
+            else:
+                lines.append(f"容器进程：{'运行中' if state['okww_alive'] else '未运行'}"
+                             + (f" (PID {state['okww_pid']})" if state['okww_pid'] else ''))
+            lines.extend([
                 f"屏幕桥：{'健康' if state['bridge_healthy'] else '未启动'} {state['bridge_url']}",
                 f"私有根：{state['root']}",
-                f"隔离层：{json.dumps(state.get('layers') or {}, ensure_ascii=False)}",
-            ]
+            ])
+            if state.get('layers'):
+                lines.append(f"隔离层：{json.dumps(state.get('layers') or {}, ensure_ascii=False)}")
             self.status_label.setText('\n'.join(lines))
         except Exception as exc:
             self.status_label.setText(f'状态读取失败：{exc}')
@@ -279,6 +402,13 @@ class VaultTab(CustomTab):
         cfg = self._settings()
         cfg.update({
             'enabled': True if installed else cfg.get('enabled', False),
+            'backend': 'vm' if self.backend_box.currentIndex() == 1 else 'container',
+            'vm_provider': self.vm_provider_box.currentText().split('（')[0],
+            'vm_name': self.vm_name_edit.text().strip(),
+            'vm_path': self.vm_path_edit.text().strip(),
+            'bridge_host': self.vm_host_edit.text().strip(),
+            'vm_start_cmd': self.vm_start_edit.text().strip(),
+            'vm_stop_cmd': self.vm_stop_edit.text().strip(),
             'app_container': mode == 2,
             'low_il_token': mode == 1,
             'private_desktop': self.desktop_check.isChecked(),
@@ -328,10 +458,18 @@ class VaultTab(CustomTab):
 
     def _install(self):
         self._apply_settings(installed=True)
+        cfg = self._settings()
         self._run(self._vl.install, 'default',
                   disguise=self.disguise_box.currentText(),
                   bridge_disguise=self.bridge_disguise_box.currentText(),
-                  shortcut=self.shortcut_check.isChecked())
+                  shortcut=self.shortcut_check.isChecked(),
+                  backend=cfg.get('backend', 'container'),
+                  vm_provider=cfg.get('vm_provider', 'auto'),
+                  vm_name=cfg.get('vm_name', ''),
+                  vm_path=cfg.get('vm_path', ''),
+                  vm_start_cmd=cfg.get('vm_start_cmd', ''),
+                  vm_stop_cmd=cfg.get('vm_stop_cmd', ''),
+                  bridge_host=cfg.get('bridge_host', ''))
 
     def _start(self):
         self._apply_settings(installed=False)

@@ -9,8 +9,11 @@ if _WORK not in sys.path:
 _REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _REPO not in sys.path:
     sys.path.insert(0, _REPO)
+_PLUGIN = os.path.join(_REPO, 'ok_import', 'okww_vault')
+if _PLUGIN not in sys.path:
+    sys.path.insert(0, _PLUGIN)
 
-"""okww-vault（可选安装的 OS 级独立空间）回归测试。"""
+"""okww-vault 插件（可选安装的 OS 级独立空间 / 虚拟机模式）回归测试。"""
 import json
 import tempfile
 import unittest
@@ -71,6 +74,29 @@ class VaultConfigTest(unittest.TestCase):
                 else:
                     os.environ['OKWW_VAULT_ROOT'] = old
 
+    def test_vm_backend_defaults_and_bridge_url(self):
+        defaults = vc.DEFAULT_SETTINGS
+        self.assertEqual(defaults['backend'], 'container')
+        self.assertEqual(defaults['vm_provider'], 'auto')
+        self.assertEqual(defaults['bridge_bind_vm'], '0.0.0.0')
+        self.assertEqual(defaults['vm_start_cmd'], '')
+        with tempfile.TemporaryDirectory() as td:
+            old = os.environ.get('OKWW_VAULT_ROOT')
+            os.environ['OKWW_VAULT_ROOT'] = td
+            try:
+                settings = vc.load_settings('vmtest')
+                settings.update({'backend': 'vm', 'bridge_host': '192.168.88.1',
+                                 'bridge_port': 8767})
+                vc.save_settings(settings, 'vmtest')
+                loaded = vc.load_settings('vmtest')
+                self.assertEqual(loaded['backend'], 'vm')
+                self.assertEqual(vc.vm_bridge_url(loaded), 'http://192.168.88.1:8767')
+            finally:
+                if old is None:
+                    os.environ.pop('OKWW_VAULT_ROOT', None)
+                else:
+                    os.environ['OKWW_VAULT_ROOT'] = old
+
     def test_bridge_dualpc_config(self):
         with tempfile.TemporaryDirectory() as td:
             old = os.environ.get('OKWW_VAULT_ROOT')
@@ -114,7 +140,7 @@ class VaultTabTest(unittest.TestCase):
     def _load_tab():
         import importlib.util
         from PySide6.QtWidgets import QApplication
-        path = Path(_REPO) / 'src' / 'gui' / 'VaultTab.py'
+        path = Path(_PLUGIN) / 'VaultTab.py'
         spec = importlib.util.spec_from_file_location('vault_tab_under_test', path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
@@ -145,7 +171,7 @@ class VaultTabTest(unittest.TestCase):
                     item = lay.itemAt(i)
                     if item.layout() is not None:
                         stack.append(item.layout())
-                    elif item.widget() is not None:
+                    elif item.widget() is not None and not item.widget().isHidden():
                         geom = item.widget().geometry()
                         self.assertLessEqual(geom.right(), vp.width() + 1,
                                              f'{type(item.widget()).__name__} 在 {width}px 下溢出')
