@@ -9,6 +9,14 @@
 
 ---
 
+## 2026-12-30 v1.10.47：独立空间打包为可启停插件 + 新增虚拟机模式启动
+
+- **独立空间插件化**：将 `vault/` 与「独立空间」页签整体迁入 `ok_import/okww_vault/`，按标准插件 `manifest.json` 注册；可在「插件管理」页随时启用 / 停用，开关保存在 `configs/plugin_switches.json`，随包更新不覆盖。停用后页签不创建、`vault` 子包不导入，空间本身仍默认未安装，不安装时原启动方式完全不变。`config.py` 不再常驻注册该页签，`restore.py` 改为整目录同步插件。
+- **虚拟机模式（VM）**：与原有 OS 级隔离容器并列，新增「运行后端」切换。自动探测 VMware Workstation / VirtualBox / Hyper-V / QEMU，并支持自定义启动/停止命令（占位符 `{name}` `{path}` `{host}` `{port}` `{token}`）；VM 启动时宿主桥监听 `0.0.0.0:8766`，私有 `configs/dualpc.json` 自动写为 `http://<宿主机 IP>:8766`（优先 VMware NAT / Hyper-V 默认交换机网段，可手动指定），供 VM 内已装好的 okww 连桥。
+- **边界说明**：容器模式不引入虚拟机硬件特征；VM 模式依赖已有虚拟化平台并呈现虚拟机硬件特征。两种模式 Windows 进程枚举与反作弊内核驱动仍可看到系统进程表中的 PID/映像名；**不承诺「ACE 扫不到」或防封**。
+- **验证**：`tests.TestVault` + `tests.TestVaultPlugin` 19/19 通过（含插件 manifest/扫描/启停开关、VM 提供器探测、模板脱敏、后端切换与多宽度布局无溢出），设置页与插件相关回归 52/52 通过；主程序 `import_plugin_class` 加载 `VaultTab` 并切换 VM 面板实测通过；临时 profile 完成 `install → status → uninstall` 链路。
+- **底包说明**：v1.10.38 及以上可直接在线增量到 v1.10.47（手动增量包 `v1.10.47-update-from-v1.10.46.zip` 以 v1.10.46 为底包）。
+
 ## 2026-12-30 v1.10.46：修复隐藏系统光标无法热生效 + 独立空间设置页宽高自适应
 
 - **隐藏系统光标热生效**：设置页切换「隐藏系统鼠标光标」/「锁定鼠标模式」不再需要重启 ok-ww；全局配置写回后通过 `notify_global_config_changed()` → `apply_cursor_setting_hot()` → `BrowserCaptureMethod.apply_hide_cursor(enabled, persist=False)` 立即作用到当前云游戏页面；热开启时补注册 context init script（刷新/导航仍保持隐藏），关闭时写禁用标记并压住页面 `cursor:none`，同时把真实指针锁同步降级为绝对坐标；设置页「重置」也补发通知，任务级配置不误触发。

@@ -36,6 +36,7 @@ RELEASES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 
 # git tag -> (release 标题, 目标 commit)
 PLAN = [
+    ('v1.10.47', 'v1.10.47 · 独立空间整体打包为可启用/停用的 ok_import 插件 + 新增虚拟机模式启动（VMware/VirtualBox/Hyper-V/QEMU/自定义命令，宿主桥与 dualpc.json 自动适配 VM 网络）（附 v1.10.46→v1.10.47 手动增量包） / Package okww-vault as an enable/disable plugin under ok_import and add a VM launch backend (VMware/VirtualBox/Hyper-V/QEMU/custom commands, host bridge and dualpc.json adapted for VM networking; manual v1.10.46→v1.10.47 delta zip)', 'HEAD'),
     ('v1.10.46', 'v1.10.46 · 修复隐藏系统光标无法热生效（设置页切换立即作用到云游戏页面，含刷新/导航保持与真实指针锁降级）+ 独立空间设置页宽高自适应（流式折行、分段说明留空行、输出区随窗口伸缩，不再裁切）（附 v1.10.45→v1.10.46 手动增量包） / Fix cloud system cursor hide hot-reload (applies immediately to the active cloud page, persists across navigation, syncs real pointer lock degradation) and make the Vault settings tab responsive with auto-wrapping flow layout, spaced paragraphs and a stretchable output pane (manual v1.10.45→v1.10.46 delta zip)', 'HEAD'),
     ('v1.10.45', 'v1.10.45 · 新增可选「独立空间」OS 级隔离容器（软件本体自带独立空间启动 okww，游戏留在真机主会话，仅通过本地回环屏幕桥传画面/输入；默认不安装、不改原启动方式；无 Hyper-V/VMware 依赖）+ 合入官方 Cloud Android-UA 浏览器自动启动与内置触控桥（附 v1.10.44→v1.10.45 手动增量包） / Add optional OS-level "Vault" container that runs okww itself in an isolated space while the game stays in the main desktop session, connected only via a loopback screen bridge (opt-in install, no Hyper-V/VMware dependency), plus upstream Cloud Android-UA browser auto-start with built-in touch bridge (manual v1.10.44→v1.10.45 delta zip)', 'HEAD'),
     ('v1.10.44', 'v1.10.44 · 修复《命运博弈》在终焉矩阵等界面误点「重新挑战/开始挑战」+ 自动任务期间真实指针锁临时降为绝对坐标（修矩阵镜头乱转回不正）+ 云页面探活超时/退避加固（附 v1.10.43→v1.10.44 手动增量包） / Fix Cube Duel plugin mis-clicking retry/start buttons outside its battle, temporarily use absolute cursor during one-time cloud tasks to stop pointer-lock camera spin, and harden pointer-lock watcher timeouts/backoff (manual v1.10.43→v1.10.44 delta zip)', 'HEAD'),
@@ -168,6 +169,10 @@ PLAN = [
 # tag -> [(本地文件, 附件显示名)]; 只在发布时上传, 同名附件已存在会先删后传(幂等)。
 # 路径相对仓库根目录, 允许 ../ 指到仓库外(成品包不放进 git)。
 ASSETS = {
+    'v1.10.47': [
+        ('../_pkg/ok-ww-custom-v1.10.47-full.7z', 'ok-ww-custom-v1.10.47-full.7z'),
+        ('dist/update-manifest.json', 'update-manifest.json'),
+    ],
     'v1.10.46': [
         ('../_pkg/ok-ww-custom-v1.10.46-full.7z', 'ok-ww-custom-v1.10.46-full.7z'),
         ('dist/update-manifest.json', 'update-manifest.json'),
@@ -542,7 +547,7 @@ def incremental_section(tag, prev_tag, asset_name):
 ## 增量更新 / Incremental update
 
 - **可直接在线增量的底包 / Base versions**:
-  - **v1.10.38 及以上**：可直接在线增量到本版（v1.10.39 起被控端为独立进程、关闭 ok-ww 不再停止；v1.10.40 新增可选伪装档位，默认 `none` 保持原行为；v1.10.41 补齐随包 MIT 插件的贡献者署名与完整许可声明；v1.10.42 新增手机投屏战斗排轴提示、云鸣潮安卓UA 独立云端设备/窗口与 4C 周本详情页修复；v1.10.43 修复启动创建快捷方式与误弹右键菜单；v1.10.44 修复命运博弈误点并让自动任务期间临时使用绝对坐标避免镜头乱转；v1.10.45 新增可选「独立空间」OS 级隔离容器与官方 Cloud Android-UA 浏览器自动启动；v1.10.46 修复隐藏系统光标热生效与独立空间设置页宽高自适应；换文件同盘原子替换，跨盘走复制+原子替换）。
+  - **v1.10.38 及以上**：可直接在线增量到本版（v1.10.39 起被控端为独立进程、关闭 ok-ww 不再停止；v1.10.40 新增可选伪装档位，默认 `none` 保持原行为；v1.10.41 补齐随包 MIT 插件的贡献者署名与完整许可声明；v1.10.42 新增手机投屏战斗排轴提示、云鸣潮安卓UA 独立云端设备/窗口与 4C 周本详情页修复；v1.10.43 修复启动创建快捷方式与误弹右键菜单；v1.10.44 修复命运博弈误点并让自动任务期间临时使用绝对坐标避免镜头乱转；v1.10.45 新增可选「独立空间」OS 级隔离容器与官方 Cloud Android-UA 浏览器自动启动；v1.10.46 修复隐藏系统光标热生效与独立空间设置页宽高自适应；v1.10.47 独立空间打包为可启停插件并新增虚拟机模式启动；换文件同盘原子替换，跨盘走复制+原子替换）。
   - **v1.10.37**：请先在线升到 v1.10.38，或用本版完整包更新一次；不要直接套用手动增量包（只相对上一版）。
   - **v1.10.24–v1.10.36**：只有安装目录与 `%APPDATA%` 在**同一个盘**时旧更新器才能在线升到 v1.10.37+，
     再升到 v1.10.38 / 本版；跨盘旧更新器换文件会报 **WinError 17** 并回滚，请用本版完整包（或先到 v1.10.38）
