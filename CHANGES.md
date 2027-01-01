@@ -13,7 +13,8 @@
 
 - **问题**：减特征设置页的「重启生效」/「重启并生效」通过后台守护线程等待当前进程退出后再拉起新实例；随后 `os._exit(0)` 会直接把守护线程一起终止，等不到自己退出，表现为点完卡死/没反应（影子宿主和提权场景更容易失败）。
 - **处理**：按上游意见去掉整软件自动重启能力——删除 `src/restart_helper.py` 及其 restore 清单条目；「减特征设置」页移除「重启生效」按钮和保存弹窗中的「重启并生效」选项，保存后只保留「立即热切换」/「稍后手动」；进程级改动（影子运行时、总开关）提示用户手动退出并重新启动 ok-ww。同步更新启动说明、README、docstring 与回归测试。
-- **验证**：`tests/TestStealthLiteTab.py` 新增无自动重启控件断言，`tests/TestStealthHotSwitch.py` 移除重启助手测试；相关文件 `py_compile` 通过。
+- **验证**：`tests/TestStealthLiteTab.py` 新增无自动重启控件断言，`tests/TestStealthHotSwitch.py` 移除重启助手测试；`tests/TestStealthGate.py` 补充启动早期设备列表未刷新时的门禁回归；相关文件 `py_compile` 通过。
+- **修复启动顺序导致本地 PC 也被误判跳过**：`Globals` 在 `device_manager.refresh()` 之前调用设备门禁，此时 `get_preferred_device()` 恒为 `None`，`is_local_pc_exe` 把本地 PC 误判成非本地 PC，导致 `stealthfw.disable()` 撤防且 `stealth_lite` 让路（表现就是启动器预检全绿、软件页却显示未启用/已应用层无）。现在启动早期设备列表未刷新时回退读取 `devices.json` 的 `preferred`（空或 `pc*` 视为本地 PC，`browser`/adb 设备继续跳过）；减特征设置页同步显示具体跳过原因。
 
 ---
 

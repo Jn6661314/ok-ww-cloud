@@ -63,6 +63,21 @@ class _CloudDeviceManager:
         return {'device': 'pc'}
 
 
+class _UnrefreshedDeviceManager:
+    """启动早期 Globals 判定时的 DeviceManager：device_dict 还没 refresh。"""
+
+    stream_window_mode = False
+    phone_mirror_mode = False
+    phone_mirror_engine_mode = False
+    in_child_session = False
+
+    def __init__(self, preferred=''):
+        self.config = {'preferred': preferred}
+
+    def get_preferred_device(self):
+        return None
+
+
 def _owner(obj):
     if obj is None:
         return 'absent'
@@ -181,6 +196,23 @@ class StealthGateTest(unittest.TestCase):
         self._write_config(enable=True, only_pc_exe=True)
         allowed, _ = gate.device_allowed(_LocalPcDeviceManager())
         self.assertTrue(allowed)
+
+    def test_device_gate_allows_unrefreshed_local_pc(self):
+        """Globals 在 refresh 之前判定时 device_dict 为空，本地 PC 不能被误杀。"""
+        from stealthfw import gate
+        self._write_config(enable=True, only_pc_exe=True)
+        for preferred in ('', 'pc', 'pc_12345', 'pc_phone_mirror_cloud'):
+            allowed, reason = gate.device_allowed(_UnrefreshedDeviceManager(preferred))
+            self.assertTrue(allowed, preferred)
+            self.assertIn('local pc', reason)
+
+    def test_device_gate_blocks_unrefreshed_non_pc(self):
+        from stealthfw import gate
+        self._write_config(enable=True, only_pc_exe=True)
+        for preferred in ('browser', '127.0.0.1:16384'):
+            allowed, reason = gate.device_allowed(_UnrefreshedDeviceManager(preferred))
+            self.assertFalse(allowed, preferred)
+            self.assertIn('not local pc', reason)
 
     def test_device_gate_allows_cloud_when_only_pc_exe_off(self):
         from stealthfw import gate

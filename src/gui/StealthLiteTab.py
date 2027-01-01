@@ -33,6 +33,20 @@ def _stealthfw_state():
         return False, '未部署 stealthfw（用原版 ok-ww.exe 启动）'
     try:
         if not stealthfw.installed():
+            state = stealthfw.state()
+            if not getattr(state, 'installed', False):
+                return False, '本次不是通过防封版入口启动（请用「启动-防封版.cmd」；或旧窗口未退出）'
+            reason = ''
+            for name, _ok, detail in reversed(getattr(state, 'results', []) or []):
+                if name in ('host-gate', 'disabled', 'disabled-at-runtime') and detail:
+                    reason = str(detail)
+                    break
+            if reason == 'host switch disabled by user':
+                return False, '总开关已关闭（减特征设置里 enable=false）'
+            if reason == 'not local pc exe (cloud/mirror/stream)':
+                return False, '当前不是本地 PC 客户端（云游戏/手机投屏/远程串流按设置已跳过）'
+            if reason:
+                return False, f'本次启动未启用 stealthfw（{reason}）'
             return False, '本次启动未启用 stealthfw'
         failures = stealthfw.state().failures()
         if failures:

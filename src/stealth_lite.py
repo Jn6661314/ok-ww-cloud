@@ -686,12 +686,24 @@ def is_local_pc_exe(device_manager) -> bool:
         preferred = device_manager.get_preferred_device()
     except Exception:
         preferred = None
-    if isinstance(preferred, dict):
-        if str(preferred.get('device', '')).lower() == 'browser':
-            return False
-        if preferred.get('phone_mirror'):
-            return False
-    return preferred is not None
+    if preferred is not None:
+        if isinstance(preferred, dict):
+            if str(preferred.get('device', '')).lower() == 'browser':
+                return False
+            if preferred.get('phone_mirror'):
+                return False
+        return True
+    # Globals 在 device_manager.refresh() 之前做启动门禁，此时 device_dict 还是空的，
+    # get_preferred_device() 必然返回 None；不能直接当成"非本地 PC"，否则本地 PC
+    # 也会被误判跳过。回退看 devices.json 里保存的 preferred：空或 pc* 视为本地 PC，
+    # browser / adb 序列号等非 pc 设备继续跳过（投屏/串流模式已由上面的 flag 拦掉）。
+    try:
+        saved = str(device_manager.config.get('preferred') or '').strip().lower()
+    except Exception:
+        saved = ''
+    if not saved:
+        return True
+    return saved.startswith('pc')
 
 
 def should_enable(device_manager, config: dict | None = None) -> bool:
