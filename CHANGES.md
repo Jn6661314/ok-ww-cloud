@@ -9,6 +9,14 @@
 
 ---
 
+## 2027-01-01 未发布：移除减特征设置整软件自动重启（修复点重启卡死）
+
+- **问题**：减特征设置页的「重启生效」/「重启并生效」通过后台守护线程等待当前进程退出后再拉起新实例；随后 `os._exit(0)` 会直接把守护线程一起终止，等不到自己退出，表现为点完卡死/没反应（影子宿主和提权场景更容易失败）。
+- **处理**：按上游意见去掉整软件自动重启能力——删除 `src/restart_helper.py` 及其 restore 清单条目；「减特征设置」页移除「重启生效」按钮和保存弹窗中的「重启并生效」选项，保存后只保留「立即热切换」/「稍后手动」；进程级改动（影子运行时、总开关）提示用户手动退出并重新启动 ok-ww。同步更新启动说明、README、docstring 与回归测试。
+- **验证**：`tests/TestStealthLiteTab.py` 新增无自动重启控件断言，`tests/TestStealthHotSwitch.py` 移除重启助手测试；相关文件 `py_compile` 通过。
+
+---
+
 ## 2026-12-31 v1.10.48：修复「独立空间」启动链路 + 私有运行时镜像加速
 
 - **修复独立空间启动链路**：`vault_launcher.py` 在伪装 exe 模式下改用 `isolated_dir`，仅在 `app_container` / `low_il` 档位准备私有 ACL；启动前先终止旧容器并阻止重复启动。Job Object 改为命名 Job + ready 文件握手，watcher 用 `close_fds=True` 启动避免继承 stdout 管道；私有桌面优先复用已有桌面，`CreateDesktopW` 冲突时回退 `OpenDesktopW`。

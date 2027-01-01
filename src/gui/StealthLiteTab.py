@@ -2,7 +2,8 @@
 
 只负责把勾选框写到 %APPDATA%/ok-ww-custom/stealth_lite.json；真正的安装仍在
 Globals 启动早期（设备模式确定后、Analytics 实例创建前）由 stealth_lite.install
-完成，所以**改完必须重启 ok-ww**。不在 UI 进程里现场安装 hook，避免半装状态。
+完成，所以**改完需手动退出并重新启动 ok-ww**（本页不提供整软件自动重启）。
+不在 UI 进程里现场安装 hook，避免半装状态。
 
 四层默认值全关；本页不承诺防封，游戏逻辑/角色代码/识别模型一行未改。
 """
@@ -53,7 +54,7 @@ SWITCHES = [
     ('artifacts', '痕迹清理',
      '日志内容脱敏、关闭遥测/GA4、关闭自动更新检查与自动快捷方式。'),
     ('shadow_runtime', '影子运行时（高侵入，谨慎）',
-     'PEB 命令行/环境块清洗、模块摘链、线程名中性化；只含进程内可回滚部分，需重启。'),
+     'PEB 命令行/环境块清洗、模块摘链、线程名中性化；只含进程内可回滚部分，需手动重启。'),
     ('scrub_shell_history', '清理 Recent/UserAssist（高危，默认关）',
      '删除指向本安装的快捷方式与注册表项；会动用户目录，单独显式开启才生效。'),
 ]
@@ -76,15 +77,12 @@ class StealthLiteTab(CustomTab):
         header.addStretch(1)
         self.reload_button = Button('重新加载', icon='refresh')
         self.save_button = Button('保存设置', icon='check', variant='primary')
-        self.restart_button = Button('重启生效', icon='refresh')
-        self.restart_button.setToolTip('立即重启 ok-ww，让进程级改动（影子运行时 / 总开关）生效')
         header.addWidget(self.reload_button)
         header.addWidget(self.save_button)
-        header.addWidget(self.restart_button)
         self.addLayout(header)
 
         self.add_widget(QLabel(
-            '四层开关全部默认关闭。这里只写配置，改完必须重启 ok-ww 才会安装；'
+            '四层开关全部默认关闭。这里只写配置，进程级改动需手动退出并重启 ok-ww 后生效；'
             '只降低本地扫描命中的概率，不承诺防封。'))
         for key, label, hint in SWITCHES:
             box = QCheckBox(label)
@@ -104,7 +102,6 @@ class StealthLiteTab(CustomTab):
 
         self.save_button.clicked.connect(self._save_and_ask)
         self.reload_button.clicked.connect(self._reload)
-        self.restart_button.clicked.connect(self._restart_now)
         self._reload()
 
     @property
@@ -141,19 +138,20 @@ class StealthLiteTab(CustomTab):
             self._ask_apply(path)
 
     def _ask_apply(self, path: str):
-        """保存后问用户怎么生效：热切换 / 重启 / 稍后。
+        """保存后问用户怎么生效：热切换 / 稍后手动（不自动重启整个软件）。
 
         - 热切换: 只重装进程内可逆的层(process_hook / artifacts), 不用重启;
-        - 重启: 影子运行时、PEB 身份层、总开关这类进程级改动只能重启生效。
+        - 影子运行时、PEB 身份层、总开关这类进程级改动，需要用户手动退出并重启 ok-ww。
 
-        没有真实父窗口时(单元测试/无头环境)不弹模态框, 直接走"稍后手动"。
+        没有真实父窗口时(单元测试/无头环境)不弹模态框, 直接提示手动重启。
         """
         parent = self.window()
+        saved_tip = self.tr('已保存，请手动退出并重新启动 ok-ww 后全部生效')
         if self._suppress_apply_dialog:
-            show_toast(parent, self.tr('已保存，重启 ok-ww 后全部生效'), title='已保存')
+            show_toast(parent, saved_tip, title='已保存')
             return
         if parent is None or not hasattr(parent, 'isVisible'):
-            show_toast(parent, self.tr('已保存，重启 ok-ww 后全部生效'), title='已保存')
+            show_toast(parent, saved_tip, title='已保存')
             return
         try:
             dialog = Dialog(
@@ -161,26 +159,22 @@ class StealthLiteTab(CustomTab):
                 self.tr('设置已保存'),
                 self.tr('配置已写入：%s\n\n'
                         '「进程内 hook」和「痕迹清理」可以立即热切换；'
-                        '「影子运行时」与总开关属于进程级改动，需要重启 ok-ww 才生效。'
+                        '「影子运行时」与总开关属于进程级改动，请手动退出并重新启动 ok-ww 后生效。'
+                        '本页面不会自动重启 ok-ww。'
                         % path),
                 ok_text=self.tr('立即热切换'),
                 cancel_text=self.tr('稍后手动'),
             )
-            dialog.add_button('restart', self.tr('重启并生效'), variant='primary')
             accepted = dialog.exec()
-            choice = getattr(dialog, 'choice', None)
             dialog.deleteLater()
         except Exception as exc:
             logger.warning(f'stealth lite apply dialog failed: {exc}')
-            accepted, choice = False, None
+            accepted = False
 
-        if choice == 'restart':
-            self._do_restart()
-            return
         if accepted:
             self._hot_switch()
             return
-        show_toast(self.window(), self.tr('已保存，重启 ok-ww 后全部生效'), title='已保存')
+        show_toast(self.window(), saved_tip, title='已保存')
 
     def _hot_switch(self):
         """热切换进程内可逆的层，不重启。"""
@@ -195,26 +189,13 @@ class StealthLiteTab(CustomTab):
             deferred = ', '.join(result.get('deferred') or [])
             text = self.tr('已立即生效：%s' % applied)
             if deferred:
-                text += self.tr('；%s 需重启才生效' % deferred)
+                text += self.tr('；%s 需手动重启才生效' % deferred)
             show_toast(self.window(), text, title='已生效')
         except Exception as exc:
             logger.warning(f'stealth lite hot switch failed: {exc}')
             show_toast(self.window(), self.tr('热切换失败：%s' % exc), title='错误', error=True)
         self._refresh_status()
 
-    def _do_restart(self):
-        """重启 ok-ww（保持原启动入口：影子版仍走影子链路）。"""
-        try:
-            from src import restart_helper
-            restart_helper.request_restart(self.window())
-        except Exception as exc:
-            logger.warning(f'restart failed: {exc}')
-            show_toast(self.window(), self.tr('重启失败：%s' % exc), title='错误', error=True)
-
-    def _restart_now(self):
-        """「重启生效」按钮：先保存当前勾选，再重启。"""
-        self._save()
-        self._do_restart()
     def _refresh_status(self):
         state = stealth_lite.status()
         layers = ', '.join(sorted(state.get('layers') or {})) or '无'
@@ -222,7 +203,7 @@ class StealthLiteTab(CustomTab):
         lines = [
             f'配置文件：{stealth_lite.config_path()}',
             f'stealthfw 防封层：{fw_detail}',
-            f'当前进程：{"已启用" if state.get("enabled") else "未启用（或尚未重启）"}',
+            f'当前进程：{"已启用" if state.get("enabled") else "未启用（或需手动重启）"}',
             f'当前已应用层：{layers}',
             f'底层能力：{state.get("capabilities")}',
         ]
@@ -230,5 +211,6 @@ class StealthLiteTab(CustomTab):
             lines.append('说明：stealthfw 接管运行时对象时，本页的分层开关会整体让位'
                          '（避免两套互相覆盖）；stealthfw 由「启动-防封版.cmd」启动，'
                          '并遵守本页的总开关与「仅本机 PC」两条限制。')
-        lines.append('提示：影子运行时与清理 Recent/UserAssist 有侵入性，按需开启。')
+        lines.append('提示：影子运行时与清理 Recent/UserAssist 有侵入性，按需开启；'
+                     '修改保存后不会自动重启，进程级改动手动重启 ok-ww 生效。')
         self.status_label.setText('\n'.join(lines))

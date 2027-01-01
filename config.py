@@ -675,7 +675,7 @@ config = {
         # 避免同一个功能在两处重复出现。UserDataTab.UserDataActions 仍供设置页复用。
         # 自动打本页与深塔/矩阵/海墟任务改由 ok_import/ok_coco_battle 插件注册；
         # 主主不再直接注册，插件停用时任务与页签都不加载。
-        # 减特征设置：界面勾选框写 stealth_lite.json，重启生效（默认全关）
+        # 减特征设置：界面勾选框写 stealth_lite.json，手动重启生效（默认全关）
         ["src.gui.StealthLiteTab", "StealthLiteTab"],
         # 单电脑双机：宿主桥启停 / 虚拟机配置 / Web 控制台启动与全流程教程
         ["src.gui.DualPcTab", "DualPcTab"],

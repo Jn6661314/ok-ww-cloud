@@ -10,6 +10,7 @@ os.chdir(_WORK)
 
 
 """减特征设置页签 & 配置读写的回归测试。"""
+import inspect
 import json
 import os
 import tempfile
@@ -134,6 +135,18 @@ class TestStealthLiteTabUI(unittest.TestCase):
         tab = StealthLiteTab()
         self.assertIn('stealth_lite.json', tab.status_label.text())
         self.assertIn('未启用', tab.status_label.text())
+
+    def test_tab_has_no_auto_restart_controls(self):
+        """去掉整软件自动重启（会卡死）：只保留保存/热切换，进程级改动手动重启。"""
+        from src.gui import StealthLiteTab as stealth_tab_module
+        tab = StealthLiteTab()
+        self.assertFalse(hasattr(tab, 'restart_button'))
+        self.assertFalse(hasattr(tab, '_do_restart'))
+        self.assertFalse(hasattr(tab, '_restart_now'))
+        source = inspect.getsource(stealth_tab_module)
+        self.assertNotIn('restart_helper', source)
+        self.assertNotIn('request_restart', source)
+        self.assertIn('手动', tab.status_label.text())
 
 
 if __name__ == '__main__':

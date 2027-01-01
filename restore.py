@@ -281,7 +281,7 @@ RELATIVE_FILES = [
     'ok_import/ok_cube_duel/',
     'ok_import/ok_cloud_pointer_lock/',
     'src/gui/EndgamePlanTab.py',
-    # 减特征设置页：界面勾选框（四层开关默认全关，改完重启生效）
+    # 减特征设置页：界面勾选框（四层开关默认全关，改完手动重启生效）
     'src/gui/StealthLiteTab.py',
     # 独立空间插件（可选安装、可在插件管理页启用/停用）：OS 级隔离容器 + 虚拟机模式
     'ok_import/okww_vault/',
@@ -350,8 +350,6 @@ RELATIVE_FILES = [
     # stealth.json 不入清单: 它含首次 prepare 生成的 seed, 由 working 持久化, 避免每次 restore 换身份。
     'stealthfw/',
     'stealth_main.py',
-    # 一键重启（保留原启动入口与提权），供「减特征设置」页的「重启生效」用。
-    'src/restart_helper.py',
 ]
 
 

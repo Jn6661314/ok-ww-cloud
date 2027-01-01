@@ -1,13 +1,10 @@
-"""「减特征设置」热切换与一键重启的回归测试。
+"""「减特征设置」热切换的回归测试。
 
 背景
 ----
 ``process_hook`` / ``artifacts`` 两层是运行时属性替换, 装上后能干净还原, 所以
 改完开关可以立即热切换, 不用重启 ok-ww。``shadow_runtime`` 改的是 PEB 命令行/
-环境块/模块链表/线程名——进程级, 装上后没法还原, 只能重启生效。
-
-``src/restart_helper.py`` 负责一键重启: 用 ``sys.orig_argv`` 重建启动命令,
-所以从影子宿主启动的实例重启后仍然走影子链路(不会退回普通 python.exe)。
+环境块/模块链表/线程名——进程级, 装上后没法还原, 只能手动退出并重启生效。
 """
 
 import json
@@ -80,7 +77,7 @@ class HotSwitchTest(unittest.TestCase):
         self.assertEqual(self._probe(), 'stealth_lite')
 
     def test_hot_switch_defers_shadow_runtime(self):
-        """影子运行时是进程级, 只能重启生效 -> 必须出现在 deferred 里。"""
+        """影子运行时是进程级, 只能手动重启生效 -> 必须出现在 deferred 里。"""
         self._write_config()
         result = self.stealth_lite.apply_now()
         self.assertIn('shadow_runtime', result['deferred'])
@@ -119,31 +116,6 @@ class HotSwitchTest(unittest.TestCase):
         finally:
             stealthfw._state.installed = False
             stealthfw._state.enabled = False
-
-
-class RestartHelperTest(unittest.TestCase):
-    """一键重启: 命令重建必须保留原启动入口。"""
-
-    def test_original_command_is_not_empty(self):
-        from src import restart_helper
-        executable, args = restart_helper._original_command()
-        self.assertTrue(executable)
-        self.assertTrue(os.path.isfile(executable), f'重启目标不存在: {executable}')
-
-    def test_original_command_uses_orig_argv(self):
-        """影子宿主下 orig_argv[0] 是影子 exe, 重建后必须仍是它。"""
-        from src import restart_helper
-        argv = list(getattr(sys, 'orig_argv', None) or [])
-        if not argv:
-            self.skipTest('当前解释器没有 orig_argv')
-        executable, args = restart_helper._original_command()
-        self.assertEqual(os.path.normcase(executable), os.path.normcase(argv[0]))
-        self.assertEqual(args, argv[1:])
-
-    def test_restart_after_exit_dry_run(self):
-        """dry_run 必须只准备参数, 不真的拉起进程(否则测试会互相重启)。"""
-        from src import restart_helper
-        self.assertTrue(restart_helper.restart_after_exit(timeout=0.1, dry_run=True))
 
 
 if __name__ == '__main__':

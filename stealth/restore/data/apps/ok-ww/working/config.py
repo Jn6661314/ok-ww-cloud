@@ -571,7 +571,7 @@ config = {
         ["src.gui.CharacterCodeTab", "CharacterCodeTab"],
         # 自动打本页与深塔/矩阵/海墟任务改由 ok_import/ok_coco_battle 插件注册；
         # 宿主不再直接注册，插件停用时任务与页签都不加载。
-        # 减特征设置：界面勾选框写 stealth_lite.json，重启生效（默认全关）
+        # 减特征设置：界面勾选框写 stealth_lite.json，手动重启生效（默认全关）
         ["src.gui.StealthLiteTab", "StealthLiteTab"],
     ],
     # 手机投屏/远程串流三合一, 只保留一个 option(内部名仍为 MuMu 安卓 Config)
