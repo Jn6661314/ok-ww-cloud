@@ -3,6 +3,9 @@
 整合自 Reisaku0/WuwaSquareUp-Assistant（AGPL-3.0，commit 0567588a）：
 自动寻路、飞行/隧铠、自动配装、选骰决策、领奖核对与断点续跑。
 另含 KZHIWEI 的自动配装（AGPL-3.0）与 Ryshcyn/ok-cube-duel（MIT）的计分/选骰/识别。
+
+云鸣潮出错（画面卡住、断线、识别超时）时交给 src.cloud_recovery：重启浏览器 →
+重新进入游戏 → 从断点继续；配置/前置条件/正常收尾类暂停不重启。
 """
 from contextlib import contextmanager
 import ctypes
@@ -54,11 +57,14 @@ class BlockDuelTask(WWOneTimeTask, SetupMixin, DuelBattleBase):
             '运行模式':'自动推进', '指定对手':'自动', '指定难度':'自动',
             '目标路线':routes.FAST, '最多对局':routes.WIN_LIMIT, '新建推荐配装':True,
             FLIGHT_OPTION:FLIGHT_PRIORITY,
+            self.CLOUD_RESTART_OPTION:'5',
             '_duel_runs':{},
             '指定对手使用专属方案':True,
         })
         self.config_description.update({
             FLIGHT_OPTION:'优先使用：露天普通对手≥40米时先上隧铠直飞；仅远距/特殊地形：保留原来的长距离和高台触发条件。',
+            self.CLOUD_RESTART_OPTION:'云鸣潮(浏览器)出错（画面卡住、断线、识别超时）时自动重启浏览器并重新进入游戏，'
+                                      '之后从断点继续方块对决。0 为关闭（出错即暂停）；1/3/5 为最多自动重启次数。',
         })
         for k, opts in {
             '运行模式':['自动推进','只打牌','只到挑战详情','仅当前对局','识别七页地图','只核对进度'],
@@ -66,6 +72,7 @@ class BlockDuelTask(WWOneTimeTask, SetupMixin, DuelBattleBase):
             '指定对手':['自动',*ROSTER],
             '指定难度':['自动','简单','困难'],
             FLIGHT_OPTION:list(FLIGHT_OPTIONS),
+            self.CLOUD_RESTART_OPTION:['0','1','3','5'],
         }.items():
             self.config_type[k] = {'type':'drop_down','options':opts}
 
@@ -83,7 +90,11 @@ class BlockDuelTask(WWOneTimeTask, SetupMixin, DuelBattleBase):
 
     def next_frame(self):
         frame = super().next_frame()
-        if frame is not None and sense.session_ended(self,frame):
+        reason = sense.session_end_reason(self,frame) if frame is not None else ''
+        if reason:
+            if '时长' in reason:
+                # 云游戏时长用完：重启浏览器也进不去，不要自动重启。
+                raise Paused(f'云鸣潮游玩时长已用完（{reason}），自动重启无法恢复')
             raise Paused('云鸣潮会话已结束或已在别处登录，未确认弹窗')
         if frame is not None and getattr(self,'_track_profile',False):
             records.identify(self,frame)
@@ -95,7 +106,19 @@ class BlockDuelTask(WWOneTimeTask, SetupMixin, DuelBattleBase):
         if key==FLIGHT_OPTION and value not in FLIGHT_OPTIONS:
             return f'隧铠寻路应为 {"/".join(FLIGHT_OPTIONS)} 之一'
 
-    def run(self):
+    # 云鸣潮出错后自动重启浏览器的次数（0 = 关闭）。复用 src.cloud_recovery。
+    CLOUD_RESTART_OPTION = '云鸣潮出错自动重启次数'
+    # 配置/前置条件/正常收尾类暂停：重启浏览器也修不好（或本就不该重跑），直接停下。
+    _STOP_PAUSES = (
+        '请检查指定对手、难度和最多对局设置', '无法识别运行模式', '目标路线无法识别',
+        '请在挑战详情或对局内启动', '没有可核实的待挑战目标', '该对手没有指定的挑战难度',
+        '方块对决任务已在运行', '无法检查正在运行的任务', '角色标识已变更', '游玩时长已用完',
+        '达到本次对局预算', '同一目标多次失败', '仍有目标无法抵达或核对装备',
+        '未经规划的重复挑战', '任务进度未增加',
+    )
+
+    def _reset_duel_state(self):
+        """每次进入流程（含出错重启后的重跑）都从干净状态开始；胜/负场累计保留。"""
         self.duel_match = None
         self.duel_follow = ''
         self._vehicle_slot = 3
@@ -113,13 +136,50 @@ class BlockDuelTask(WWOneTimeTask, SetupMixin, DuelBattleBase):
         self.duel_build = None
         self._duel_active = None
         self._battle_reset()
+
+    def _cloud_restart_limit(self):
+        """云鸣潮出错后允许自动重启浏览器几次；0 表示关闭，保持原来的「出错即暂停」。"""
+        try:
+            return max(0, int(self.config.get(self.CLOUD_RESTART_OPTION, '5')))
+        except (TypeError, ValueError):
+            return 5
+
+    def _restart_worthwhile(self, error):
+        """画面卡住/断线/识别超时这类云鸣潮出错值得重启浏览器；配置和收尾类暂停不算。"""
+        message = str(error)
+        return not any(key in message for key in self._STOP_PAUSES)
+
+    def _stop_paused(self, error):
+        self.stopped_reason = str(error)
+        records.trace(self,'paused',reason=type(error).__name__)
+        self.info_set('阶段',f'已暂停 · {error}')
+        self.log_info(f'本次获胜 {getattr(self,"wins",0)} 场，{error}')
+        return False
+
+    def run(self):
         self.wins = 0
         self.duel_defeats = 0
+        self._duel_played = 0
         self.stopped_reason = ''
+        if not self.is_browser():
+            return self._stop_paused(Paused('请在 OK-WW 中选择云鸣潮浏览器设备（本任务仅支持 PC 云鸣潮 16:9 画面）'))
+        limit = self._cloud_restart_limit()
+        if not limit:
+            return self._run_duel_once()
+        from src.cloud_recovery import run_with_cloud_recovery
+        self.log_info('云鸣潮: 出错将自动重启浏览器，重新进入游戏后从断点继续方块对决')
+        try:
+            return run_with_cloud_recovery(self, self._run_duel_once, name=self.name,
+                                           max_restarts=limit, resume_dungeon=False)
+        except (Paused, BattleTimeout, Unfinished) as error:
+            # 重启次数用完或同一错误反复出现：按原来的方式暂停并写清原因。
+            return self._stop_paused(error)
+
+    def _run_duel_once(self):
+        self._reset_duel_state()
+        self.info_set('状态', '运行中')
         try:
             WWOneTimeTask.run(self)
-            if not self.is_browser():
-                raise Paused('请在 OK-WW 中选择云鸣潮浏览器设备（本任务仅支持 PC 云鸣潮 16:9 画面）')
             self._prepare_cloud_session()
             with exclusive_session():
                 if getattr(self,'duel_calibrate',False):
@@ -127,11 +187,11 @@ class BlockDuelTask(WWOneTimeTask, SetupMixin, DuelBattleBase):
                     self.info_set('诊断',str(self.duel_trace.folder))
                 self._run_route()
         except (Paused, BattleTimeout, Unfinished) as error:
-            self.stopped_reason = str(error)
+            if not self._restart_worthwhile(error):
+                return self._stop_paused(error)
             records.trace(self,'paused',reason=type(error).__name__)
-            self.info_set('阶段',f'已暂停 · {error}')
-            self.log_info(f'本次获胜 {self.wins} 场，{error}')
-            return False
+            self.info_set('阶段',f'出错 · {error}')
+            raise  # 交给 cloud_recovery：重启浏览器 → 重新进入游戏 → 从断点继续
         finally:
             self._track_profile=False
             self._advisor.close()
@@ -241,7 +301,12 @@ class BlockDuelTask(WWOneTimeTask, SetupMixin, DuelBattleBase):
             if goal not in routes.GOALS:
                 raise Paused('目标路线无法识别')
             records.trace(self,'start',goal=goal,limit=limit)
-            Journey(goal,limit).run(ScreenPort(self))
+            # 出错重启后沿用同一份「最多对局」预算，不会每重启一次就多打一整轮。
+            journey=Journey(goal,limit,played=getattr(self,'_duel_played',0))
+            try:
+                journey.run(ScreenPort(self))
+            finally:
+                self._duel_played=journey.played
             return
 
         # Explicit single-opponent and inspection tools do not run the full route.

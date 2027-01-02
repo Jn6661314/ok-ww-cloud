@@ -161,11 +161,17 @@ def prompt(t,f):
 def _white(f, area):
     return float(np.mean(crop(f,area).min(axis=2)>195))
 
-def session_ended(t,f):
+SESSION_END_WORDS=('别处登录','其他设备登录','异地登录','账号已登出','连接已断开','时长不足','时长已用完')
+
+def session_end_reason(t,f):
+    """Return the matched cloud-session wording ('' when the screen is not that dialog)."""
     if min(f.shape[:2])<360 or _white(f,(.32,.428,.68,.54))<.73:
-        return False
+        return ''
     message = text(t,f,(.27,.395,.74,.56))
-    return any(w in message for w in ('别处登录','其他设备登录','异地登录','账号已登出','连接已断开','时长不足','时长已用完'))
+    return next((w for w in SESSION_END_WORDS if w in message),'')
+
+def session_ended(t,f):
+    return bool(session_end_reason(t,f))
 
 
 def dialogue_icons(f):
