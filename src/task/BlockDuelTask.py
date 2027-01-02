@@ -21,7 +21,8 @@ from .wwduel.advisor import Advisor
 from .wwduel.battle import DuelBattleBase, BattleTimeout
 from .wwduel.prep import SetupMixin
 from .wwduel.rivals import ROSTER, match_name
-from .wwduel.travel import Paused, converse, shot
+from .wwduel.travel import (FLIGHT_OPTION, FLIGHT_OPTIONS, FLIGHT_PRIORITY,
+                            Paused, converse, shot)
 
 
 @contextmanager
@@ -48,18 +49,23 @@ class BlockDuelTask(WWOneTimeTask, SetupMixin, DuelBattleBase):
         self.init_setup()
         self.name = '方块对决·命运博弈'
         self.icon = task_icon('category-onetime')
-        self.description = '云鸣潮简中 16:9。默认「自动推进」会自动寻路、飞行、配装、挑战、领奖并支持断点续跑；「只打牌」模式才由玩家跑图和开局。不兑换、不押注。'
+        self.description = '云鸣潮简中 16:9。默认「自动推进」会自动寻路、按「隧铠寻路」设置使用隧铠飞行、配装、挑战、领奖并支持断点续跑；「只打牌」模式才由玩家跑图和开局。不兑换、不押注。'
         self.default_config.update({
             '运行模式':'自动推进', '指定对手':'自动', '指定难度':'自动',
             '目标路线':routes.FAST, '最多对局':routes.WIN_LIMIT, '新建推荐配装':True,
+            FLIGHT_OPTION:FLIGHT_PRIORITY,
             '_duel_runs':{},
             '指定对手使用专属方案':True,
+        })
+        self.config_description.update({
+            FLIGHT_OPTION:'优先使用：露天普通对手≥40米时先上隧铠直飞；仅远距/特殊地形：保留原来的长距离和高台触发条件。',
         })
         for k, opts in {
             '运行模式':['自动推进','只打牌','只到挑战详情','仅当前对局','识别七页地图','只核对进度'],
             '目标路线':list(routes.GOALS),
             '指定对手':['自动',*ROSTER],
             '指定难度':['自动','简单','困难'],
+            FLIGHT_OPTION:list(FLIGHT_OPTIONS),
         }.items():
             self.config_type[k] = {'type':'drop_down','options':opts}
 
@@ -86,6 +92,8 @@ class BlockDuelTask(WWOneTimeTask, SetupMixin, DuelBattleBase):
     def validate_config(self, key, value):
         if key=='最多对局' and (type(value) is not int or not 1<=value<=routes.WIN_LIMIT):
             return f'最多对局应为 1 到 {routes.WIN_LIMIT} 之间的整数'
+        if key==FLIGHT_OPTION and value not in FLIGHT_OPTIONS:
+            return f'隧铠寻路应为 {"/".join(FLIGHT_OPTIONS)} 之一'
 
     def run(self):
         self.duel_match = None

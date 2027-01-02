@@ -19,6 +19,39 @@ class GuideRequested(Exception):
     """Unwind the old navigation path before waiting for manual movement."""
 
 
+FLIGHT_OPTION='隧铠寻路'
+FLIGHT_PRIORITY='优先使用'
+FLIGHT_SMART='仅远距/特殊地形'
+FLIGHT_OPTIONS=(FLIGHT_PRIORITY,FLIGHT_SMART)
+PRIORITY_FLIGHT_MIN=40
+# 城区台阶、室内、栈桥和已经单独调过路线的点位继续走地面，
+# 避免为了多飞一段反而落进障碍区。
+_PRIORITY_ON_FOOT=frozenset({
+    '艾莉盖特','怀亚特','马仪','塞维尼','华宴侍者','安布罗司',
+    '芙蕾雅','迪伦','布兰登','灰脚','耶格尔','威吉老爹',
+    '精明的女士','德雷斯','雷迪欧','文崔斯','群山','沉默的男人',
+})
+
+
+def flight_preference(t):
+    cfg=getattr(t,'config',None) or {}
+    try:
+        value=cfg.get(FLIGHT_OPTION,FLIGHT_PRIORITY)
+    except Exception:
+        value=FLIGHT_PRIORITY
+    return value if value in FLIGHT_OPTIONS else FLIGHT_PRIORITY
+
+
+def priority_flight_enabled(t,*,name,marker,native,distance,flown,ground,hall_room=()):
+    if flight_preference(t)!=FLIGHT_PRIORITY or flown or not native or marker is None:
+        return False
+    if ground or name in _PRIORITY_ON_FOOT or name in hall_room:
+        return False
+    if marker.edge or distance is None or distance<PRIORITY_FLIGHT_MIN:
+        return False
+    return True
+
+
 def _frame(t):
     t.executor.check_enabled()
     f=t.next_frame()
@@ -804,7 +837,10 @@ def approach(t, name, *, timeout=165, from_beacon=False):
             continue
         long_flight=(distance is not None and (distance>=115 or
                      distance>=95 and name in ('雷迪欧','乔伊斯','活泼的淘金客','憨厚的淘金客')))
-        if short or (not flown and marker and native and not ground and (upper or palace or flight.mode(f)=='pilot' or long_flight
+        priority=priority_flight_enabled(t,name=name,marker=marker,native=native,
+                                        distance=distance,flown=flown,ground=ground,
+                                        hall_room=hall.ROOM)
+        if short or priority or (not flown and marker and native and not ground and (upper or palace or flight.mode(f)=='pilot' or long_flight
                 or (name in ('德雷斯','文崔斯') and seen>1 and marker.edge and y<.3)
                 or (name=='耶格尔' and marker.edge and y>.60 and not recent))):
             flown=True
