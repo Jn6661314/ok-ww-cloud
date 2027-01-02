@@ -48,7 +48,7 @@ class BlockDuelTask(WWOneTimeTask, SetupMixin, DuelBattleBase):
         self.init_setup()
         self.name = '方块对决·命运博弈'
         self.icon = task_icon('category-onetime')
-        self.description = '云鸣潮简中 16:9。自动推进会核对进度、挑战和免费奖励。只打牌由玩家跑图和开局，助手连续接管对局。不兑换、不押注。'
+        self.description = '云鸣潮简中 16:9。默认「自动推进」会自动寻路、飞行、配装、挑战、领奖并支持断点续跑；「只打牌」模式才由玩家跑图和开局。不兑换、不押注。'
         self.default_config.update({
             '运行模式':'自动推进', '指定对手':'自动', '指定难度':'自动',
             '目标路线':routes.FAST, '最多对局':routes.WIN_LIMIT, '新建推荐配装':True,
