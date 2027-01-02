@@ -282,7 +282,7 @@ RELATIVE_FILES = [
     # 启停走插件管理页(configs/plugin_switches.json)。
     'ok_import/ok_cube_duel/',
     'ok_import/ok_cloud_pointer_lock/',
-    # 第三方插件随包: 「飞镖自动对局」(飞镖台·旧伊甸 自动瞄准投掷, Ryshcyn/ok-darts v1.0.3 原样收录)。
+    # 第三方插件随包: 「飞镖自动对局」(飞镖台·旧伊甸 自动瞄准投掷, Ryshcyn/ok-darts v1.0.3 + 本地 PC 窗口句柄兜底/文案小补丁)。
     # 零侵入本体源码, 启停走插件管理页(configs/plugin_switches.json)。
     'ok_import/ok_darts/',
     'src/gui/EndgamePlanTab.py',
