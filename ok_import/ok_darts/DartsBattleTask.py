@@ -53,7 +53,7 @@ class DartsBattleTask(TriggerTask):
         self.config_description.update({
             "提前量补偿(ms)": "补偿截屏与输入延迟（本地PC与低延迟云鸣潮推荐 25，高延迟网络可调至 45~90）。",
             "结算自动退出": "对局出现「比赛结束」时自动点击「退出」。",
-            "云端后台优先": "云鸣潮关闭「真实鼠标锁」时走纯后台 CDP+movementX 桥接（绝不抢占实体鼠标）；开启真实鼠标锁或本地PC仅在窗口前台时移动。",
+            "云端后台优先": "仅云鸣潮浏览器生效：关闭「真实鼠标锁」时走纯后台 CDP+movementX 桥接（绝不抢占实体鼠标）；开启真实鼠标锁或本地 PC 客户端时始终走前台 SendInput（需游戏窗口在前台）。",
             "超时保存现场": "瞄准或等待指针超时时在 logs/ok_darts/ 保存当前截图与诊断日志。",
         })
         self.trigger_interval = 0.35
@@ -187,7 +187,8 @@ class DartsBattleTask(TriggerTask):
                     self._stall_warned_ts = now
                     self.log_info(
                         "当前处于前台鼠标模式且游戏窗口不在前台，已暂停瞄准（不会抢占鼠标）；"
-                        "切回游戏窗口即可继续，云鸣潮后台挂机请关闭「云鸣潮真实鼠标锁」。"
+                        "本地 PC 与云鸣潮真实鼠标锁都要求游戏窗口在前台，切回游戏窗口即可继续；"
+                        "云鸣潮后台挂机请关闭「云鸣潮真实鼠标锁」。"
                     )
                 self.sleep(0.35)
                 return None

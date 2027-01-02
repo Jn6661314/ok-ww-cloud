@@ -9,6 +9,15 @@
 
 ---
 
+## 2027-01-02 v1.10.50（待发）：方块对决 / 飞镖自动开放本地 PC 客户端 + 方块对决云鸣潮出错自动重启
+
+- **方块对决·命运博弈开放本地 PC 客户端使用**：原来 `BlockDuelTask.run()` 只认 `is_browser()`，本地 PC（窗口抓屏）设备一启动就暂停。现在 `_duel_device()` 分三档——云鸣潮浏览器 → `cloud`；非浏览器且非 `is_adb()`（本地 PC 客户端，含远控串流窗口）→ `pc`；安卓模拟器 / 手机投屏仍拒绝并提示「请选择云鸣潮浏览器或本地 PC 客户端设备（本任务不支持安卓模拟器 / 手机投屏，画面需 16:9）」。本地 PC 直接跑 `_run_duel_once()`，出错（Paused / BattleTimeout / Unfinished）落成「已暂停 · 原因」，不会走云浏览器重启链。`_prepare_cloud_session()` 的登录/排队/加载画面 OCR 门控与 `BaseWWTask.wait_login` 复用在本地 PC 同样生效（阶段文案按设备区分：`等待云鸣潮进入游戏` / `等待进入游戏（登录 / 加载）`）。任务说明改为「云鸣潮 / 本地 PC 客户端，简中 16:9（≥1280×720，建议全屏或无边框窗口）…」；去掉只提云鸣潮的措辞：`请使用 16:9 游戏画面（云鸣潮或本地 PC 客户端全屏/无边框窗口），最低 1280×720`、`大世界按键未响应 · 重新聚焦游戏窗口`、`未收到新的游戏画面，已暂停对局操作`。
+- **方块对决：云鸣潮出错自动重启**（接入 `src/cloud_recovery.py`）：新配置项「云鸣潮出错自动重启次数」（0 / 1 / 3 / 5，默认 5，仅云鸣潮浏览器设备生效；本地 PC 出错直接暂停）。云鸣潮出错（画面卡住、断线、识别超时）→ 重启浏览器 → 重新进入游戏 → 从断点续跑；配置、前置条件、正常收尾类暂停（`_STOP_PAUSES` 黑名单）不重启；同一错误反复出现、次数用完即暂停；「最多对局」预算在重启重跑之间累计；云鸣潮弹窗区分「时长已用完」（不重启）与断线 / 别处登录（可重启）。
+- **飞镖自动对局（Ryshcyn/ok-darts v1.0.3）本地 PC 补强**：插件本身没有设备门禁（`DartsInputDriver.is_browser_mode` 按交互类名判云/本地），本地 PC 走前台 SendInput。本次只加不动算法的兜底：`_get_target_hwnd()` 依次尝试 `capture.hwnd` → `capture.hwnd_window` → `interaction.hwnd_window` → `interaction.hwnd` → `capture` 本身 → `task.hwnd`（兼容 HwndWindow 对象与纯 int），避免某个后台缺属性时本地 PC 永久卡在 `not_foreground` 不动鼠标；「不在前台」日志与「云端后台优先」配置说明补上本地 PC 口径（本地 PC 与云鸣潮真实鼠标锁都要求游戏窗口在前台）。
+- **验证**：`tests.TestBlockDuelCloudRestart`（21）+ `TestBlockDuelTask`（18）+ `TestBlockDuelFlightPreference`（5）+ `TestOkDartsPlugin`（10，新增 `OkDartsLocalPcTest` 4 项：本地交互类非浏览器模式并解析窗口句柄、前台走 SendInput 相对移动 + 原地点击、后台 `not_foreground` 绝不动鼠标、`capture.hwnd_window` 兜底）共 54 项；连同 `TestFarmEchoCloudRestart` / `TestCloudRestartBounded` / `TestCloudRestartLoginState` / `TestRewardDungeonRecovery` 38 项，合计 92 项全过。**未实机验证**：本地 PC 客户端里跑方块对决 / 飞镖的实际手感待实测。
+
+---
+
 ## 2027-01-02 v1.10.49：命运博弈「隧铠寻路」+ 飞镖自动对局插件 + 隐藏光标改真实鼠标锁
 
 - **「隐藏系统鼠标光标」改用云鸣潮真实鼠标锁插件的逻辑**：开启时放行浏览器原生真实指针锁，由浏览器在锁定期间收掉系统光标，按 Alt/Esc 呼出菜单/解锁时光标自动恢复；关闭时统一按绝对坐标（`off`）执行，不锁鼠标且光标始终可见。移除页面层 `cursor:none` 注入/还原链路，启动与热切换只落指针锁桥接档位（并清理旧版本残留样式）；更新设置说明与 `TestCloudHideCursor` / `TestCloudCursorHotReload` / `TestCloudPointerLockMode` 回归。

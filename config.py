@@ -816,7 +816,7 @@ config = {
         ["src.task.DailyTask", "DailyTask"],
         ["src.task.MainQuestTask", "MainQuestTask"],
         # 方块对决·命运博弈全自动任务（整合自 Reisaku0/WuwaSquareUp-Assistant）：
-        # 自动寻路/飞行、自动配装与选骰、领奖核对、断点续跑，仅 PC 云鸣潮 16:9。
+        # 自动寻路/飞行、自动配装与选骰、领奖核对、断点续跑，云鸣潮浏览器与本地 PC 客户端 16:9 均可。
         ["src.task.BlockDuelTask", "BlockDuelTask"],
         # 4.0 前瞻兑换码：仅在兑换码有效期内显示，过期后自动从菜单移除。
         *([["src.task.RedeemCodeTask", "RedeemCodeTask"]] if codes_active() else []),

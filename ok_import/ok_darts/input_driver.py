@@ -231,25 +231,51 @@ class DartsInputDriver:
         inter = cls._get_interaction(task)
         return inter is not None and "Browser" in type(inter).__name__
 
+    @staticmethod
+    def _object_hwnd(value) -> int:
+        """Normalize an HWND, HwndWindow or window-like object to an int handle."""
+        if value is None or isinstance(value, bool):
+            return 0
+        if isinstance(value, int):
+            return value if value > 0 else 0
+        for attr in ("top_hwnd", "hwnd"):
+            try:
+                raw = getattr(value, attr, 0)
+            except Exception:
+                continue
+            if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0:
+                return raw
+        return 0
+
     @classmethod
     def _get_target_hwnd(cls, task) -> int:
+        """Resolve the game window handle for local PC foreground checks.
+
+        Local OK-WW interactions expose the window as ``interaction.hwnd_window``
+        (Pynput / PyDirect / PostMessage / Genshin) or a plain ``hwnd`` int;
+        some capture backends only carry it on ``capture.hwnd_window``. Try all
+        of them so a local PC client never degrades into a permanent
+        "not_foreground" stall just because one attribute is missing.
+        """
         inter = cls._get_interaction(task)
         if inter is not None:
             capture = getattr(inter, "capture", None)
-            hwnd = getattr(capture, "hwnd", 0) if capture is not None else 0
-            if hwnd:
-                return int(hwnd)
-            hw = getattr(inter, "hwnd_window", None)
-            if hw is not None:
-                hwnd = getattr(hw, "top_hwnd", 0) or getattr(hw, "hwnd", 0)
+            candidates = [
+                getattr(capture, "hwnd", None) if capture is not None else None,
+                getattr(capture, "hwnd_window", None) if capture is not None else None,
+                getattr(inter, "hwnd_window", None),
+            ]
+            try:
+                candidates.append(getattr(inter, "hwnd", None))
+            except Exception:
+                pass
+            if capture is not None:
+                candidates.append(capture)
+            for candidate in candidates:
+                hwnd = cls._object_hwnd(candidate)
                 if hwnd:
-                    return int(hwnd)
-        hw = getattr(task, "hwnd", None)
-        if hw is not None:
-            hwnd = getattr(hw, "top_hwnd", 0) or getattr(hw, "hwnd", 0)
-            if hwnd:
-                return int(hwnd)
-        return 0
+                    return hwnd
+        return cls._object_hwnd(getattr(task, "hwnd", None))
 
     @classmethod
     def is_window_foreground(cls, task) -> bool:

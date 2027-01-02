@@ -1,11 +1,12 @@
-"""云鸣潮「方块对决·命运博弈」全自动任务（OK-WW 原生任务入口）。
+"""「方块对决·命运博弈」全自动任务（OK-WW 原生任务入口，云鸣潮与本地 PC 客户端通用）。
 
 整合自 Reisaku0/WuwaSquareUp-Assistant（AGPL-3.0，commit 0567588a）：
 自动寻路、飞行/隧铠、自动配装、选骰决策、领奖核对与断点续跑。
 另含 KZHIWEI 的自动配装（AGPL-3.0）与 Ryshcyn/ok-cube-duel（MIT）的计分/选骰/识别。
 
-云鸣潮出错（画面卡住、断线、识别超时）时交给 src.cloud_recovery：重启浏览器 →
+云鸣潮浏览器设备出错（画面卡住、断线、识别超时）时交给 src.cloud_recovery：重启浏览器 →
 重新进入游戏 → 从断点继续；配置/前置条件/正常收尾类暂停不重启。
+本地 PC 客户端设备同样能跑完整流程，只是没有云浏览器可以重启，出错直接暂停并写明原因。
 """
 from contextlib import contextmanager
 import ctypes
@@ -52,7 +53,7 @@ class BlockDuelTask(WWOneTimeTask, SetupMixin, DuelBattleBase):
         self.init_setup()
         self.name = '方块对决·命运博弈'
         self.icon = task_icon('category-onetime')
-        self.description = '云鸣潮简中 16:9。默认「自动推进」会自动寻路、按「隧铠寻路」设置使用隧铠飞行、配装、挑战、领奖并支持断点续跑；「只打牌」模式才由玩家跑图和开局。不兑换、不押注。'
+        self.description = ('云鸣潮 / 本地 PC 客户端，简中 16:9（≥1280×720，建议全屏或无边框窗口）。默认「自动推进」会自动寻路、按「隧铠寻路」设置使用隧铠飞行、配装、挑战、领奖并支持断点续跑；「只打牌」模式才由玩家跑图和开局。不兑换、不押注。')
         self.default_config.update({
             '运行模式':'自动推进', '指定对手':'自动', '指定难度':'自动',
             '目标路线':routes.FAST, '最多对局':routes.WIN_LIMIT, '新建推荐配装':True,
@@ -63,8 +64,9 @@ class BlockDuelTask(WWOneTimeTask, SetupMixin, DuelBattleBase):
         })
         self.config_description.update({
             FLIGHT_OPTION:'优先使用：露天普通对手≥40米时先上隧铠直飞；仅远距/特殊地形：保留原来的长距离和高台触发条件。',
-            self.CLOUD_RESTART_OPTION:'云鸣潮(浏览器)出错（画面卡住、断线、识别超时）时自动重启浏览器并重新进入游戏，'
-                                      '之后从断点继续方块对决。0 为关闭（出错即暂停）；1/3/5 为最多自动重启次数。',
+            self.CLOUD_RESTART_OPTION:'仅云鸣潮(浏览器)设备生效：出错（画面卡住、断线、识别超时）时自动重启浏览器并重新进入游戏，'
+                                      '之后从断点继续方块对决。0 为关闭（出错即暂停）；1/3/5 为最多自动重启次数。'
+                                      '本地 PC 客户端出错直接暂停，不会重启。',
         })
         for k, opts in {
             '运行模式':['自动推进','只打牌','只到挑战详情','仅当前对局','识别七页地图','只核对进度'],
@@ -156,13 +158,39 @@ class BlockDuelTask(WWOneTimeTask, SetupMixin, DuelBattleBase):
         self.log_info(f'本次获胜 {getattr(self,"wins",0)} 场，{error}')
         return False
 
+    # 安卓模拟器 / 手机投屏没有 PC 键鼠与 16:9 画面，直接拒绝并说明可选设备。
+    UNSUPPORTED_DEVICE = ('请选择云鸣潮浏览器或本地 PC 客户端设备'
+                          '（本任务不支持安卓模拟器 / 手机投屏，画面需 16:9）')
+
+    def _duel_device(self):
+        """当前设备类型：'cloud' = 云鸣潮浏览器，'pc' = 本地 PC 客户端，'' = 不支持。
+
+        两种设备都能跑完整流程；只有云鸣潮浏览器有「出错自动重启浏览器」的恢复链，
+        本地 PC 客户端出错按原样暂停。
+        """
+        if self.is_browser():
+            return 'cloud'
+        try:
+            if self.is_adb():
+                return ''
+        except (AttributeError, TypeError):
+            pass
+        return 'pc'
+
     def run(self):
         self.wins = 0
         self.duel_defeats = 0
         self._duel_played = 0
         self.stopped_reason = ''
-        if not self.is_browser():
-            return self._stop_paused(Paused('请在 OK-WW 中选择云鸣潮浏览器设备（本任务仅支持 PC 云鸣潮 16:9 画面）'))
+        device = self._duel_device()
+        if not device:
+            return self._stop_paused(Paused(self.UNSUPPORTED_DEVICE))
+        if device != 'cloud':
+            # 本地 PC 客户端：没有云浏览器可以重启，出错按原来的方式暂停并写明原因。
+            try:
+                return self._run_duel_once()
+            except (Paused, BattleTimeout, Unfinished) as error:
+                return self._stop_paused(error)
         limit = self._cloud_restart_limit()
         if not limit:
             return self._run_duel_once()
@@ -204,13 +232,15 @@ class BlockDuelTask(WWOneTimeTask, SetupMixin, DuelBattleBase):
     _LOADING_RE = re.compile(r'加载|载入|正在进入|请稍候|连接中|下载中|校验中|更新中|编译着色器|排队')
 
     def _prepare_cloud_session(self):
-        """If started on the cloud home/login/queue page, reuse our BaseWWTask login flow.
+        """If started on a home/login/queue/loading page, reuse our BaseWWTask login flow.
 
-        BlockDuelTask normally expects the cloud browser to be inside the game.  Our fork's
+        BlockDuelTask normally expects the game to be inside the world/activity.  Our fork's
         BaseWWTask.wait_login already knows the cloud queue screens (including the wait budget
-        parsed in src.cloud_queue); call it only when the page actually looks like a login /
-        queue / startup page so an already-open activity or map is never touched.
+        parsed in src.cloud_queue) and the local PC login screen; call it only when the screen
+        actually looks like a login / queue / startup page so an already-open activity or map
+        is never touched.  Both cloud browser and local PC client devices reuse this.
         """
+        cloud = self.is_browser()
         if hasattr(self, '_reset_cloud_queue_watch'):
             self._reset_cloud_queue_watch()
         try:
@@ -224,7 +254,8 @@ class BlockDuelTask(WWOneTimeTask, SetupMixin, DuelBattleBase):
             return
         if not self._CLOUD_ENTRY_RE.search(joined):
             return
-        self.info_set('阶段', '等待云鸣潮进入游戏')
+        waiting = '等待云鸣潮进入游戏' if cloud else '等待进入游戏（登录 / 加载）'
+        self.info_set('阶段', waiting)
         deadline = time.monotonic() + 4 * 3600
         handled = False
         wait_ui_until = 0.0
@@ -238,7 +269,7 @@ class BlockDuelTask(WWOneTimeTask, SetupMixin, DuelBattleBase):
             except Paused:
                 raise
             except Exception as err:
-                self.log_info(f'等待云鸣潮登录/排队: {err}')
+                self.log_info(f'{waiting}: {err}')
             try:
                 boxes = self.ocr(log=False)
                 joined = ''.join(getattr(b, 'name', '') or '' for b in boxes)
@@ -259,7 +290,8 @@ class BlockDuelTask(WWOneTimeTask, SetupMixin, DuelBattleBase):
             if time.monotonic() >= wait_ui_until:
                 return
             self.sleep(1)
-        raise Paused('等待云鸣潮进入游戏超时，请手动进入游戏后重试')
+        raise Paused('等待云鸣潮进入游戏超时，请手动进入游戏后重试' if cloud
+                     else '等待进入游戏超时，请手动进入游戏后重试')
 
     def _run_route(self):
         mode = self.config.get('运行模式','自动推进')

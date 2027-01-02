@@ -148,6 +148,14 @@ class TestPrepareCloudSession(unittest.TestCase):
             BlockDuelTask._prepare_cloud_session(task)
         self.assertEqual(wait_login.call_count, 2)
         task.sleep.assert_called()
+        task.info_set.assert_any_call('阶段', '等待进入游戏（登录 / 加载）')
+
+    def test_cloud_device_keeps_cloud_waiting_text(self):
+        task = self._task(['开始游戏', '方块对决 命运博弈'])
+        task.is_browser = mock.Mock(return_value=True)
+        with mock.patch.object(BaseWWTask, 'wait_login', return_value=False) as wait_login:
+            BlockDuelTask._prepare_cloud_session(task)
+        wait_login.assert_called_once()
         task.info_set.assert_any_call('阶段', '等待云鸣潮进入游戏')
 
     def test_non_login_text_is_ignored(self):

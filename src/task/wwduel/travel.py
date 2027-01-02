@@ -57,7 +57,7 @@ def _frame(t):
     f=t.next_frame()
     if (f is None or f.ndim!=3 or f.shape[2] not in (3,4)
             or f.shape[0]<720 or abs(f.shape[1]/f.shape[0]-16/9)>.015):
-        raise Paused('请使用 16:9 云游戏画面，最低 1280×720')
+        raise Paused('请使用 16:9 游戏画面（云鸣潮或本地 PC 客户端全屏/无边框窗口），最低 1280×720')
     request=getattr(t,'_guide_request',None)
     if request is not None and request.is_set() and see.hud(f) and not see.confirm(t,f):
         raise GuideRequested()
@@ -119,7 +119,7 @@ def restore_focus(t):
     fix()
     f=shot(t)
     if see.hud(f) and not see.confirm(t,f) and not see.dialogue_icons(f):
-        t.info_set('阶段','大世界按键未响应 · 重新聚焦云游戏')
+        t.info_set('阶段','大世界按键未响应 · 重新聚焦游戏窗口')
         if see.prompt(t,f):
             # A result can leave the focus outside the stream even though
             # the F hint has returned. Keep the pointer off the prompt.

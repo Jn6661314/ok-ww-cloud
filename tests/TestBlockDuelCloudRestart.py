@@ -7,7 +7,7 @@
 覆盖：
   1. 云鸣潮浏览器 + 默认配置 → run 走 run_with_cloud_recovery，runner 是 _run_duel_once；
   2. 「云鸣潮出错自动重启次数」= 0 → 不走恢复链（保持原来的出错即暂停）；
-  3. 非浏览器设备 → 不启用（保持原来的暂停提示）；
+  3. 安卓模拟器/手机投屏 → 暂停并提示可选设备；本地 PC 客户端 → 直接运行、不走云恢复链；
   4. 暂停分类：云鸣潮相关 → 值得重启；配置/前置/收尾 → 直接停；
   5. runner 对可重启错误继续抛出（交给恢复链），对不可重启错误返回 False 并写明原因；
   6. 会话结束弹窗区分「时长用完」（不重启）与断线/别处登录（可重启）；
@@ -89,15 +89,51 @@ class CloudRestartSwitchTest(unittest.TestCase):
             task = make_task({OPTION: raw})
             self.assertEqual(expected, task._cloud_restart_limit(), raw)
 
-    def test_non_browser_device_stays_paused(self):
+    def test_unsupported_device_stays_paused(self):
+        """安卓模拟器 / 手机投屏等非 PC 设备仍然拒绝运行。"""
         task = make_task()
         task.is_browser = lambda: False
+        task.is_adb = lambda: True
         task._run_duel_once = Mock(side_effect=AssertionError('must not run'))
         with patch('src.cloud_recovery.run_with_cloud_recovery') as recovery:
             self.assertFalse(task.run())
         recovery.assert_not_called()
         task._run_duel_once.assert_not_called()
-        task.info_set.assert_any_call('阶段', '已暂停 · 请在 OK-WW 中选择云鸣潮浏览器设备（本任务仅支持 PC 云鸣潮 16:9 画面）')
+        task.info_set.assert_any_call('阶段', f'已暂停 · {BlockDuelTask.UNSUPPORTED_DEVICE}')
+
+    def test_local_pc_runs_directly_without_cloud_recovery(self):
+        """本地 PC 客户端也能跑：即使配置了重启次数，也不走云鸣潮恢复链。"""
+        task = make_task()
+        task.is_browser = lambda: False
+        task.is_adb = lambda: False
+        task._run_duel_once = Mock(return_value='pc-done')
+        with patch('src.cloud_recovery.run_with_cloud_recovery') as recovery:
+            self.assertEqual('pc-done', task.run())
+        recovery.assert_not_called()
+        task._run_duel_once.assert_called_once_with()
+
+    def test_local_pc_restart_worthy_error_is_paused_not_raised(self):
+        """本地 PC 没有浏览器可重启：_run_duel_once 抛出的暂停要落成「已暂停」并写明原因。"""
+        error = Paused('请使用 16:9 游戏画面（云鸣潮或本地 PC 客户端全屏/无边框窗口），最低 1280×720')
+        task = make_task()
+        task.is_browser = lambda: False
+        task.is_adb = lambda: False
+        task._run_duel_once = Mock(side_effect=error)
+        with patch('src.cloud_recovery.run_with_cloud_recovery') as recovery:
+            self.assertFalse(task.run())
+        recovery.assert_not_called()
+        self.assertEqual(str(error), task.stopped_reason)
+        task.info_set.assert_any_call('阶段', f'已暂停 · {error}')
+
+    def test_device_classification(self):
+        task = make_task()
+        task.is_browser = lambda: True
+        self.assertEqual('cloud', task._duel_device())
+        task.is_browser = lambda: False
+        task.is_adb = lambda: False
+        self.assertEqual('pc', task._duel_device())
+        task.is_adb = lambda: True
+        self.assertEqual('', task._duel_device())
 
 
 class PauseClassificationTest(unittest.TestCase):
@@ -111,11 +147,11 @@ class PauseClassificationTest(unittest.TestCase):
         self.assertFalse(task._restart_worthwhile(error), str(error))
 
     def test_cloud_failures_are_restart_worthy(self):
-        self.assert_restart(Paused('请使用 16:9 云游戏画面，最低 1280×720'))
+        self.assert_restart(Paused('请使用 16:9 游戏画面（云鸣潮或本地 PC 客户端全屏/无边框窗口），最低 1280×720'))
         self.assert_restart(Paused('云鸣潮会话已结束或已在别处登录，未确认弹窗'))
         self.assert_restart(Paused('等待云鸣潮进入游戏超时，请手动进入游戏后重试'))
         self.assert_restart(Paused('未核实大厅对手贝拉克，未开局'))
-        self.assert_restart(BattleTimeout('云鸣潮未返回画面，已暂停对局操作'))
+        self.assert_restart(BattleTimeout('未收到新的游戏画面，已暂停对局操作'))
         self.assert_restart(BattleTimeout('方块对决未收到画面'))
         self.assert_restart(Unfinished('连续三次未确认对局结果，已保留进度'))
 
@@ -157,7 +193,7 @@ class RunnerBehaviourTest(unittest.TestCase):
         return fake_session
 
     def test_cloud_error_is_reraised_for_recovery(self):
-        task = self._task(Paused('请使用 16:9 云游戏画面，最低 1280×720'))
+        task = self._task(Paused('请使用 16:9 游戏画面（云鸣潮或本地 PC 客户端全屏/无边框窗口），最低 1280×720'))
         with patch.object(WWOneTimeTask, 'run', lambda self: None), \
                 patch.object(task_module, 'exclusive_session', self._session()):
             with self.assertRaises(Paused) as ctx:
@@ -270,7 +306,7 @@ class CloudRecoveryLoopTest(unittest.TestCase):
 
     def test_error_restarts_once_then_continues(self):
         task = self._task()
-        task._run_duel_once = Mock(side_effect=[Paused('请使用 16:9 云游戏画面，最低 1280×720'), True])
+        task._run_duel_once = Mock(side_effect=[Paused('请使用 16:9 游戏画面（云鸣潮或本地 PC 客户端全屏/无边框窗口），最低 1280×720'), True])
         with self._patched_browser():
             self.assertTrue(task.run())
         self.assertEqual(2, task._run_duel_once.call_count)

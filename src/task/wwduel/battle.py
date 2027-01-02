@@ -329,7 +329,7 @@ class DuelBattleBase(BaseWWTask):
         if frame is None or frame is not self.frame:
             frame = self.next_frame()
         if frame is None:
-            raise BattleTimeout("云鸣潮未返回画面，已暂停对局操作")
+            raise BattleTimeout("未收到新的游戏画面，已暂停对局操作")
         h, w = frame.shape[:2]
         if abs(w / h - 16 / 9) > .012:
             raise BattleTimeout("方块对决需要 16:9 游戏画面")
