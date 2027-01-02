@@ -16,7 +16,8 @@
 - **方块对决·命运博弈：修复配装时 `ExecutorOperation.wait_until() got an unexpected keyword argument 'refresh_frame'`**：官方最新版 ok-script 的 `wait_until` 已不接受 `refresh_frame`，`src/task/wwduel/wardrobe/__init__.py` 的 `Gear._wait` 改为按现行签名调用（`wait_until(cond, time_out=5)`，每轮由框架 `next_frame()` 刷新画面）；`tests/TestBlockDuelTask.py` 新增 `TestGearWaitCompat` 2 项回归。
 - **修复「Auto Main Quest」任务在中文界面显示英文**：任务名、描述和配置项都靠 gettext 读 `i18n/<语言>/LC_MESSAGES/ok.mo` 翻译，而 `restore.py` 的 `RELATIVE_FILES` 一直没收录 `i18n/`——合并官方 v4.0.6 后仓库里的语言包已包含「🧭 自动主线任务」等译文，但运行目录 `working/i18n` 停留 12-28 的旧版，所以中文环境仍显示英文。现已把 `i18n/` 加入部署清单，并将 5 种语言（zh_CN / zh_TW / ja_JP / ko_KR / es_ES）的 `ok.po` / `ok.mo` 同步到 working 与 repo；`tests/TestMainQuestTask.py` 新增 `TestMainQuestI18n` 2 项回归（译文命中 + 部署清单含 `i18n/`）。重启 ok-ww 后生效。
 - **README 开头新增「网盘下载 / Cloud Drive Download」段**：夸克网盘与百度网盘链接直接放在标题下方。
-- **验证**：`TestOkCubeDuelAutoRetry` 新增胜利下一对手/回退/关闭自动继续 4 项；相关光标与指针锁回归通过；`TestBlockDuelTask` 17 项通过（含新增 2 项）；`TestMainQuestTask` / `TestGameLauncher` / `TestBlockDuelTask` / `TestRestoreGitSync` 共 76 项通过（含新增 `TestMainQuestI18n` 2 项）。
+- **随包收录《飞镖自动对局》插件（`ok_import/ok_darts`，Ryshcyn/ok-darts v1.0.3）**：鸣潮4.0「飞镖台·旧伊甸」自动对局插件，原样收录 `DartsBattleTask.py` / `geometry.py` / `vision.py` / `input_driver.py` / `manifest.json` 并保留 MIT `LICENSE` 与上游 `README`；`restore.py` 的 `RELATIVE_FILES` 加入 `ok_import/ok_darts/` 随包同步（启停走插件管理页，默认启用，重启 ok-ww 生效）。支持 301/501/701 最少镖数最优收尾、闭环准星伺服与动态指针「完美时机」投掷；云鸣潮默认走 CDP 后台相对移动，检测到真实鼠标锁或本地 PC 时自动切 SendInput。新增 `tests/TestOkDartsPlugin.py` 6 项回归（manifest 结构、文件齐全、1..701 收尾求解器、零额外联网依赖、默认启用、同步清单），并校验 working 中可导入 `DartsBattleTask(TriggerTask)`；**尚未在实机飞镖对局验证**，游戏内需装备「金色稳定性最高飞镖」。
+- **验证**：`TestOkCubeDuelAutoRetry` 新增胜利下一对手/回退/关闭自动继续 4 项；相关光标与指针锁回归通过；`TestBlockDuelTask` 17 项通过（含新增 2 项）；`TestMainQuestTask` / `TestGameLauncher` / `TestBlockDuelTask` / `TestRestoreGitSync` 共 76 项通过（含新增 `TestMainQuestI18n` 2 项）；新增 `TestOkDartsPlugin` 6 项通过。
 
 ---
 
