@@ -115,6 +115,24 @@ class CocoBattleSwitchTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, '手机投屏'):
                 tab._guard_pc_only('深塔', allow_cloud=True)
 
+    def test_roster_checkbox_accepts_qt_int_state(self):
+        from src.endgame.roster import RosterBook
+        from src.endgame.characters import ROVER, ROVER_FORMS
+        tab = EndgamePlanTab.__new__(EndgamePlanTab)
+        tab.book = RosterBook()
+        tab.manual_label = Mock()
+        # PySide6 的 stateChanged 传进来是 int(2/0)，不是 Qt.CheckState 枚举。
+        tab._toggle_used('Hsin', 2)
+        self.assertTrue(tab.book.uses('Hsin'))
+        self.assertIn('Hsin', tab.book.roster().owned_classes())
+        tab._toggle_used('Hsin', 0)
+        self.assertFalse(tab.book.uses('Hsin'))
+        form = ROVER_FORMS[0]
+        tab._toggle_rover_form(form, 0)
+        self.assertFalse(tab.book.uses(ROVER, form))
+        tab._toggle_rover_form(form, 2)
+        self.assertTrue(tab.book.uses(ROVER, form))
+
     def test_start_tower_passes_cloud_allowance(self):
         tab = EndgamePlanTab.__new__(EndgamePlanTab)
         tab.tower_rehearsal = Mock()

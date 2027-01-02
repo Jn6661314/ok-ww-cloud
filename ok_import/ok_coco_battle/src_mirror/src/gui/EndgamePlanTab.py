@@ -212,7 +212,7 @@ class EndgamePlanTab(CustomTab):
         self.loaded = True
 
     def _toggle_used(self, name, state):
-        self.book.set_used(name, state == Qt.CheckState.Checked)
+        self.book.set_used(name, bool(state))
         self.manual_label.setText('配置已改动，记得点「保存配置」。')
 
     def _set_chain(self, name, index):
@@ -220,7 +220,7 @@ class EndgamePlanTab(CustomTab):
         self.manual_label.setText('配置已改动，记得点「保存配置」。')
 
     def _toggle_rover_form(self, form, state):
-        self.book.set_rover_used(form, state == Qt.CheckState.Checked)
+        self.book.set_rover_used(form, bool(state))
         self.manual_label.setText('配置已改动，记得点「保存配置」。')
 
     def _set_rover_chain(self, form, index):
