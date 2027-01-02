@@ -1,4 +1,6 @@
+import gettext
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 import cv2
@@ -472,6 +474,24 @@ class TestMainQuestTask(unittest.TestCase):
         mx, my = marker.center()
         self.assertLess(abs(mx - 165), 6)
         self.assertLess(abs(my - 95), 6)
+
+
+class TestMainQuestI18n(unittest.TestCase):
+    def test_zh_cn_catalog_translates_main_quest_ui(self):
+        root = Path(__file__).resolve().parents[1]
+        trans = gettext.translation('ok', localedir=str(root / 'i18n'), languages=['zh_CN'])
+        self.assertEqual(trans.gettext('🧭 Auto Main Quest'), '🧭 自动主线任务')
+        self.assertEqual(trans.gettext('Skip Dialog'), '自动跳过对话')
+        desc = ('Automatically progress through Main Story Quests (dialogue, combat, '
+                'travel, and interaction). Waits for manual help when stuck and resumes '
+                'automatically.')
+        self.assertEqual(
+            trans.gettext(desc),
+            '自动推进主线任务，包括对话、战斗、移动和交互。卡住时等待玩家协助，脱困后自动接管。')
+
+    def test_restore_manifest_includes_i18n_catalogs(self):
+        import restore
+        self.assertIn('i18n/', restore.RELATIVE_FILES)
 
 
 if __name__ == '__main__':

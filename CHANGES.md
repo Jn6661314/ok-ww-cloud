@@ -14,8 +14,9 @@
 - **「隐藏系统鼠标光标」改用云鸣潮真实鼠标锁插件的逻辑**：开启时放行浏览器原生真实指针锁，由浏览器在锁定期间收掉系统光标，按 Alt/Esc 呼出菜单/解锁时光标自动恢复；关闭时统一按绝对坐标（`off`）执行，不锁鼠标且光标始终可见。移除页面层 `cursor:none` 注入/还原链路，启动与热切换只落指针锁桥接档位（并清理旧版本残留样式）；更新设置说明与 `TestCloudHideCursor` / `TestCloudCursorHotReload` / `TestCloudPointerLockMode` 回归。
 - **命运博弈插件结算优先「下一个对手」**：胜利结算页自动在右侧按钮区域 OCR 匹配「下一个对手 / 下个对手 / 选择下个对手」并点击，不再默认点左侧「确定/确认」退出到活动页；匹配不到时保留原确定回退，失败自动重开逻辑不变。
 - **方块对决·命运博弈：修复配装时 `ExecutorOperation.wait_until() got an unexpected keyword argument 'refresh_frame'`**：官方最新版 ok-script 的 `wait_until` 已不接受 `refresh_frame`，`src/task/wwduel/wardrobe/__init__.py` 的 `Gear._wait` 改为按现行签名调用（`wait_until(cond, time_out=5)`，每轮由框架 `next_frame()` 刷新画面）；`tests/TestBlockDuelTask.py` 新增 `TestGearWaitCompat` 2 项回归。
+- **修复「Auto Main Quest」任务在中文界面显示英文**：任务名、描述和配置项都靠 gettext 读 `i18n/<语言>/LC_MESSAGES/ok.mo` 翻译，而 `restore.py` 的 `RELATIVE_FILES` 一直没收录 `i18n/`——合并官方 v4.0.6 后仓库里的语言包已包含「🧭 自动主线任务」等译文，但运行目录 `working/i18n` 停留 12-28 的旧版，所以中文环境仍显示英文。现已把 `i18n/` 加入部署清单，并将 5 种语言（zh_CN / zh_TW / ja_JP / ko_KR / es_ES）的 `ok.po` / `ok.mo` 同步到 working 与 repo；`tests/TestMainQuestTask.py` 新增 `TestMainQuestI18n` 2 项回归（译文命中 + 部署清单含 `i18n/`）。重启 ok-ww 后生效。
 - **README 开头新增「网盘下载 / Cloud Drive Download」段**：夸克网盘与百度网盘链接直接放在标题下方。
-- **验证**：`TestOkCubeDuelAutoRetry` 新增胜利下一对手/回退/关闭自动继续 4 项；相关光标与指针锁回归通过；`TestBlockDuelTask` 17 项通过（含新增 2 项）。
+- **验证**：`TestOkCubeDuelAutoRetry` 新增胜利下一对手/回退/关闭自动继续 4 项；相关光标与指针锁回归通过；`TestBlockDuelTask` 17 项通过（含新增 2 项）；`TestMainQuestTask` / `TestGameLauncher` / `TestBlockDuelTask` / `TestRestoreGitSync` 共 76 项通过（含新增 `TestMainQuestI18n` 2 项）。
 
 ---
 

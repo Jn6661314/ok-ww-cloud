@@ -385,6 +385,10 @@ RELATIVE_FILES = [
     # 方块对决·命运博弈全自动任务（整合自 Reisaku0/WuwaSquareUp-Assistant，AGPL-3.0）
     'src/task/BlockDuelTask.py',
     'src/task/wwduel/',
+    # 多语言翻译包（各语言 ok.po/ok.mo）。任务名、描述、配置项文案都靠 gettext
+    # 从这里翻译；此前清单漏了 i18n/，部署后 working 里仍是旧版语言包，
+    # 官方 v4.0.6 新增的「Auto Main Quest」等任务在中文界面下会显示成英文。
+    'i18n/',
 ]
 
 
