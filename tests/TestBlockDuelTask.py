@@ -13,7 +13,7 @@ from ok.task.task import BaseTask
 from src.task import BlockDuelTask as task_module
 from src.task.BaseWWTask import BaseWWTask
 from src.task.BlockDuelTask import BlockDuelTask
-from src.task.wwduel import cavern, flight, plan, rivals, routes, travel
+from src.task.wwduel import cavern, flight, plan, rivals, routes, sense, travel
 from src.task.wwduel.advisor import Advisor
 
 
@@ -163,6 +163,93 @@ class TestPrepareCloudSession(unittest.TestCase):
         with mock.patch.object(BaseWWTask, 'wait_login') as wait_login:
             BlockDuelTask._prepare_cloud_session(task)
         wait_login.assert_not_called()
+
+    def test_cloud_disconnect_dialog_is_confirmed_and_reentered(self):
+        task = self._task(['云服务错误：4012 检测到您已长时间未进行操作，已和服务器断开连接'])
+        task.is_browser = mock.Mock(return_value=True)
+        task.handle_cloud_disconnect = mock.Mock(return_value=True)
+        with mock.patch.object(BaseWWTask, 'wait_login') as wait_login:
+            BlockDuelTask._prepare_cloud_session(task)
+        task.handle_cloud_disconnect.assert_called_once()
+        wait_login.assert_not_called()
+        task.info_set.assert_any_call('阶段', '云鸣潮已断开连接 · 重新进入游戏')
+
+    def test_stale_logged_in_flag_is_reset_before_wait_login(self):
+        # 实机复现: 云鸣潮会话结束回到首页后全局 logged_in 仍为 True (in_team 置的),
+        # wait_login 的整个登录/点「开始游戏」分支被跳过 -> 首页原地空转 4 小时。
+        task = self._task(['开始游戏', '正在排队中 预计等待时间 5 分钟', '方块对决 命运博弈'])
+        task.is_browser = mock.Mock(return_value=True)
+        app = SimpleNamespace(logged_in=True)
+        seen = []
+
+        def fake_wait_login(t):
+            seen.append(t.logged_in)
+            return False
+
+        with mock.patch.object(BaseWWTask, 'logged_in',
+                               property(lambda _: app.logged_in,
+                                        lambda _, value: setattr(app, 'logged_in', value))):
+            with mock.patch.object(BaseWWTask, 'wait_login', side_effect=fake_wait_login):
+                BlockDuelTask._prepare_cloud_session(task)
+        self.assertEqual(seen, [False, False])
+        self.assertFalse(app.logged_in)
+
+
+class _FakeBox:
+    def __init__(self, name):
+        self.name = name
+
+    def center(self):
+        return (804.0, 823.0)
+
+
+class _OcrTask:
+    def __init__(self, results):
+        self.results = [list(item) for item in results]
+        self.calls = []
+
+    def ocr(self, *area, frame=None, threshold=.52, target_height=0, **kwargs):
+        self.calls.append((area, target_height))
+        if not self.results:
+            return []
+        return [_FakeBox(text) for text in self.results.pop(0)]
+
+
+class TestNoticeDialog(unittest.TestCase):
+    """「梦路的异常物件」这类全屏说明弹窗: 底部居中的白色「确认」。"""
+
+    @staticmethod
+    def _frame(white=True):
+        frame = np.zeros((900, 1600, 3), dtype=np.uint8)
+        if white:
+            frame[int(.88 * 900):int(.95 * 900), int(.44 * 1600):int(.56 * 1600)] = 255
+        return frame
+
+    def test_notice_returns_confirm_button_center(self):
+        task = _OcrTask([['确认'],
+                         ['梦路的异常物件凝聚着特殊情感的物件从心之集域穿越梦路逃逸到了现实世界']])
+        point = sense.notice(task, self._frame(white=True))
+        self.assertIsNotNone(point)
+        self.assertAlmostEqual(point[0], 804.0)
+        self.assertAlmostEqual(point[1], 823.0)
+
+    def test_notice_skips_frames_without_white_button(self):
+        task = _OcrTask([])
+        self.assertIsNone(sense.notice(task, self._frame(white=False)))
+        self.assertEqual(task.calls, [])
+
+    def test_notice_ignores_paid_confirmation(self):
+        task = _OcrTask([['确认'], ['消耗 40 结晶波片 是否确认']])
+        self.assertIsNone(sense.notice(task, self._frame(white=True)))
+
+    def test_notice_dialog_becomes_confirm_guide_action(self):
+        task = _OcrTask([['确认'],
+                         ['梦路的异常物件凝聚着特殊情感的物件从心之集域穿越梦路逃逸到了现实世界']])
+        action, stage = travel._guide_action(task, self._frame(white=True))
+        self.assertEqual(stage, '说明弹窗')
+        self.assertEqual(action[0], '确认')
+        self.assertAlmostEqual(action[1], 804.0 / 1600)
+        self.assertAlmostEqual(action[2], 823.0 / 900)
 
 
 class _FakeMouse:

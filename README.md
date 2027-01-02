@@ -122,6 +122,7 @@ Rust 业务内核 + Qt 界面，基线为 ok-ww-enhanced 与老版 ok-script）�
 | --- | --- | --- |
 | **ok-wuthering-waves（鸣潮官方自动化项目）** | <https://github.com/ok-oldking/ok-wuthering-waves> | 本仓库的所有游戏逻辑、图像识别与任务框架均来自该项目，版权归原作者所有 |
 | **ok-script** | <https://github.com/ok-oldking/ok-script> | 上游使用的自动化框架，`ok/device/capture_methods/browser.py` 的定制基于它 |
+| **WuwaSquareUp-Assistant（掷个大的！）** | <https://github.com/Reisaku0/WuwaSquareUp-Assistant> | 鸣潮「方块对决·命运博弈」全自动任务与自动寻路（`src/task/BlockDuelTask.py` + `src/task/wwduel/`）的整合来源，AGPL-3.0（整合基线 commit `0567588`）。原作者 **零酱Reisaku（Reisaku0）**；上游同时致谢 **KZHIWEI**（配装，PR #1977）与 **Ryshcyn**（ok-cube-duel v1.2.5，MIT）。来源与完整致谢见 [`src/task/wwduel/NOTICE.md`](src/task/wwduel/NOTICE.md) |
 | **队伍代码工坊离线快照** | <https://github.com/yamadafz/ok-ww-char-code> · <https://github.com/gangtaiyouxi-alt/ok-ww-char-code> | 社区公开快照，仅用于工坊数据离线回退；后者多出的 12 个配置已并入，`workshop_cache/WORKSHOP-NOTICES.md` 保留作者署名与许可条款 |
 | **coco-ww v2.0.0** | <https://github.com/wk321425/coco-ww> | 自动打本（逆境深塔/终焉矩阵/冥歌海墟）的配队规划层来源，AGPL-3.0（基于 ok-ww v3.8.0）；移植文件头已按 AGPL §5(a) 标注来源与修改日期。三个玩法的执行层均已融入现有底座（深塔经 [MaaWuwa-WSL2](https://github.com/venusmariga/MaaWuwa-WSL2) v0.2.0 同步，AGPL-3.0），不含 MaaFramework/WSL；仅静态/单元验证、未实机验证（海墟上下半换队识别未并入） |
 | **coco 队伍代码工坊快照** | <https://github.com/wk321425/coco-ww-char-code> | 从 coco v2.0.0 的 `configs/custom_teams/` 转出 31 支队伍的独立离线种子（`workshop_cache/coco_codes/` + `coco_index.json`），作者署名保留在各 `team.json`，原始清单缺作者/版本的 5 队填 `unknown`。其中 21 队持宏轴依赖的 `src.combat.MacroKit` / `AxisWatch` 已随包引入（AGPL-3.0，文件头标注来源），31 队轴脚本均可导入；仍未注册打本任务、未做实机验证 |

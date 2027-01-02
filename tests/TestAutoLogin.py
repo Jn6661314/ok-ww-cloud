@@ -70,6 +70,18 @@ class TestAutoLogin(unittest.TestCase):
         self.task.run()
         self.task.handle_monthly_card.assert_not_called()
 
+    def test_cloud_entry_button_resets_stale_logged_in(self):
+        # 云鸣潮会话结束回到首页后全局 logged_in 仍为 True：不复位就永远不会去点
+        # 首页的「开始游戏 / 进入游戏」。
+        self.app.logged_in = True
+        self.task._cloud_entry_ready = Mock(return_value=True)
+        self.task.run()
+        self.assertFalse(self.app.logged_in)
+        self.task.wait_login.assert_called_once()
+
+    def test_cloud_entry_helper_is_safe_without_device(self):
+        self.assertFalse(self.task._cloud_entry_ready())
+
 
 if __name__ == '__main__':
     unittest.main()

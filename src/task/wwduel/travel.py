@@ -86,21 +86,33 @@ def shot(t):
             or getattr(t,'_guide_request',None) and t._guide_request.is_set()):
         return f
     for _ in range(4):
-        action=_race_guide(t,f)
+        action,stage=_guide_action(t,f)
         if not action:
             break
         t.sleep(.19)
         f=_frame(t)
-        second=_race_guide(t,f)
+        second,_=_guide_action(t,f)
         if not second or action[0]!=second[0] or dist(action[1:],second[1:])>.013:
             break
-        t.info_set('阶段','雨幕竞速教学 · '+action[0])
+        t.info_set('阶段',stage+' · '+action[0])
         t.executor.check_enabled()
         t.click(*second[1:],down_time=.1,after_sleep=.82)
         f=_frame(t)
         if action[0]=='关闭':
             break
     return f
+
+
+def _guide_action(t,f):
+    """First-visit guides: the race tutorial or a notice dialog with a bottom 确认."""
+    action=_race_guide(t,f)
+    if action:
+        return action,'雨幕竞速教学'
+    point=see.notice(t,f)
+    if point:
+        h,w=f.shape[:2]
+        return ('确认',point[0]/w,point[1]/h),'说明弹窗'
+    return None,''
 
 
 def _miss(t,reason):

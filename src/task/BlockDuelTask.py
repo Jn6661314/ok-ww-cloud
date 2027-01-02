@@ -256,12 +256,26 @@ class BlockDuelTask(WWOneTimeTask, SetupMixin, DuelBattleBase):
             return
         waiting = '等待云鸣潮进入游戏' if cloud else '等待进入游戏（登录 / 加载）'
         self.info_set('阶段', waiting)
+        # logged_in 是全局 app 标志：云鸣潮会话结束/出错回到首页后它仍停在 True
+        # （in_team 置的），wait_login 的整个登录 / 点「开始游戏」分支会被跳过，于是在
+        # 首页原地空转。画面已经确认不是大世界/活动界面，先复位再进入等待循环。
+        try:
+            if getattr(self, 'logged_in', False):
+                self.logged_in = False
+        except Exception:
+            pass
         deadline = time.monotonic() + 4 * 3600
         handled = False
         wait_ui_until = 0.0
         while time.monotonic() < deadline:
             self.executor.check_enabled()
             try:
+                if cloud and re.search(r'云服务错误|服务器断开|断开连接', joined):
+                    # 云鸣潮断线弹窗（如【云服务错误：4012】/1020）只有 确定/退出游戏 一个按钮：
+                    # wait_login 不认它，必须走 BaseWWTask.handle_cloud_disconnect 点掉并重新进入。
+                    self.info_set('阶段', '云鸣潮已断开连接 · 重新进入游戏')
+                    if self.handle_cloud_disconnect():
+                        return
                 BaseWWTask.wait_login(self)
                 handled = True
                 if not wait_ui_until:

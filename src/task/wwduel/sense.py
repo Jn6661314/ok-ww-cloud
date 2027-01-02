@@ -180,6 +180,25 @@ def dialogue_icons(f):
     return (all(_white(f,(x-.014,.033,x+.014,.082))>.155 for x in (.836,.886,.936))
             and not hud(f))
 
+def notice(t,f):
+    """全屏说明弹窗（如「梦路的异常物件」）：左侧深色说明文字 + 底部居中的白色「确认」按钮。
+
+    命中时返回按钮中心坐标，否则 None。会花钱/消耗的确认框一律不碰。
+    """
+    if f is None or hud(f):
+        return None
+    area=(.40,.86,.60,.975)
+    if float(np.mean(crop(f,area).min(axis=2)>190))<.08:
+        return None
+    hits=[b for b in boxes(t,f,area) if clean(b.name) in ('确认','继续','知道了')]
+    if len(hits)!=1:
+        return None
+    body=text(t,f,(.0,.24,.45,.52),target_height=1440)
+    if len(body)<12 or any(w in body for w in ('消耗','购买','支付','兑换','押注','瓶盖','充值')):
+        return None
+    return hits[0].center()
+
+
 def confirm(t,f):
     panel=crop(f,(.32,.424,.68,.527))
     if float(np.mean(panel.min(axis=2)>190))<.6:
