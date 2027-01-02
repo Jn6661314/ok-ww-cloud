@@ -18,15 +18,45 @@ _GLIDE=0x5000f003f80260047e007e00730030e01870e07090e0e0c0c0000000000
 _KICK=0x380038803e00780098000800010002000a001e000000180010001000100
 _BATTLE_EXIT=0x0080008000e000e010e001d800d001c200820280034000000000010001000000
 
+_GROW=np.ones((3,3),np.uint8)
+_GROWN={}
+
+
+def _bits(value):
+    return np.unpackbits(np.frombuffer(value.to_bytes(32,'big'),dtype=np.uint8)).reshape(16,16)
+
+
+def _dilated(value):
+    result=_GROWN.get(value)
+    if result is None:
+        result=cv2.dilate(_bits(value),_GROW)
+        _GROWN[value]=result
+    return result
+
+
+def _shape_match(icon,template,limit):
+    """Exact bit count on PC frames; tolerate one pixel of cloud-stream drift.
+
+    The 1600x900 cloud stream re-rasterises the 16x16 key icons captured at
+    1080p: a ready suit read 17-19 bits off for every threshold tried, so the
+    hamming limit alone never recognised it and the run always stayed on foot.
+    One pixel of slack (both directions) still rejects every other template.
+    """
+    if (icon^template).bit_count()<=limit:
+        return True
+    a=_bits(icon)
+    return (int((a&(1-_dilated(template))).sum())<=1
+            and int((_bits(template)&(1-cv2.dilate(a,_GROW))).sum())<=1)
+
 
 def _gliding(f):
-    return (_key(f,.795)^_GLIDE).bit_count()<=10 and (_key(f,.845)^_KICK).bit_count()<=10
+    return _shape_match(_key(f,.795),_GLIDE,10) and _shape_match(_key(f,.845),_KICK,10)
 
 
 def _combat_suit(f):
     # When attacked, T becomes the combat dismount and E is a charge.
     # Require both shapes. A charge icon alone also occurs during flight.
-    return (_key(f,.795)^_BATTLE_EXIT).bit_count()<=8 and (_key(f,.845)^_KICK).bit_count()<=9
+    return _shape_match(_key(f,.795),_BATTLE_EXIT,8) and _shape_match(_key(f,.845),_KICK,9)
 
 
 def _key(f,x,threshold=183):
@@ -43,15 +73,15 @@ def mode(f):
     tool=_key(f,.795)
     # Between tall buildings both the T and E icons may change, even when
     # the player is hovering. Do not hand a suit over to the walking logic.
-    if ((tool^_EXIT).bit_count()<=6 or (_key(f,.845)^_PILOT).bit_count()<=12
+    if (_shape_match(tool,_EXIT,6) or _shape_match(_key(f,.845),_PILOT,12)
             or _gliding(f) or _combat_suit(f)):
         return 'pilot'
     # The hotbar is translucent. Pale sandstone behind T can merge with the
     # suit's white silhouette. Keep the same shape test at higher contrasts.
-    if ((tool^_READY).bit_count()<=11 or
-            any((_key(f,.795,v)^_READY).bit_count()<=11 for v in (200,216,224))):
+    if (_shape_match(tool,_READY,11) or
+            any(_shape_match(_key(f,.795,v),_READY,11) for v in (200,216,224))):
         return 'ready'
-    if (tool^_SCAN).bit_count()<=8:
+    if _shape_match(tool,_SCAN,8):
         return 'scan'
     return ''
 
@@ -133,16 +163,22 @@ def tool(t,restore=False):
             if current is None:
                 return False
             prior=_hover(t,current,current)
-            if not prior or prior=='载具' or (mode(f)=='scan' and prior!='感知'):
+            if not prior or (mode(f)=='scan' and prior!='感知'):
                 return False
             label='载具'
-            # Default lower left first, then the rest of this character's wheel.
-            hint=getattr(t,'_vehicle_slot',3)
-            slot=next((n for n in dict.fromkeys((hint,3,*range(8)))
-                       if n!=current and _hover(t,current,n)==label),None)
-            if slot is None:
-                t.info_set('阶段','未在轮盘核实载具，改走地面')
-                return False
+            if prior==label:
+                # The wheel already rests on the suit (a cloud frame can read
+                # as on foot while the icon is fine): keep that slot, release
+                # and let the check below confirm it really is equipped.
+                slot=current
+            else:
+                # Default lower left first, then the rest of this character's wheel.
+                hint=getattr(t,'_vehicle_slot',3)
+                slot=next((n for n in dict.fromkeys((hint,3,*range(8)))
+                           if n!=current and _hover(t,current,n)==label),None)
+                if slot is None:
+                    t.info_set('阶段','未在轮盘核实载具，改走地面')
+                    return False
         if _hover(t,current,slot)!=label or (restore and _hover(t,current,slot)!=label):
             return False
         if not restore:
@@ -168,7 +204,7 @@ def tool(t,restore=False):
             return False
         state=mode(f)
         matched=(sense.hud(f) and state not in ('ready','pilot') and
-                 (_key(f,.795)^icon).bit_count()<=14) if restore else state=='ready'
+                 _shape_match(_key(f,.795),icon,14)) if restore else state=='ready'
         stable=stable+1 if matched else 0
         if stable>=2:
             break
@@ -625,6 +661,7 @@ def fly(t,name,f,attempt,*,short_hop=None,terrace=False,hall_entry=False):
     try:
         if state not in ('ready','pilot'):
             if not tool(t):
+                t.info_set('阶段',f'{name} · 未切到载具，改走地面')
                 return 'unverified'
             state='ready'
         if hub or palace:
@@ -638,6 +675,7 @@ def fly(t,name,f,attempt,*,short_hop=None,terrace=False,hall_entry=False):
                 return 'unverified'
             f=_mount(t,recover=bool(terrace or ridge or hall_entry or cliff or name=='沉默的男人'))
         if not _piloting(t,f):
+            t.info_set('阶段',f'{name} · 未确认骑上隧铠，改走地面')
             if ridge or terrace:
                 return 'unverified'
             return

@@ -75,5 +75,42 @@ class TestBlockDuelFlightPreference(unittest.TestCase):
         self.assertIn('if short or priority or ', source)
 
 
+class TestBlockDuelCloudIconMatch(unittest.TestCase):
+    """云鸣潮 1600x900 串流帧的 16x16 图标键值，来自 2027-01-02 实机抓帧。
+
+    这些帧与 1080p 模板的精确汉明距离是 17-19（阈值 11），旧逻辑永远认不出
+    「已装备隧铠」，全程按步行处理；_shape_match 用 1 像素容错形态匹配后必须能认出。
+    """
+
+    CLOUD_READY = (
+        0x00c002c002c005c004c000e001e00112002200220220023e0024002004320410,
+        0x00c002c003c005c004c000e001e00112002200220220023e0024002004320c10,
+        0x00c002c003c005c004c000f001e00112002200220220023e0024002004320410,
+        0x00c002c003c005c004c000e001e00112002200220220023e0024002004320410,
+    )
+    CLOUD_COMBAT_795 = 0x0080008000c000e000e000d800d003c000820080030000800000010001000000
+    CLOUD_COMBAT_845 = 0x00000300038003780700098000800010002000a001e001400100010001000100
+    CLOUD_FOOT_845 = 0x00000000000000000490018001a001e001a00160006006300e3802e000000000
+
+    def test_cloud_ready_icons_are_recognised_without_matching_other_states(self):
+        from src.task.wwduel import flight
+        for key in self.CLOUD_READY:
+            self.assertGreater((key ^ flight._READY).bit_count(), 11)  # 旧阈值确实认不出
+            self.assertTrue(flight._shape_match(key, flight._READY, 11))
+            for template, limit in ((flight._EXIT, 6), (flight._PILOT, 12),
+                                    (flight._SCAN, 8), (flight._GLIDE, 10),
+                                    (flight._KICK, 10), (flight._BATTLE_EXIT, 8)):
+                self.assertFalse(flight._shape_match(key, template, limit))
+
+    def test_cloud_combat_and_on_foot_icons(self):
+        from src.task.wwduel import flight
+        self.assertTrue(flight._shape_match(self.CLOUD_COMBAT_795, flight._BATTLE_EXIT, 8))
+        self.assertTrue(flight._shape_match(self.CLOUD_COMBAT_845, flight._KICK, 9))
+        self.assertFalse(flight._shape_match(self.CLOUD_FOOT_845, flight._KICK, 9))
+        for template in (flight._READY, flight._EXIT, flight._PILOT, flight._SCAN,
+                         flight._GLIDE, flight._BATTLE_EXIT):
+            self.assertFalse(flight._shape_match(self.CLOUD_FOOT_845, template, 0))
+
+
 if __name__ == '__main__':
     unittest.main()
