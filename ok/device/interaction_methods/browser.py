@@ -175,6 +175,10 @@ class BrowserInteraction(BaseInteraction):
             logger.info(f'release_all: 松开 {released} 个残留按键')
         return released
 
+    def release(self):
+        """方块对决等任务用于中断时松开全部输入；与 release_all 等价。"""
+        return self.release_all()
+
     def _pointer_lock_real(self) -> bool:
         """capture 侧当前是否处于「真实锁定(实验)」档。"""
         try:
@@ -313,6 +317,50 @@ class BrowserInteraction(BaseInteraction):
             await self.capture.page.keyboard.type(text)
 
         self._run_action(_act())
+
+    def drag(self, from_x, from_y, to_x, to_y, steps=15, step_delay=0.02):
+        """按住鼠标从一点拖到另一点（配装列表、秘藏奖励页滚动用）。
+
+        方块对决任务的配装与领奖界面会直接调用 interaction.drag；Playwright
+        的 page.mouse.move 支持分步移动，这里保证按下/抬起成对，异常时也不会卡住左键。
+        """
+        steps = max(2, int(steps))
+
+        async def _act():
+            mouse = self.capture.page.mouse
+            await mouse.move(from_x, from_y)
+            await asyncio.sleep(0.09)
+            await mouse.down()
+            try:
+                for index in range(1, steps + 1):
+                    await mouse.move(
+                        round(from_x + (to_x - from_x) * index / steps),
+                        round(from_y + (to_y - from_y) * index / steps),
+                    )
+                    if step_delay > 0:
+                        await asyncio.sleep(step_delay)
+                await asyncio.sleep(0.15)
+            finally:
+                await mouse.up()
+
+        self._run_action(_act())
+
+    def restore_game_input(self):
+        """云游戏画面可能因失焦暂停接收键盘；对局寻路多次无响应时调用。
+
+        释放仍按着的键和鼠标键并把页面提到前台，不额外点击任何界面元素。
+        """
+        try:
+            self.release_all()
+
+            async def _act():
+                await self.capture.page.bring_to_front()
+
+            self._run_action(_act())
+            return True
+        except Exception as exc:
+            logger.debug(f'restore_game_input failed: {exc}')
+            return False
 
     def swipe(self, x1, y1, x2, y2, duration, settle_time=0):
         """Drag with the left button; duration in milliseconds. Same sequence as interaction_methods.drag."""

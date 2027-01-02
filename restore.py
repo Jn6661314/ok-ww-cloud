@@ -353,14 +353,13 @@ RELATIVE_FILES = [
     'stealthfw/',
     'stealth_main.py',
     # ---- 官方 v4.0.6 合入（基线 v4.0.2 → v4.0.6 / master 2916e79d）----
-    # 主线自动任务（MainQuestTask + quest_*）、命运博弈活动（SquareUpTask + square_up/）、
-    # 以及官方这一批修过的公共任务模块（登录、冥歌海墟、Boss 选择、引导目标）。
+    # 主线自动任务（MainQuestTask + quest_*）以及官方这一批修过的公共任务模块
+    # （登录、冥歌海墟、Boss 选择、引导目标）。
     'src/task/AutoLoginTask.py',
     'src/task/TacetTask.py',
     'src/task/boss_picker.py',
     'src/task/guide_targets.py',
     'src/task/MainQuestTask.py',
-    'src/task/SquareUpTask.py',
     'src/task/quest_bright_skip.py',
     'src/task/quest_clearance.py',
     'src/task/quest_combat.py',
@@ -383,7 +382,9 @@ RELATIVE_FILES = [
     'src/task/quest_story.py',
     'src/task/quest_targets.py',
     'src/task/quest_trial.py',
-    'src/task/square_up/',
+    # 方块对决·命运博弈全自动任务（整合自 Reisaku0/WuwaSquareUp-Assistant，AGPL-3.0）
+    'src/task/BlockDuelTask.py',
+    'src/task/wwduel/',
 ]
 
 

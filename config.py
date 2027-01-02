@@ -813,6 +813,9 @@ config = {
         # 默认不注册, 避免任务列表里出现两个每日任务。
         ["src.task.DailyTask", "DailyTask"],
         ["src.task.MainQuestTask", "MainQuestTask"],
+        # 方块对决·命运博弈全自动任务（整合自 Reisaku0/WuwaSquareUp-Assistant）：
+        # 自动寻路/飞行、自动配装与选骰、领奖核对、断点续跑，仅 PC 云鸣潮 16:9。
+        ["src.task.BlockDuelTask", "BlockDuelTask"],
         # 4.0 前瞻兑换码：仅在兑换码有效期内显示，过期后自动从菜单移除。
         *([["src.task.RedeemCodeTask", "RedeemCodeTask"]] if codes_active() else []),
         # 3.8 活动的 GalGame / 拉海洛方块已结束，与官方 v4.0.1 同步下架（任务文件一并删除）。
@@ -837,7 +840,6 @@ config = {
         ["src.task.SkipDialogTask", "AutoDialogTask"],
         ["src.task.FastTravelTask", "FastTravelTask"],
         ["src.task.MouseResetTask", "MouseResetTask"],
-        ["src.task.SquareUpTask", "SquareUpTask"],
     ], 'scene': ["src.scene.WWScene", "WWScene"],
     'update_pyappify': {
         'to_version': '1.2.3',
