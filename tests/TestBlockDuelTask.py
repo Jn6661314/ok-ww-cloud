@@ -100,6 +100,16 @@ class TestBlockDuelResourcesAndAutopath(unittest.TestCase):
         self.assertIn('run.ps1', (ROOT / 'src/task/wwduel/numeric/run.ps1').name)
         self.assertTrue(hasattr(Advisor, 'advise'))
 
+    def test_bundled_policy_exe_and_sources_are_shipped(self):
+        policy = ROOT / 'src/task/wwduel/numeric/policy'
+        self.assertGreater((policy / 'DuelPolicy.exe').stat().st_size, 1_000_000)
+        for rel in ('src/task/wwduel/numeric/policy/LICENSE.TXT',
+                    'src/task/wwduel/numeric/policy/THIRD-PARTY-NOTICES.TXT',
+                    'src/task/wwduel/numeric/policy_src/Program.cs',
+                    'src/task/wwduel/numeric/policy_src/DuelPolicy.csproj',
+                    'src/task/wwduel/numeric/policy_src/README.md'):
+            self.assertTrue((ROOT / rel).is_file(), rel)
+
 
 class TestPrepareCloudSession(unittest.TestCase):
     @staticmethod
