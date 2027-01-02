@@ -78,17 +78,15 @@ class PointerLockOffJsTest(unittest.TestCase):
 
 class ModeMappingTest(unittest.TestCase):
 
-    def test_default_fake_without_config(self):
-        # 读不到配置时落在"伪锁定": 不发真实 pointer lock, 浏览器就不会自己把系统光标收掉,
-        # 登录页/选服页还能看见鼠标; 同时 SDK 仍走绝对坐标分支, 不会把位移算两遍。
-        self.assertEqual(make_capture()._pointer_lock_mode(), 'fake')
+    def test_default_off_without_config(self):
+        # 读不到配置时按关闭处理: 不锁鼠标也不注入隐藏样式, 光标可见。
+        self.assertEqual(make_capture()._pointer_lock_mode(), 'off')
 
-    def test_default_fake_when_hide_cursor_on(self):
-        # 即使开了「隐藏系统鼠标光标」, 默认也不再用真实锁定 —— 光标是否隐藏只由页面注入
-        # 的 cursor 样式决定(登录页会强制 auto), 不再交给浏览器的 pointer lock 特性。
+    def test_hide_cursor_on_uses_real_lock(self):
+        # 「隐藏系统鼠标光标」采用云鸣潮真实鼠标锁插件逻辑: 用原生真实指针锁隐藏。
         cap = make_capture(global_config=Mock())
         cap.global_config.get_config.return_value = {'隐藏系统鼠标光标': True}
-        self.assertEqual(cap._pointer_lock_mode(), 'fake')
+        self.assertEqual(cap._pointer_lock_mode(), 'real')
 
     def test_explicit_modes(self):
         cases = [('绝对坐标', 'off'), ('真实锁定', 'real'), ('真实锁定(实验)', 'real'),
@@ -100,19 +98,19 @@ class ModeMappingTest(unittest.TestCase):
             self.assertEqual(cap._pointer_lock_mode(), expected, label)
 
     def test_real_lock_degrades_when_hide_cursor_off(self):
-        # 关掉「隐藏系统鼠标光标」= 用户要看见光标; 真实锁定必然隐藏光标, 必须降级
+        # 关掉「隐藏系统鼠标光标」= 用户要看见光标; 统一按绝对坐标执行
         for label in ('真实锁定', '真实锁定(实验)'):
             cap = make_capture(global_config=Mock())
             cap.global_config.get_config.return_value = {'锁定鼠标模式': label,
                                                          '隐藏系统鼠标光标': False}
             self.assertEqual(cap._pointer_lock_mode(), 'off', label)
 
-    def test_hide_cursor_off_keeps_explicit_modes(self):
-        for label, expected in (('绝对坐标', 'off'), ('伪锁定(旧)', 'fake')):
+    def test_hide_cursor_off_forces_off(self):
+        for label in ('绝对坐标', '伪锁定(旧)'):
             cap = make_capture(global_config=Mock())
             cap.global_config.get_config.return_value = {'锁定鼠标模式': label,
                                                          '隐藏系统鼠标光标': False}
-            self.assertEqual(cap._pointer_lock_mode(), expected, label)
+            self.assertEqual(cap._pointer_lock_mode(), 'off', label)
 
     def test_unknown_value_falls_back_to_default(self):
         cap = make_capture(global_config=Mock())
@@ -121,15 +119,15 @@ class ModeMappingTest(unittest.TestCase):
         self.assertEqual(cap._pointer_lock_mode(), bc_mod._POINTER_LOCK_DEFAULT)
 
     def test_read_error_falls_back_to_safe_side(self):
-        # 读配置炸了也不能落到"真实锁定": 那会让浏览器自己收掉系统光标
+        # 读配置炸了 = 隐藏开关读不到, 必须落在不锁鼠标的一侧
         cap = make_capture(global_config=Mock())
         cap.global_config.get_config.side_effect = RuntimeError('boom')
-        self.assertEqual(cap._pointer_lock_mode(), bc_mod._POINTER_LOCK_DEFAULT)
-        self.assertEqual(bc_mod._POINTER_LOCK_DEFAULT, 'fake')
+        self.assertEqual(cap._pointer_lock_mode(), 'off')
+        self.assertEqual(bc_mod._POINTER_LOCK_DEFAULT, 'real')
 
-    def test_default_is_fake(self):
-        # 默认不发真实 pointer lock —— 浏览器就不参与隐藏光标, 只由页面 cursor 样式决定
-        self.assertEqual(bc_mod._POINTER_LOCK_DEFAULT, 'fake')
+    def test_default_is_real(self):
+        # 隐藏开关开启且没写档位时走真实锁定(插件同款逻辑)
+        self.assertEqual(bc_mod._POINTER_LOCK_DEFAULT, 'real')
 
     def test_legacy_browser_flag_downgrades_fake(self):
         cap = make_capture(config={'fake_pointer_lock': False}, global_config=Mock())
@@ -160,11 +158,10 @@ class LaunchPathTest(unittest.TestCase):
         src = inspect.getsource(bc_mod.BrowserCaptureMethod._launch_browser_async)
         self.assertIn('await self.page.evaluate(LIVE_POINTER_LOCK_BRIDGE_JS, pointer_lock_mode)', src)
 
-    def test_hide_cursor_off_clears_leftover_cursor_style(self):
-        # 开关关闭时不再注入隐藏样式, 还要把复用页面里上一次留下的 cursor:none 清掉,
-        # 否则表现就是"开关关了光标还是不见了"。
+    def test_launch_clears_legacy_cursor_style_without_css_hide(self):
+        # 新逻辑不注入 cursor:none, 但复用页面里旧版本残留的样式要清掉。
         src = inspect.getsource(bc_mod.BrowserCaptureMethod._launch_browser_async)
-        self.assertIn('hide_cursor = self._hide_cursor_enabled()', src)
+        self.assertNotIn('add_init_script(script=f\'({HIDE_CURSOR_JS})()\')', src)
         self.assertIn('await self.page.evaluate(REMOVE_CURSOR_JS)', src)
 
 

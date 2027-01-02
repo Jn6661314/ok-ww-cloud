@@ -442,8 +442,22 @@ class CubeDuelBattleTask(TriggerTask):
                 self._pending_auto_retry_since = time.monotonic()
                 self._auto_retry_last_click = 0.0
             elif self._auto_continue_result():
-                self._actuator.click_result_confirm(self)
-                self.log_info("已自动点击结算「确定」")
+                if phase == BattlePhase.VICTORY:
+                    # 胜利结算优先点右侧「下一个对手」，直接进入下一场对手选择；
+                    # 点左侧「确定/确认」会退出到活动页，下一次又得从活动里重新找人。
+                    if self._ocr_click_text(
+                        BattleRegions.RESULT_NEXT_BTN,
+                        ("下一个对手", "下个对手"),
+                        after_sleep=0.6,
+                        fuzzy=("下一个", "下个"),
+                    ):
+                        self.log_info("已自动点击结算「下一个对手」")
+                    else:
+                        self._actuator.click_result_confirm(self)
+                        self.log_info("已自动点击结算「确定」")
+                else:
+                    self._actuator.click_result_confirm(self)
+                    self.log_info("已自动点击结算「确定」")
             self._in_battle = False
             self._no_combo_since = 0.0
             self._weather = WeatherModifiers()

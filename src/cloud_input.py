@@ -24,9 +24,10 @@
 
 注意：``ShowCursor`` 维护的是**线程级**可见性计数，从自动化进程线程调用只能
 隐藏本线程窗口的光标（也就是 ok 自己的 Qt 主窗口），压不到 Chrome/Edge 浏览器
-窗口所属线程——所以浏览器云游戏的系统箭头只能靠
-``ok/device/capture_methods/browser.py`` 里页面层注入的 ``cursor:none`` 去掉；
-本模块不再在浏览器设备上调用 ``hide_system_cursor()``，以免把 ok 主窗口光标藏没。
+窗口所属线程——所以浏览器云游戏的系统箭头改由
+``ok/device/capture_methods/browser.py`` 的原生真实指针锁收掉（与「云鸣潮真实鼠标锁」
+插件同一逻辑）；本模块不再在浏览器设备上调用 ``hide_system_cursor()``，以免把 ok
+主窗口光标藏没。
 """
 from __future__ import annotations
 
@@ -186,9 +187,9 @@ def sync_for_device(preferred=None) -> dict:
 
     不再对任何设备调用 Win32 ``ShowCursor`` 隐藏光标：它只作用于本进程线程,
     唯一效果是把 ok 自己的主窗口光标藏掉, 压不到 Chrome/Edge 窗口；浏览器画面
-    的系统箭头由 ``ok/device/capture_methods/browser.py`` 的页面层 ``cursor:none``
-    负责。这里只负责: 若之前隐藏过本进程光标(旧版本/外部残留), 立即恢复；切回
-    本机/其他设备时, 尽力移除浏览器页面里注入的光标样式。
+    的系统箭头由浏览器原生真实指针锁负责。这里只负责: 若之前隐藏过本进程光标
+    (旧版本/外部残留), 立即恢复；切回本机/其他设备时, 尽力移除浏览器页面里
+    旧版本残留的 cursor 样式。
     """
     restore_system_cursor()
     is_browser = isinstance(preferred, dict) and preferred.get('device') == 'browser'

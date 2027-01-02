@@ -83,7 +83,9 @@ def make_task(phase, config=None, ocr_boxes=None, raw_boxes=None):
 
     def fake_ocr(*a, **k):
         if 'match' in k:
-            return list(ocr_boxes or [])
+            wanted = tuple(k.get('match') or ())
+            return [b for b in (ocr_boxes or [])
+                    if not wanted or any(tok and tok in getattr(b, 'name', '') for tok in wanted)]
         if raw_boxes is not None:
             return list(raw_boxes)
         return []
@@ -164,6 +166,41 @@ class OkCubeDuelAutoRetryTest(unittest.TestCase):
         self.assertEqual(task.clicks, [])
         self.assertEqual(task._actuator.confirm_clicks, 1)
         self.assertFalse(task._pending_auto_retry)
+
+    def test_victory_prefers_next_opponent_over_confirm(self):
+        nxt = FakeBox('下一个对手')
+        confirm = FakeBox('确定')
+        task = make_task(BattlePhase.VICTORY, {'结算自动继续': True},
+                         ocr_boxes=[nxt, confirm], raw_boxes=[confirm, nxt])
+        plugin.CubeDuelBattleTask.run(task)
+        self.assertEqual(task.clicks, [nxt])
+        self.assertEqual(task._actuator.confirm_clicks, 0)
+        self.assertFalse(task._in_battle)
+
+    def test_victory_finds_next_opponent_in_raw_ocr(self):
+        # 精确 match 没命中时，整块 OCR 里带「下个」也要点中右侧按钮，不退回确认
+        confirm = FakeBox('确认')
+        nxt = FakeBox('选择下个对手')
+        task = make_task(BattlePhase.VICTORY, {'结算自动继续': True},
+                         ocr_boxes=[], raw_boxes=[confirm, nxt])
+        plugin.CubeDuelBattleTask.run(task)
+        self.assertEqual(task.clicks, [nxt])
+        self.assertEqual(task._actuator.confirm_clicks, 0)
+
+    def test_victory_falls_back_to_confirm_without_next_opponent(self):
+        confirm = FakeBox('确认')
+        task = make_task(BattlePhase.VICTORY, {'结算自动继续': True},
+                         ocr_boxes=[confirm], raw_boxes=[confirm])
+        plugin.CubeDuelBattleTask.run(task)
+        self.assertEqual(task.clicks, [])
+        self.assertEqual(task._actuator.confirm_clicks, 1)
+
+    def test_victory_does_not_click_when_auto_continue_off(self):
+        nxt = FakeBox('下一个对手')
+        task = make_task(BattlePhase.VICTORY, {'结算自动继续': False}, [nxt])
+        plugin.CubeDuelBattleTask.run(task)
+        self.assertEqual(task.clicks, [])
+        self.assertEqual(task._actuator.confirm_clicks, 0)
 
     def test_out_of_battle_clicks_start_challenge_and_waits_for_battle(self):
         start_box = FakeBox('开始挑战')

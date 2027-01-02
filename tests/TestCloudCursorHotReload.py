@@ -148,34 +148,29 @@ class CaptureApplyHotTest(unittest.TestCase):
         cap._hot_result = enabled
 
         def _run(coro, timeout=15):
-            if coro.cr_code.co_name == '_apply':
-                coro.close()
-                return cap._hot_result
             coro.close()
             return None
 
         cap.run_in_loop = _run
-        cap.set_pointer_lock_mode = Mock()
+        cap.set_pointer_lock_mode = Mock(return_value='real' if enabled else 'off')
         return cap
 
-    def test_enable_registers_init_script_and_syncs_pointer_lock(self):
+    def test_enable_uses_real_pointer_lock_without_css_injection(self):
         cap = self._capture(True)
-        self.assertTrue(cap.apply_hide_cursor(True, persist=False))
-        init_src = cap.browser.add_init_script.call_args.kwargs['script']
-        self.assertIn('cursor: none', init_src)
-        # 同步指针锁档位，persist=False 不动用户配置
+        self.assertEqual(cap.apply_hide_cursor(True, persist=False), 'real')
+        cap.browser.add_init_script.assert_not_called()
         cap.set_pointer_lock_mode.assert_called_once_with('real', persist=False, timeout=3)
 
-    def test_disable_reverts_style_and_downgrades_real_lock(self):
+    def test_disable_uses_absolute_coordinates(self):
         cap = self._capture(False)
-        self.assertFalse(cap.apply_hide_cursor(False, persist=False))
+        self.assertEqual(cap.apply_hide_cursor(False, persist=False), 'off')
         cap.browser.add_init_script.assert_not_called()
-        # 隐藏开关关掉时 _pointer_lock_mode 必须降级为 off
         cap.set_pointer_lock_mode.assert_called_once_with('off', persist=False, timeout=3)
 
     def test_no_page_still_syncs_pointer_lock(self):
         cap = self._capture(True)
         cap.page = None
+        cap.set_pointer_lock_mode.return_value = None
         self.assertIsNone(cap.apply_hide_cursor(True, persist=False))
         cap.set_pointer_lock_mode.assert_called_once_with('real', persist=False, timeout=3)
 

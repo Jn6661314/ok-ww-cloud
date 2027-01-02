@@ -74,6 +74,7 @@ class BattleRegions:
     RESULT_CONFIRM_BTN: Rect = (0.64, 0.83, 0.79, 0.94)
     RESULT_CONFIRM_CLICK: Point = (0.718, 0.900)
     RESULT_NEXT_BTN: Rect = (0.79, 0.83, 0.94, 0.94)
+    RESULT_NEXT_CLICK: Point = (0.865, 0.885)
     # 定制版增量（失败自动重开）：「再次挑战」可能在按钮行任意一侧，整条底栏一起找
     RESULT_RETRY_SEARCH: Rect = (0.18, 0.74, 0.97, 0.99)
 

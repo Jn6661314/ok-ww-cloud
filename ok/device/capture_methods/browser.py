@@ -105,12 +105,13 @@ def kill_profile_browsers(user_data_dir: str | None = None, wait: float = 3.0) -
     return len(killed)
 
 # 云游戏页面的指针锁处理有三档(配置「云游戏」->「锁定鼠标模式」):
-#   real(默认): 什么都不注入, 让浏览器原生 requestPointerLock 生效。锁定后事件坐标被
-#       冻结, SDK 用「冻结坐标 + 位移累计」, 结果同样精确; 平台据此切到锁定鼠标,
-#       游戏内光标随之消失(实测有效)。代价是本机鼠标被窗口捕获, 且要求窗口在前台。
+#   real(默认): 放行浏览器原生 requestPointerLock。锁定后事件坐标被冻结, SDK 用
+#       「冻结坐标 + 位移累计」, 结果精确; 同时浏览器按规范收掉系统光标——这就是
+#       「隐藏系统鼠标光标」的实现方式(与 ok-cloud-pointer-lock / 云鸣潮真实鼠标锁插件
+#       同一套逻辑)。按 Alt/Esc 呼出菜单或页面释放锁定时浏览器自动恢复光标, 不需要
+#       往页面注入 cursor:none 样式。代价是锁定期间鼠标被窗口捕获、要求窗口在前台。
 #   off: 拒绝页面的锁定请求, 页面始终按"未锁定"处理, 鼠标坐标就是画面内的绝对
-#       位置。云游戏 SDK(如云鸣潮的 WeLink)在未锁定分支直接用 offsetX/offsetY 算光标,
-#       位置精确、不会漂移, 但游戏内光标仍常亮。不想锁鼠标时选它。
+#       位置, 系统光标始终可见。关闭「隐藏系统鼠标光标」或自动任务临时接管时用它。
 #   fake(旧): 只伪造 DOM 状态(见 FAKE_POINTER_LOCK_JS)。SDK 会误以为已锁定而进入
 #       「绝对坐标 + 位移累计」分支, 同一段位移被算两遍 → 光标越滑越偏、冲出画面。
 #       仅为复现历史问题保留。
@@ -454,10 +455,10 @@ _POINTER_LOCK_MODES = {'绝对坐标': 'off', '真实锁定': 'real', '真实锁
                        '伪锁定(旧)': 'fake'}
 # 内部标识 -> 配置里的规范选项名(运行中切档要写回配置时用)。
 _POINTER_LOCK_LABELS = {'real': '真实锁定', 'off': '绝对坐标', 'fake': '伪锁定(旧)'}
-# 默认走伪锁定: 「真实锁定」是浏览器自己按规范把系统光标收掉(pointer lock 的
-# 固有行为), 登录页/选服页也会被一起藏没, 用户连手机号都点不准。要真锁定得在
-# 设置里显式选, 属于实验档。
-_POINTER_LOCK_DEFAULT = 'fake'
+# 默认走真实锁定: 「隐藏系统鼠标光标」开启时用浏览器原生指针锁隐藏系统光标
+# (与云鸣潮真实鼠标锁插件一致), 解锁/呼出菜单时光标自动回来。
+# 开关关闭时 _pointer_lock_mode() 会统一降级为 off, 因此缺省不会把光标藏掉。
+_POINTER_LOCK_DEFAULT = 'real'
 
 # 「云页面触摸模式」: 有些云游戏(云·鸣潮)提供手机端页面, 只有按安卓 UA + 触摸设备打开时
 # 才绑 touch 事件; 桌面 UA 打开会走"鼠标 + 指针锁", 点到画面上只会被当成重新加锁。
@@ -569,15 +570,21 @@ class BrowserCaptureMethod(BaseCaptureMethod):
     def _pointer_lock_mode(self) -> str:
         """页面指针锁处理档位: ``off`` / ``real`` / ``fake``。
 
-        「隐藏系统鼠标光标」是总开关: 真实锁定会让浏览器按 UA 规范在锁定期间收掉
-        系统光标, 用户把该开关关掉后光标照样消失, 看起来像开关失灵。所以开关关闭时
-        ``real`` 一律降级为 ``off``(拒绝锁定请求, 坐标始终是绝对位置), 保证光标可见。
+        「隐藏系统鼠标光标」的逻辑与「云鸣潮真实鼠标锁」插件一致: 开启时放行浏览器
+        原生指针锁(real), 由浏览器在锁定期间收掉系统光标; 按 Alt/Esc 呼出菜单或页面
+        释放锁定时光标自动回来。不再往页面注入 ``cursor:none`` 样式, 避免菜单/登录页
+        光标被一起藏掉。
 
-        ``off`` 也是缺省: 旧版本无条件伪造锁定, 会让云游戏 SDK 把位移算两遍, 光标越滑
-        越偏, 所以读不到配置时必须落在"不伪造"这一侧。
-        browser 配置里显式 ``fake_pointer_lock: False`` 时, ``fake`` 档同样降级为 ``off``。
+        关闭隐藏开关时统一降级为 ``off``(拒绝锁定请求, 坐标始终是绝对位置), 保证
+        系统光标一定可见。自动任务(矩阵/深塔/日常等)运行中也是 ``off``, 防止 CDP
+        移动鼠标点技能时被当成转视角。
+
+        ``off`` 也是配置读不到时的安全兜底; browser 配置里显式
+        ``fake_pointer_lock: False`` 时, ``fake`` 档同样降级为 ``off``。
         """
         option = self._cloud_options()
+        if not bool(option.get(_CLOUD_HIDE_CURSOR_KEY, False)):
+            return 'off'
         mode = _POINTER_LOCK_MODES.get(option.get(_CLOUD_POINTER_LOCK_KEY), _POINTER_LOCK_DEFAULT)
         if mode == 'fake' and not self.config.get('fake_pointer_lock', True):
             mode = 'off'
@@ -586,16 +593,31 @@ class BrowserCaptureMethod(BaseCaptureMethod):
             # 真实锁定下这些移动会被云游戏当成转视角输入，镜头被带着乱转、回不正。
             # 任务期间临时用绝对坐标，不改用户配置，任务结束恢复真实锁定。
             return 'off'
-        if mode == 'real' and not option.get(_CLOUD_HIDE_CURSOR_KEY, False):
-            logger.warning(
-                f'cloud pointer lock: "{_CLOUD_HIDE_CURSOR_KEY}" is off and a real lock hides the '
-                'system cursor by browser rule; falling back to absolute coordinates')
-            mode = 'off'
         return mode
 
     def effective_pointer_lock_mode(self) -> str:
         """当前页面实际应生效的档位（已考虑自动化任务临时降档）。"""
         return self._pointer_lock_mode()
+
+    def _register_pointer_lock_init_script(self, mode: str, timeout: int = 3) -> None:
+        """把最新档位补注册到 context init script，页面刷新/导航后仍按新档位生效。
+
+        热切换「隐藏系统鼠标光标」时启动阶段注册的 init script 里还是旧档位；不补注册
+        的话刷新一次就会退回旧模式(例如热开启后刷新变回不锁鼠标)。
+        """
+        mode = mode if mode in ('real', 'fake', 'off') else _POINTER_LOCK_DEFAULT
+        if getattr(self, '_pointer_lock_init_mode', None) == mode:
+            return
+        browser = getattr(self, 'browser', None)
+        loop = getattr(self, 'loop', None)
+        if browser is None or loop is None or not loop.is_running():
+            return
+        try:
+            self.run_in_loop(
+                browser.add_init_script(script=_bridge_init_script(mode)), timeout=timeout)
+            self._pointer_lock_init_mode = mode
+        except Exception as exc:
+            logger.debug(f'cloud pointer lock init script register failed: {exc}')
 
     def set_automation_active(self, active: bool):
         """一次性自动任务开始/结束时切换临时档位，不写配置、不重载页面。"""
@@ -604,6 +626,7 @@ class BrowserCaptureMethod(BaseCaptureMethod):
             return
         self._automation_active = active
         mode = self._pointer_lock_mode()
+        self._register_pointer_lock_init_script(mode)
         page = getattr(self, 'page', None)
         if page is None or page.is_closed():
             logger.info(f'cloud pointer lock: automation active={active}, next page mode={mode}')
@@ -670,6 +693,7 @@ class BrowserCaptureMethod(BaseCaptureMethod):
         if page is None or page.is_closed():
             return None
         effective = self._pointer_lock_mode()
+        self._register_pointer_lock_init_script(effective, timeout=min(3, timeout))
 
         async def _apply():
             if page.is_closed():
@@ -679,44 +703,35 @@ class BrowserCaptureMethod(BaseCaptureMethod):
         return self.run_in_loop(_apply(), timeout=timeout)
 
     def apply_hide_cursor(self, enabled: bool, persist: bool = True):
-        """运行中开关「隐藏系统鼠标光标」, 返回页面里实际生效的开关值。
+        """运行中开关「隐藏系统鼠标光标」, 返回页面里实际生效的指针锁档位。
 
-        热开启时补注册 context init script（启动时开关关闭则没注册过，否则页面
-        刷新/导航后会退回显示光标）；关闭时 ``REMOVE_CURSOR_JS`` 会把禁用标记写进
-        ``localStorage``，新页面同样保持可见。最后同步指针锁档位：隐藏开关关闭时
-        真实锁定必须同步降级为绝对坐标，否则浏览器仍会按规范收掉系统光标。
+        采用与「云鸣潮真实鼠标锁」插件相同的逻辑: 开启 = 放行原生真实指针锁，由
+        浏览器在锁定期间收掉系统光标；关闭 = 绝对坐标(off)，不锁鼠标、光标始终可见。
+        不再往页面注入/还原 ``cursor:none``；只顺手清一次旧版本遗留在复用页面里的样式。
         """
         enabled = bool(enabled)
         if persist:
             self._cloud_config_write(_CLOUD_HIDE_CURSOR_KEY, enabled)
-        browser = getattr(self, 'browser', None)
-        loop = getattr(self, 'loop', None)
-        if enabled and browser is not None and loop is not None and loop.is_running():
-            try:
-                self.run_in_loop(
-                    browser.add_init_script(script=f'({HIDE_CURSOR_JS})()'), timeout=3)
-            except Exception as exc:
-                logger.debug(f'cloud cursor init script register failed: {exc}')
         page = getattr(self, 'page', None)
-        result = None
         if page is not None and not page.is_closed():
-
-            async def _apply():
+            async def _cleanup():
                 if page.is_closed():
                     return None
-                if enabled:
-                    await page.evaluate(CLEAR_DISABLED_JS)
-                    await page.evaluate(HIDE_CURSOR_JS)
-                else:
+                # 旧版本可能用 cursor:none 藏过光标；复用页面先移除残留样式。
+                try:
                     await page.evaluate(REMOVE_CURSOR_JS)
-                    # 关掉隐藏后仍然要压住页面自己写的 cursor:none —— 否则登录页
-                    # 还是没光标。关着状态的脚本只在登录界面注入 cursor:auto。
-                    await page.evaluate(HIDE_CURSOR_JS)
-                return enabled
+                except Exception:
+                    pass
+                return True
 
-            result = self.run_in_loop(_apply())
+            try:
+                self.run_in_loop(_cleanup(), timeout=3)
+            except Exception as exc:
+                logger.debug(f'cloud cursor legacy cleanup failed: {exc}')
+        # 关键动作: 按新开关值落指针锁档位(开=real 原生锁定隐藏, 关=off 绝对坐标)。
+        result = None
         try:
-            self.set_pointer_lock_mode(self._pointer_lock_mode(), persist=False, timeout=3)
+            result = self.set_pointer_lock_mode(self._pointer_lock_mode(), persist=False, timeout=3)
         except Exception as exc:
             logger.debug(f'cloud pointer lock sync after hide cursor failed: {exc}')
         return result
@@ -832,17 +847,16 @@ class BrowserCaptureMethod(BaseCaptureMethod):
             raise Exception("Failed to launch system browser.")
 
         pointer_lock_mode = self._pointer_lock_mode()
-        hide_cursor = self._hide_cursor_enabled()
         # 三档统一走可逆桥接: 启动时按配置落档, 之后就能 set_pointer_lock_mode() 运行中
         # 切档而不重载页面。旧的单向脚本(POINTER_LOCK_OFF_JS / FAKE_POINTER_LOCK_JS)
         # 不再进启动路径: 它们没有保留原生引用, 一旦注入就再也回不到 real 档。
+        # 「隐藏系统鼠标光标」现在靠 real 档的原生指针锁实现, 不再注入 cursor:none。
         await self.browser.add_init_script(script=_bridge_init_script(pointer_lock_mode))
-        logger.info(f'cloud pointer lock mode: {pointer_lock_mode}, hide cursor: {hide_cursor}')
+        self._pointer_lock_init_mode = pointer_lock_mode
+        logger.info(f'cloud pointer lock mode: {pointer_lock_mode}')
         if self.config.get('background_input', True):
             await self.browser.add_init_script(script=f'({BACKGROUND_INPUT_JS})()')
         await self.browser.add_init_script(script=f'({SUPPRESS_CONTEXT_MENU_JS})()')
-        if hide_cursor:
-            await self.browser.add_init_script(script=f'({HIDE_CURSOR_JS})()')
         if self.capture_mode == 'webrtc':
             await self.browser.add_init_script(script=f'({PEER_CONNECTION_REGISTRY_JS})()')
 
@@ -892,15 +906,12 @@ class BrowserCaptureMethod(BaseCaptureMethod):
         if self.config.get('background_input', True):
             # A reused page was loaded before the init script was registered.
             await self.page.evaluate(BACKGROUND_INPUT_JS)
-        if hide_cursor:
-            # A reused page was loaded before the init script was registered.
-            # Clear the persisted disabled flag first, then apply the hide script.
-            await self.page.evaluate(CLEAR_DISABLED_JS)
-            await self.page.evaluate(HIDE_CURSOR_JS)
-        else:
-            # 开关关闭: 复用页面可能还留着上次会话注入的 cursor:none(以及观察器),
-            # 不清掉就会出现"开关关了光标还是不见"的现象。
+        # 清掉旧版本(用页面样式藏光标)在复用页面里留下的 cursor:none；
+        # 新逻辑只靠上面的原生指针锁桥接隐藏系统光标。
+        try:
             await self.page.evaluate(REMOVE_CURSOR_JS)
+        except Exception as exc:
+            logger.debug(f'legacy cursor cleanup skipped: {exc}')
 
         await self.page.bring_to_front()
         await self.page.set_viewport_size({'width': width, 'height': height})
