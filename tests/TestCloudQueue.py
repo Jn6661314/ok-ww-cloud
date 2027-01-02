@@ -6,6 +6,7 @@ from unittest.mock import Mock
 from src.cloud_queue import (
     CloudQueueState,
     format_wait,
+    format_waiting_message,
     parse_cloud_queue_texts,
     queue_timeout_seconds,
 )
@@ -42,6 +43,17 @@ class TestCloudQueueParser(unittest.TestCase):
         state = parse_cloud_queue_texts(boxes)
         self.assertEqual(state.wait_seconds, 300)
 
+    def test_recognizes_low_speed_queue_text_from_cloud_screenshot(self):
+        # 云鸣潮网页排队实际 OCR 结果："正在低速排队中，请稍候..." / "预计等待时间" / "<18分钟"
+        state = parse_cloud_queue_texts([
+            '尊敬的漂泊者', '正在低速排队中，请稍候...', '预计等待时间', '<18分钟',
+            '快速队列预计最高提速↑95%', '切换', '退出排队',
+        ])
+        self.assertTrue(state.active)
+        self.assertEqual(state.wait_seconds, 18 * 60)
+        self.assertEqual(format_waiting_message(state.wait_seconds),
+                         '正在等待云游戏进入，预计还有 18 分钟')
+
     def test_normal_login_text_is_not_queue(self):
         state = parse_cloud_queue_texts(['开始游戏', '登录', '点击连接'])
         self.assertFalse(state.active)
@@ -67,6 +79,14 @@ class TestCloudQueueBudget(unittest.TestCase):
         self.assertEqual(format_wait(10), '10 秒')
         self.assertEqual(format_wait(300), '5 分钟')
         self.assertEqual(format_wait(3900), '1 小时 5 分钟')
+
+    def test_format_waiting_message(self):
+        self.assertEqual(format_waiting_message(None),
+                         '正在等待云游戏进入，排队时间识别中…')
+        self.assertEqual(format_waiting_message(18 * 60),
+                         '正在等待云游戏进入，预计还有 18 分钟')
+        self.assertEqual(format_waiting_message(65 * 60, people_ahead=3),
+                         '正在等待云游戏进入，预计还有 1 小时 5 分钟（前方 3 人）')
 
     def make_task(self):
         task = BaseWWTask.__new__(BaseWWTask)
@@ -99,6 +119,20 @@ class TestCloudQueueBudget(unittest.TestCase):
         state = task._note_cloud_queue(['正在排队中', '预计等待时间', '< 90 分钟'])
         self.assertTrue(state.active)
         self.assertGreater(task._cloud_queue_deadline, time.time() + 90 * 60)
+        task.log_info.assert_called_once_with('正在等待云游戏进入，预计还有 1 小时 30 分钟')
+        task.info_set.assert_called_once_with('current task', '正在等待云游戏进入，预计还有 1 小时 30 分钟')
+
+    def test_queue_log_updates_when_wait_time_appears_and_throttles_same_text(self):
+        task = self.make_task()
+        task._note_cloud_queue(['正在低速排队中，请稍候...', '预计等待时间'])
+        self.assertEqual(task.log_info.call_args_list[-1].args[0],
+                         '正在等待云游戏进入，排队时间识别中…')
+        task._note_cloud_queue(['正在低速排队中，请稍候...', '预计等待时间', '<18分钟'])
+        self.assertEqual(task.log_info.call_args_list[-1].args[0],
+                         '正在等待云游戏进入，预计还有 18 分钟')
+        calls = task.log_info.call_count
+        task._note_cloud_queue(['正在低速排队中，请稍候...', '预计等待时间', '<18分钟'])
+        self.assertEqual(task.log_info.call_count, calls)
 
     def test_wait_login_stays_on_queue_without_clicking(self):
         task = self.make_task()

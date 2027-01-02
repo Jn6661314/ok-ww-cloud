@@ -146,6 +146,18 @@ def format_wait(seconds: int | float | None) -> str:
     return f'{hours} 小时'
 
 
+def format_waiting_message(wait_seconds: int | float | None,
+                           people_ahead: int | None = None) -> str:
+    """排队时显示在日志/当前任务里的提示，例如「正在等待云游戏进入，预计还有 18 分钟」。"""
+    if wait_seconds is None:
+        message = '正在等待云游戏进入，排队时间识别中…'
+    else:
+        message = f'正在等待云游戏进入，预计还有 {format_wait(wait_seconds)}'
+    if people_ahead is not None:
+        message += f'（前方 {people_ahead} 人）'
+    return message
+
+
 def queue_timeout_seconds(wait_seconds: int | None, *, default_timeout: float,
                           max_wait: float = 4 * 3600) -> float:
     """按预计等待时间给等待预算：预计时间 + 缓冲，不短于原超时，并设总上限。

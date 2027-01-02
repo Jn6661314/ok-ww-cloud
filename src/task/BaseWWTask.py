@@ -16,7 +16,7 @@ from ok.task.exceptions import WaitFailedException
 import cv2
 
 from src.Labels import Labels
-from src.cloud_queue import format_wait, parse_cloud_queue_texts, queue_timeout_seconds
+from src.cloud_queue import format_wait, format_waiting_message, parse_cloud_queue_texts, queue_timeout_seconds
 from src.challenge_entry import ensure_team_page, team_page_visible
 from src.game_launcher import wait_for_update_restart
 from src.scene.WWScene import WWScene
@@ -1856,9 +1856,7 @@ class BaseWWTask(BaseTask):
             deadline = min(deadline, cap)
             self._cloud_queue_deadline = max(getattr(self, '_cloud_queue_deadline', 0.0), deadline)
 
-        status = f'云鸣潮排队中 · 预计等待 {state.wait_text}'
-        if state.people_ahead is not None:
-            status += f' · 前方 {state.people_ahead} 人'
+        status = format_waiting_message(state.wait_seconds, state.people_ahead)
         try:
             self.info_set('current task', status)
         except Exception:
@@ -1866,8 +1864,16 @@ class BaseWWTask(BaseTask):
         signature = (state.wait_seconds, state.people_ahead)
         now_mono = time.monotonic()
         last_signature = getattr(self, '_cloud_queue_last_signature', None)
-        if (last_signature is None
-                or now_mono - getattr(self, '_cloud_queue_last_log', 0.0) >= CLOUD_QUEUE_LOG_INTERVAL):
+        elapsed = now_mono - getattr(self, '_cloud_queue_last_log', 0.0)
+        wait_changed = signature != last_signature
+        # 第一次识别、排队时间从“识别中”变成具体分钟数时立即写日志；
+        # 后续数字变化最多 15 秒写一次，数字不变则每 60 秒刷新一次，避免刷屏。
+        should_log = (last_signature is None
+                      or (wait_changed
+                          and (last_signature[0] is None or elapsed >= 15))
+                      or elapsed >= CLOUD_QUEUE_LOG_INTERVAL)
+        if should_log:
+            self.log_info(status)
             logger.info(status)
             self._cloud_queue_last_log = now_mono
             self._cloud_queue_last_signature = signature
@@ -1901,8 +1907,8 @@ class BaseWWTask(BaseTask):
                                    time_out=remaining, raise_if_not_found=False):
                 queue_deadline = getattr(self, '_cloud_queue_deadline', 0.0)
                 if queue_deadline > time.time():
-                    self.log_info('云鸣潮仍在排队，按排队预计时间继续等待（剩余约 '
-                                  f'{format_wait(queue_deadline - time.time())}）')
+                    self.log_info('正在等待云游戏进入，预计还有 '
+                                  f'{format_wait(queue_deadline - time.time())}')
                     deadline = max(deadline, queue_deadline)
                     continue
                 if not self.logged_in:
@@ -2008,8 +2014,8 @@ class BaseWWTask(BaseTask):
                 break
             queue_deadline = getattr(self, '_cloud_queue_deadline', 0.0)
             if queue_deadline > time.time():
-                self.log_info('云鸣潮重连后仍需排队，按排队预计时间继续等待（剩余约 '
-                              f'{format_wait(queue_deadline - time.time())}）')
+                self.log_info('正在等待云游戏进入，预计还有 '
+                              f'{format_wait(queue_deadline - time.time())}')
                 deadline = max(deadline, queue_deadline)
                 continue
             raise WaitFailedException(self.tr('Timed out on the game login screen.'))
