@@ -1,0 +1,13 @@
+{
+  "file_name": "ok_darts",
+  "script_name": "飞镖自动对局",
+  "version": "1.0.3",
+  "author": "Ryshcyn",
+  "description": "鸣潮「飞镖台·旧伊甸」自动瞄准与完美时机投掷插件：支持 301/501/701 最优收尾路径、闭环自适应准星伺服与动态指针追踪，兼容云鸣潮与本地 PC 端（需使用金色稳定性最高飞镖，其他飞镖未测试）。",
+  "tasks": [
+    [
+      "DartsBattleTask",
+      "DartsBattleTask"
+    ]
+  ]
+}

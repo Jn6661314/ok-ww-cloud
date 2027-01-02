@@ -282,6 +282,9 @@ RELATIVE_FILES = [
     # 启停走插件管理页(configs/plugin_switches.json)。
     'ok_import/ok_cube_duel/',
     'ok_import/ok_cloud_pointer_lock/',
+    # 第三方插件随包: 「飞镖自动对局」(飞镖台·旧伊甸 自动瞄准投掷, Ryshcyn/ok-darts v1.0.3 原样收录)。
+    # 零侵入本体源码, 启停走插件管理页(configs/plugin_switches.json)。
+    'ok_import/ok_darts/',
     'src/gui/EndgamePlanTab.py',
     # 减特征设置页：界面勾选框（四层开关默认全关，改完手动重启生效）
     'src/gui/StealthLiteTab.py',
