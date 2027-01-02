@@ -627,6 +627,10 @@ def navigate_only(t, name):
     rival=ROSTER.get(name)
     if rival is None:
         raise Paused('未找到对应的寻路对象')
+    checker=getattr(t,'challenge_name',None)
+    if callable(checker) and checker():
+        # 从挑战详情启动：先退回（绝不点「开始挑战」），再打开地图重新前往。
+        leave_detail(t)
     frame=_target(t,name,rival.normal,True)
     if frame is None:
         raise Paused(f'{name} 尚未解锁，无法前往')

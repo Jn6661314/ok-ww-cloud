@@ -94,6 +94,30 @@ class TestNavigateOnlyMenu(unittest.TestCase):
             menu.navigate_only(task, '不存在的人')
         self.assertIn('未找到对应的寻路对象', str(caught.exception))
 
+    def test_starting_on_challenge_detail_leaves_first(self):
+        calls = []
+        task = SimpleNamespace(info_set=mock.Mock(), challenge_name=mock.Mock(return_value='米米'))
+        def fake_leave(t):
+            calls.append('leave')
+        def fake_target(t, name, kind, repeat):
+            calls.append('target')
+            return 'FRAME'
+        def fake_travel(t, name, frame, *, stop_at_target=False):
+            calls.append(('travel', stop_at_target))
+        with mock.patch.object(menu, 'leave_detail', side_effect=fake_leave), \
+             mock.patch.object(menu, '_target', side_effect=fake_target), \
+             mock.patch.object(menu, 'travel', side_effect=fake_travel):
+            menu.navigate_only(task, '米米')
+        self.assertEqual(calls, ['leave', 'target', ('travel', True)])
+
+    def test_starting_elsewhere_does_not_leave_detail(self):
+        task = SimpleNamespace(info_set=mock.Mock(), challenge_name=mock.Mock(return_value=''))
+        with mock.patch.object(menu, 'leave_detail') as leave, \
+             mock.patch.object(menu, '_target', return_value='FRAME'), \
+             mock.patch.object(menu, 'travel'):
+            menu.navigate_only(task, '米米')
+        leave.assert_not_called()
+
     def test_travel_forwards_stop_at_target_to_both_approach_paths(self):
         for fn in (menu.travel, menu._resume_nearby, travel.approach):
             self.assertIn('stop_at_target', inspect.signature(fn).parameters, fn.__name__)
