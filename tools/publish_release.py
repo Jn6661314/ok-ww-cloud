@@ -36,6 +36,7 @@ RELEASES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 
 # git tag -> (release 标题, 目标 commit)
 PLAN = [
+    ('v1.10.50', 'v1.10.50 · 方块对决与飞镖自动开放本地 PC 客户端 + 方块对决云鸣潮出错自动重启 + 修复云鸣潮 900p 串流下隧铠寻路认不出隧铠 + 修复「梦路的异常物件」说明弹窗卡死与云鸣潮自动登录失效（附 v1.10.49→v1.10.50 手动增量包） / Open Cube Duel and Darts auto-play to the local PC client, auto-restart the cloud browser on errors in Cube Duel, fix tunnel-suit detection on 900p cloud streams and real-machine fixes for the tutorial popup hang and cloud auto-login (manual v1.10.49→v1.10.50 delta zip)', 'HEAD'),
     ('v1.10.49', 'v1.10.49 · 命运博弈换成全自动跑图任务并新增「隧铠寻路」（默认 ≥40 米先飞再降落）+ 合入官方 ok-ww v4.0.6（自动主线任务等）+ 云鸣潮排队识别 + 随包收录《飞镖自动对局》插件 + 修复自动主线任务中文显示英文 + 光标改用真实鼠标锁 + 减特征设置去掉整软件自动重启（附 v1.10.48→v1.10.49 手动增量包） / Replace Cube Duel with a full-auto task including a tunnel-suit pathfinding option (mount and fly at ≥40 m), merge upstream ok-ww v4.0.6 (Auto Main Quest and more), recognize cloud queue estimates, bundle the Darts auto-play plugin, fix English Auto Main Quest in a Chinese UI, switch cursor hiding to native pointer lock, and drop whole-app auto restart from stealth settings (manual v1.10.48→v1.10.49 delta zip)', 'HEAD'),
     ('v1.10.48', 'v1.10.48 · 修复独立空间启动链路（旧容器接管 + Job 命名/ready 握手 + 私有桌面回退 + 受限令牌 API 补齐 + 伪装运行时 pywin32 依赖路径）+ 私有运行时镜像加速（附 v1.10.47→v1.10.48 手动增量包） / Fix Isolated Space (Vault) startup chain: stale container takeover, named Job + ready handshake, private desktop fallback, restricted-token APIs, disguised-runtime pywin32 paths, and fast private-runtime mirroring (manual v1.10.47→v1.10.48 delta zip)', 'HEAD'),
     ('v1.10.47', 'v1.10.47 · 独立空间整体打包为可启用/停用的 ok_import 插件 + 新增虚拟机模式启动（VMware/VirtualBox/Hyper-V/QEMU/自定义命令，宿主桥与 dualpc.json 自动适配 VM 网络）+ 修复点安装报 AttributeError + PC 端云鸣潮打开地址自定义（附 v1.10.46→v1.10.47 手动增量包） / Package okww-vault as an enable/disable plugin under ok_import, add a VM launch backend, fix the Install button AttributeError, and allow customizing the PC cloud Wuthering Waves URL (manual v1.10.46→v1.10.47 delta zip)', '91c67245aced66f230680d369046a3d58473b613'),
@@ -171,6 +172,11 @@ PLAN = [
 # tag -> [(本地文件, 附件显示名)]; 只在发布时上传, 同名附件已存在会先删后传(幂等)。
 # 路径相对仓库根目录, 允许 ../ 指到仓库外(成品包不放进 git)。
 ASSETS = {
+    'v1.10.50': [
+        ('F:/WorkBuddy/2026-11-22-11-14-04/_pkg/ok-ww-custom-v1.10.50-full.7z',
+         'ok-ww-custom-v1.10.50-full.7z'),
+        ('dist/update-manifest.json', 'update-manifest.json'),
+    ],
     'v1.10.49': [
         ('F:/WorkBuddy/2026-11-22-11-14-04/_pkg/ok-ww-custom-v1.10.49-full.7z',
          'ok-ww-custom-v1.10.49-full.7z'),
@@ -558,7 +564,7 @@ def incremental_section(tag, prev_tag, asset_name):
 ## 增量更新 / Incremental update
 
 - **可直接在线增量的底包 / Base versions**:
-  - **v1.10.38 及以上**：可直接在线增量到本版（v1.10.39 起被控端为独立进程、关闭 ok-ww 不再停止；v1.10.40 新增可选伪装档位，默认 `none` 保持原行为；v1.10.41 补齐随包 MIT 插件的贡献者署名与完整许可声明；v1.10.42 新增手机投屏战斗排轴提示、云鸣潮安卓UA 独立云端设备/窗口与 4C 周本详情页修复；v1.10.43 修复启动创建快捷方式与误弹右键菜单；v1.10.44 修复命运博弈误点并让自动任务期间临时使用绝对坐标避免镜头乱转；v1.10.45 新增可选「独立空间」OS 级隔离容器与官方 Cloud Android-UA 浏览器自动启动；v1.10.46 修复隐藏系统光标热生效与独立空间设置页宽高自适应；v1.10.47 独立空间打包为可启停插件、新增虚拟机模式启动、修复安装按钮报错并支持 PC 端云鸣潮打开地址自定义；v1.10.48 修复独立空间启动链路并加速私有运行时镜像；v1.10.49 命运博弈新增「隧铠寻路」、随包收录飞镖自动对局插件、修复自动主线任务中文显示与减特征设置整软件重启；换文件同盘原子替换，跨盘走复制+原子替换）。
+  - **v1.10.38 及以上**：可直接在线增量到本版（v1.10.39 起被控端为独立进程、关闭 ok-ww 不再停止；v1.10.40 新增可选伪装档位，默认 `none` 保持原行为；v1.10.41 补齐随包 MIT 插件的贡献者署名与完整许可声明；v1.10.42 新增手机投屏战斗排轴提示、云鸣潮安卓UA 独立云端设备/窗口与 4C 周本详情页修复；v1.10.43 修复启动创建快捷方式与误弹右键菜单；v1.10.44 修复命运博弈误点并让自动任务期间临时使用绝对坐标避免镜头乱转；v1.10.45 新增可选「独立空间」OS 级隔离容器与官方 Cloud Android-UA 浏览器自动启动；v1.10.46 修复隐藏系统光标热生效与独立空间设置页宽高自适应；v1.10.47 独立空间打包为可启停插件、新增虚拟机模式启动、修复安装按钮报错并支持 PC 端云鸣潮打开地址自定义；v1.10.48 修复独立空间启动链路并加速私有运行时镜像；v1.10.49 命运博弈新增「隧铠寻路」、随包收录飞镖自动对局插件、修复自动主线任务中文显示与减特征设置整软件重启；v1.10.50 方块对决与飞镖自动开放本地 PC 客户端、方块对决云鸣潮出错自动重启、修复云鸣潮 900p 串流下隧铠寻路认不出隧铠、说明弹窗卡死与云鸣潮自动登录失效；换文件同盘原子替换，跨盘走复制+原子替换）。
   - **v1.10.37**：请先在线升到 v1.10.38，或用本版完整包更新一次；不要直接套用手动增量包（只相对上一版）。
   - **v1.10.24–v1.10.36**：只有安装目录与 `%APPDATA%` 在**同一个盘**时旧更新器才能在线升到 v1.10.37+，
     再升到 v1.10.38 / 本版；跨盘旧更新器换文件会报 **WinError 17** 并回滚，请用本版完整包（或先到 v1.10.38）
