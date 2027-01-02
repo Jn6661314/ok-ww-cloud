@@ -23,6 +23,8 @@ FLIGHT_OPTION='隧铠寻路'
 FLIGHT_PRIORITY='优先使用'
 FLIGHT_SMART='仅远距/特殊地形'
 FLIGHT_OPTIONS=(FLIGHT_PRIORITY,FLIGHT_SMART)
+NAV_OPTION='指定寻路对象'
+NAV_OFF='不寻路'
 PRIORITY_FLIGHT_MIN=40
 # 城区台阶、室内、栈桥和已经单独调过路线的点位继续走地面，
 # 避免为了多飞一段反而落进障碍区。
@@ -40,6 +42,18 @@ def flight_preference(t):
     except Exception:
         value=FLIGHT_PRIORITY
     return value if value in FLIGHT_OPTIONS else FLIGHT_PRIORITY
+
+
+def nav_target(t):
+    """「指定寻路对象」选中的名字；没开或配置读不到时返回空串。"""
+    cfg=getattr(t,'config',None) or {}
+    try:
+        value=cfg.get(NAV_OPTION,NAV_OFF)
+    except Exception:
+        value=NAV_OFF
+    if value in (None,'',NAV_OFF):
+        return ''
+    return str(value)
 
 
 def priority_flight_enabled(t,*,name,marker,native,distance,flown,ground,hall_room=()):
@@ -82,7 +96,10 @@ def _race_guide(t,f):
 
 def shot(t):
     f=_frame(t)
-    if (not getattr(t,'_track_profile',False) or t.config.get('运行模式')!='自动推进'
+    cfg=getattr(t,'config',None) or {}
+    # 「指定寻路对象」只寻路的流程同样要能自动关掉说明弹窗 / 教学页。
+    if (not getattr(t,'_track_profile',False)
+            or (cfg.get('运行模式')!='自动推进' and not nav_target(t))
             or getattr(t,'_guide_request',None) and t._guide_request.is_set()):
         return f
     for _ in range(4):
@@ -500,8 +517,12 @@ def _dylan_far(t,f,marker,distance):
     return metres is not None and 390<=metres<=410 and abs(metres-distance)<=3
 
 
-def approach(t, name, *, timeout=165, from_beacon=False):
-    """Use only a verified die target or the expected gold name. No blind movement."""
+def approach(t, name, *, timeout=165, from_beacon=False, stop_at_target=False):
+    """Use only a verified die target or the expected gold name. No blind movement.
+
+    stop_at_target=True 时只负责走到对象身边：交互键（挑战）出现并经两帧确认后
+    原地停下返回 'arrived'，不按 F、不对话、不进挑战详情。
+    """
     from . import flight,hall,station
     end=time.monotonic()+timeout
     blank=0
@@ -574,6 +595,11 @@ def approach(t, name, *, timeout=165, from_beacon=False):
             t.sleep(.15)
             fresh=shot(t)
             if not see.confirm(t,fresh) and see.near_target(t,fresh,name,locate_marker(fresh),tracked_close=recent):
+                if stop_at_target:
+                    attempts.pop(name,None)
+                    t._failed_climb=None
+                    t.info_set('阶段',f'已到达{name} · 仅寻路，未发起挑战')
+                    return 'arrived'
                 t.info_set('阶段',f'与{name}交互')
                 t.executor.check_enabled()
                 t.send_key('f',down_time=.12,after_sleep=.58)
@@ -678,7 +704,7 @@ def approach(t, name, *, timeout=165, from_beacon=False):
             tag=see.npc(t,f,name)
             prompted=see.prompt(t,f)
             close=recent or (last_distance is not None and last_distance<=10)
-            if (native and name=='沉默的男人' and (from_beacon or flown) and not checked_ambush and lost>=2
+            if (not stop_at_target and native and name=='沉默的男人' and (from_beacon or flown) and not checked_ambush and lost>=2
                     and not tag and not prompted and
                     (last_distance is not None and last_distance<=35 or station.position(t,f))):
                 from . import menu

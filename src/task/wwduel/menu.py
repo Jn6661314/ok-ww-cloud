@@ -489,16 +489,15 @@ def _return_to_world(t):
     raise Paused('退出活动地图后未能回到大世界')
 
 
-def _resume_nearby(t,name):
+def _resume_nearby(t,name,*,stop_at_target=False):
     here=_return_to_world(t)
     from .cavern import outside_bar
     outside_bar(t,here,name)
     t.info_set('阶段',f'当前位置更近 · 就近寻找{name}')
-    approach(t,name,timeout=95)
-    return True
+    return approach(t,name,timeout=95,stop_at_target=stop_at_target)
 
 
-def _occupied(t,name,f):
+def _occupied(t,name,f,*,rescue=True):
     area=(.73,.885,.994,.986)
     note=see.text(t,f,area,target_height=1440)
     if '任务占用' not in note:
@@ -509,7 +508,7 @@ def _occupied(t,name,f):
     again=see.text(t,second,area,target_height=1440)
     if not m or m.detail!=name or '任务占用' not in again:
         return False
-    if name=='沉默的男人' and '打劫劫持' in note and '打劫劫持' in again:
+    if rescue and name=='沉默的男人' and '打劫劫持' in note and '打劫劫持' in again:
         from . import station
         if station.rescue(t,_return_to_world(t)):
             return True
@@ -527,10 +526,10 @@ def check_ambush(t):
     return False
 
 
-def travel(t, name, f):
+def travel(t, name, f, *, stop_at_target=False):
     go=button(t,f,(.68,.87,.98,.966),'前往')
     if not go:
-        if _occupied(t,name,f):
+        if _occupied(t,name,f,rescue=not stop_at_target):
             return
         raise Paused(f'{name} 的前往按钮不可用')
     t.click(*go.center(),down_time=.13,after_sleep=.94)
@@ -569,7 +568,7 @@ def travel(t, name, f):
                         same=button(t,retry,(.24,.58,.45,.69),'取消')
                         if same:
                             t.click(*same.center(),down_time=.14,after_sleep=1.2)
-                    _resume_nearby(t,name)
+                    _resume_nearby(t,name,stop_at_target=stop_at_target)
                     return
             attempt=near_clicks if closer else clicks
             if attempt==1:
@@ -603,7 +602,7 @@ def travel(t, name, f):
             t.info_set('阶段',f'寻找{name}')
             from .cavern import outside_bar
             outside_bar(t,f,name)
-            approach(t,name,from_beacon=True)
+            approach(t,name,from_beacon=True,stop_at_target=stop_at_target)
             return
         elif not (clicks or near_clicks) and retries<2 and time.monotonic()>=recheck:
             # A dropped cloud click can leave the selected map unchanged.
@@ -621,3 +620,15 @@ def travel(t, name, f):
         else:
             t.sleep(.5)
     raise Paused('传送超时或未进入大世界')
+
+
+def navigate_only(t, name):
+    """只自动寻路：只走到指定对象身边就停下，不对话、不进挑战详情、不发起挑战。"""
+    rival=ROSTER.get(name)
+    if rival is None:
+        raise Paused('未找到对应的寻路对象')
+    frame=_target(t,name,rival.normal,True)
+    if frame is None:
+        raise Paused(f'{name} 尚未解锁，无法前往')
+    travel(t,name,frame,stop_at_target=True)
+    t.info_set('阶段',f'已到达{name} · 仅寻路，未发起挑战')

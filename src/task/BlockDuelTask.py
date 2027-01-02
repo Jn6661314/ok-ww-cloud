@@ -26,7 +26,9 @@ from .wwduel.battle import DuelBattleBase, BattleTimeout
 from .wwduel.prep import SetupMixin
 from .wwduel.rivals import ROSTER, match_name
 from .wwduel.travel import (FLIGHT_OPTION, FLIGHT_OPTIONS, FLIGHT_PRIORITY,
-                            Paused, converse, shot)
+                            NAV_OPTION, NAV_OFF, Paused, converse, shot)
+
+NAV_OPTIONS = (NAV_OFF, *ROSTER)
 
 
 @contextmanager
@@ -53,9 +55,9 @@ class BlockDuelTask(WWOneTimeTask, SetupMixin, DuelBattleBase):
         self.init_setup()
         self.name = '方块对决·命运博弈'
         self.icon = task_icon('category-onetime')
-        self.description = ('云鸣潮 / 本地 PC 客户端，简中 16:9（≥1280×720，建议全屏或无边框窗口）。默认「自动推进」会自动寻路、按「隧铠寻路」设置使用隧铠飞行、配装、挑战、领奖并支持断点续跑；「只打牌」模式才由玩家跑图和开局。不兑换、不押注。')
+        self.description = ('云鸣潮 / 本地 PC 客户端，简中 16:9（≥1280×720，建议全屏或无边框窗口）。默认「自动推进」会自动寻路、按「隧铠寻路」设置使用隧铠飞行、配装、挑战、领奖并支持断点续跑；「只打牌」模式才由玩家跑图和开局；「指定寻路对象」只自动走到该对象身边，不对话、不发起挑战。不兑换、不押注。')
         self.default_config.update({
-            '运行模式':'自动推进', '指定对手':'自动', '指定难度':'自动',
+            '运行模式':'自动推进', '指定对手':'自动', NAV_OPTION:NAV_OFF, '指定难度':'自动',
             '目标路线':routes.FAST, '最多对局':routes.WIN_LIMIT, '新建推荐配装':True,
             FLIGHT_OPTION:FLIGHT_PRIORITY,
             self.CLOUD_RESTART_OPTION:'5',
@@ -64,6 +66,8 @@ class BlockDuelTask(WWOneTimeTask, SetupMixin, DuelBattleBase):
         })
         self.config_description.update({
             FLIGHT_OPTION:'优先使用：露天普通对手≥40米时先上隧铠直飞；仅远距/特殊地形：保留原来的长距离和高台触发条件。',
+            NAV_OPTION:'只寻路：只自动寻路到选中对象身边就停下（可含隧铠飞行），不对话、不进挑战详情、不发起挑战，也不配装/领奖；'
+                       '选「不寻路」时按「运行模式」正常执行。',
             self.CLOUD_RESTART_OPTION:'仅云鸣潮(浏览器)设备生效：出错（画面卡住、断线、识别超时）时自动重启浏览器并重新进入游戏，'
                                       '之后从断点继续方块对决。0 为关闭（出错即暂停）；1/3/5 为最多自动重启次数。'
                                       '本地 PC 客户端出错直接暂停，不会重启。',
@@ -72,6 +76,7 @@ class BlockDuelTask(WWOneTimeTask, SetupMixin, DuelBattleBase):
             '运行模式':['自动推进','只打牌','只到挑战详情','仅当前对局','识别七页地图','只核对进度'],
             '目标路线':list(routes.GOALS),
             '指定对手':['自动',*ROSTER],
+            NAV_OPTION:list(NAV_OPTIONS),
             '指定难度':['自动','简单','困难'],
             FLIGHT_OPTION:list(FLIGHT_OPTIONS),
             self.CLOUD_RESTART_OPTION:['0','1','3','5'],
@@ -107,12 +112,15 @@ class BlockDuelTask(WWOneTimeTask, SetupMixin, DuelBattleBase):
             return f'最多对局应为 1 到 {routes.WIN_LIMIT} 之间的整数'
         if key==FLIGHT_OPTION and value not in FLIGHT_OPTIONS:
             return f'隧铠寻路应为 {"/".join(FLIGHT_OPTIONS)} 之一'
+        if key==NAV_OPTION and value not in NAV_OPTIONS:
+            return f'指定寻路对象应为「{NAV_OFF}」或对手名称之一'
 
     # 云鸣潮出错后自动重启浏览器的次数（0 = 关闭）。复用 src.cloud_recovery。
     CLOUD_RESTART_OPTION = '云鸣潮出错自动重启次数'
     # 配置/前置条件/正常收尾类暂停：重启浏览器也修不好（或本就不该重跑），直接停下。
     _STOP_PAUSES = (
-        '请检查指定对手、难度和最多对局设置', '无法识别运行模式', '目标路线无法识别',
+        '请检查指定对手、难度和最多对局设置', '请检查指定寻路对象设置', '尚未解锁，无法前往',
+        '无法识别运行模式', '目标路线无法识别',
         '请在挑战详情或对局内启动', '没有可核实的待挑战目标', '该对手没有指定的挑战难度',
         '方块对决任务已在运行', '无法检查正在运行的任务', '角色标识已变更', '游玩时长已用完',
         '达到本次对局预算', '同一目标多次失败', '仍有目标无法抵达或核对装备',
@@ -308,6 +316,14 @@ class BlockDuelTask(WWOneTimeTask, SetupMixin, DuelBattleBase):
                      else '等待进入游戏超时，请手动进入游戏后重试')
 
     def _run_route(self):
+        nav = self.config.get(NAV_OPTION, NAV_OFF)
+        if nav not in ('', NAV_OFF, None):
+            # 指定寻路对象：只自动寻路，不发起挑战，也不做配装/对话/领奖等任何事情。
+            if nav not in ROSTER:
+                raise Paused('请检查指定寻路对象设置')
+            self.info_set('阶段', f'仅寻路 · 前往{nav}')
+            menu.navigate_only(self, nav)
+            return
         mode = self.config.get('运行模式','自动推进')
         if mode=='只打牌':
             from wwduel.table import play_tables
