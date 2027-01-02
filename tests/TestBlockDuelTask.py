@@ -7,6 +7,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+import numpy as np
+
 from ok.task.task import BaseTask
 from src.task import BlockDuelTask as task_module
 from src.task.BaseWWTask import BaseWWTask
@@ -211,6 +213,46 @@ class TestBrowserInteractionCompat(unittest.TestCase):
             self.assertTrue(interaction.restore_game_input())
         release.assert_called_once()
         self.assertEqual(capture.page.front, 1)
+
+
+class TestGearWaitCompat(unittest.TestCase):
+    """ok-script 新版 wait_until 不再接受 refresh_frame，Gear._wait 必须用现行签名。"""
+
+    class _Task:
+        duel_profile = 'Rover'
+        duel_match = {}
+
+        def __init__(self, labels):
+            self.labels = labels
+            self.seen = []
+
+        def wait_until(self, condition, time_out=0, pre_action=None, post_action=None,
+                       settle_time=-1, raise_if_not_found=False):
+            self.seen.append(time_out)
+            return condition()
+
+        def next_frame(self):
+            return np.zeros((90, 160, 3), dtype=np.uint8)
+
+        def ocr(self, *region, frame=None, threshold=0.5):
+            return [SimpleNamespace(name=label) for label in self.labels]
+
+    def test_wait_accepts_current_executor_operation_signature(self):
+        import inspect
+        from ok.task.task import ExecutorOperation
+        from src.task.wwduel.wardrobe import Gear
+
+        self.assertNotIn('refresh_frame', inspect.signature(ExecutorOperation.wait_until).parameters)
+        task = self._Task(['编辑'])
+        box = Gear(task)._wait((0, 0, 1, 1), '编辑', exact=True)
+        self.assertEqual(box.name, '编辑')
+        self.assertEqual(task.seen, [5])
+
+    def test_wait_reports_missing_label(self):
+        from src.task.wwduel.wardrobe import Gear, SetupError
+
+        with self.assertRaises(SetupError):
+            Gear(self._Task([]))._wait((0, 0, 1, 1), '编辑', exact=True)
 
 
 if __name__ == '__main__':

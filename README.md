@@ -1,5 +1,13 @@
 # ok-wuthering-waves 云鸣潮定制补丁
 
+## 网盘下载 / Cloud Drive Download
+
+- 夸克网盘「okww定制版」：<https://pan.quark.cn/s/af01698e3241>（公开链接、无需提取码，含全部历史版本）
+- 百度网盘「okww定制版」：<https://pan.baidu.com/s/1faot6HdV_PhcGAKEdNrohQ?pwd=9r4l>（提取码 `9r4l`，永久有效，含已上传版本）
+
+下载 `ok-ww-custom-vX.Y.Z-full.7z`（绿色包，含 Python 环境与官方当前基线全部文件），解压到任意文件夹后双击 `ok-ww.exe` 即可；
+不想用网盘也可以直接在 [GitHub Releases](https://github.com/Jn6661314/ok-ww-cloud/releases) 下载各版本附件。
+
 ![功能全景示意图](docs/images/overview.png)
 
 > 上图为原创功能示意图（非实机截图），用于概览各能力模块；实机表现请以实际运行为准。

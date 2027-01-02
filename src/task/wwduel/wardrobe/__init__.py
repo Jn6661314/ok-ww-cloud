@@ -94,7 +94,9 @@ class Gear:
         return None
 
     def _wait(self, region, text, *, exact=False):
-        box = self.task.wait_until(lambda: self._find(region, text, exact=exact), time_out=5, refresh_frame=False)
+        # 新版 ok-script 的 wait_until 不再接受 refresh_frame（它每轮自己 next_frame），
+        # 条件里的 _find -> _shot 仍会校验画面并取最新帧。
+        box = self.task.wait_until(lambda: self._find(region, text, exact=exact), time_out=5)
         if not box:
             raise SetupError(f'未找到「{text}」，配装已停止')
         return box
