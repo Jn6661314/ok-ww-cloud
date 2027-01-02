@@ -87,7 +87,7 @@ class TouchMode:
             interaction = getattr(self.task.executor, 'interaction', None)
             if interaction is None:
                 return True
-            if getattr(interaction, 'is_phone_mirror_input', False):
+            if getattr(interaction, 'is_phone_mirror_input', False) is True:
                 return True
             from ok.device.interaction_methods.adb import ADBInteraction
             return isinstance(interaction, ADBInteraction)
@@ -108,7 +108,7 @@ class TouchMode:
             interaction = getattr(self.task.executor, 'interaction', None)
             if interaction is None:
                 return False
-            if getattr(interaction, 'is_phone_mirror_input', False):
+            if getattr(interaction, 'is_phone_mirror_input', False) is True:
                 return True
             from ok.device.interaction_methods.phone_mirror import PhoneMirrorInteraction
             return isinstance(interaction, PhoneMirrorInteraction)

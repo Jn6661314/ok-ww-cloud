@@ -18,7 +18,7 @@ from src.task.process_feature import process_feature
 from src.task.redeem_codes import codes_active
 from src.task.task_icons import task_icon
 
-version = "v4.0.2"
+version = "v4.0.6"
 
 logger = Logger.get_logger(__name__)
 
@@ -769,7 +769,7 @@ config = {
     },
     'supported_resolution': {
         'ratio': '16:9',
-        'resize_to': [(2560, 1440), (1920, 1080), (1600, 900), (1280, 720)],
+        'resize_to': [(3840, 2160), (2560, 1440), (1920, 1080), (1600, 900), (1280, 720)],
         'min_size': (1280, 720)
     },
     'links': {
@@ -812,6 +812,7 @@ config = {
         # MuMu 专用入口 src/task/AndroidDailyTask.py 保留给"想显式确认设备"的用户,
         # 默认不注册, 避免任务列表里出现两个每日任务。
         ["src.task.DailyTask", "DailyTask"],
+        ["src.task.MainQuestTask", "MainQuestTask"],
         # 4.0 前瞻兑换码：仅在兑换码有效期内显示，过期后自动从菜单移除。
         *([["src.task.RedeemCodeTask", "RedeemCodeTask"]] if codes_active() else []),
         # 3.8 活动的 GalGame / 拉海洛方块已结束，与官方 v4.0.1 同步下架（任务文件一并删除）。
@@ -836,6 +837,7 @@ config = {
         ["src.task.SkipDialogTask", "AutoDialogTask"],
         ["src.task.FastTravelTask", "FastTravelTask"],
         ["src.task.MouseResetTask", "MouseResetTask"],
+        ["src.task.SquareUpTask", "SquareUpTask"],
     ], 'scene': ["src.scene.WWScene", "WWScene"],
     'update_pyappify': {
         'to_version': '1.2.3',

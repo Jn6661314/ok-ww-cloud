@@ -78,13 +78,13 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
         "能打一会儿, 然后莫名其妙自动战斗自己关了"。BaseCombatTask.combat_once
         早就有同样的 None 守卫, 触发任务这里必须同步。
         """
-        current = self.get_current_char(raise_exception=False)
+        current = self.get_current_char()
         if current is not None:
             return current
         if not self.is_adb():
             return None
         self.load_chars()
-        current = self.get_current_char(raise_exception=False)
+        current = self.get_current_char()
         if current is None:
             self.log_debug('auto combat: current char still unavailable, retry next tick')
         return current
@@ -117,7 +117,7 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
                     # AutoCombatTask 有独立 while 循环，不走
                     # BaseCombatTask.combat_once()，所以刷本链路里的大招兜底
                     # 在自动战斗中从来没执行过。这里补上同一个链路。
-                    if getattr(getattr(self, 'touch', None), 'is_phone_mirror', False):
+                    if getattr(getattr(self, 'touch', None), 'is_phone_mirror', False) is True:
                         # 按 R 不阻塞；每帧只在真进动画时才暂停。
                         if self.phone_mirror_wait_liberation_end():
                             continue
@@ -136,6 +136,8 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
                         self.sleep(0.1)
                         continue
                     current_char.perform()
+                except TaskDisabledException:
+                    raise
                 except CharDeadException:
                     self.log_error(self.tr('Characters dead'), notify=True)
                     break
@@ -148,6 +150,8 @@ class AutoCombatTask(BaseCombatTask, TriggerTask):
                     return False
         except NotInCombatException as e:
             logger.info(f'auto_combat_task_out_of_combat {int(time.time() - combat_start)} {e}')
+        except TaskDisabledException:
+            raise
         except Exception as e:  # noqa: BLE001
             logger.exception(f'auto_combat_task_failed: {e}')
             self.reset_auto_combat('auto combat failed')

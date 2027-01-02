@@ -1,4 +1,5 @@
 import os
+import sys
 import tempfile
 import time
 import unittest
@@ -37,6 +38,7 @@ class ExampleTask:
     __module__ = 'src.task.ExampleTask'
 
     def __init__(self):
+        self.ensure_device_capabilities = Mock(return_value=None)
         self.name = '📅 Example Task'
         self.description = 'Example description'
         self.default_config = {'Count': 1, 'Items': ['base'], 'New Feature': True}
@@ -146,6 +148,7 @@ class TestMultiAccountMode(unittest.TestCase):
 
 
 class TestMultiAccountConfig(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == 'win32', 'PostMessage requires Windows')
     def test_login_click_moves_real_cursor_before_background_button_message(self):
         import win32con
 
@@ -173,6 +176,7 @@ class TestMultiAccountConfig(unittest.TestCase):
         self.assertEqual(delivered, [(1579, 892)])
         runner.sleep.assert_any_call(0.2)
 
+    @unittest.skipUnless(sys.platform == 'win32', 'PostMessage requires Windows')
     def test_background_click_outside_login_does_not_move_real_cursor(self):
         interaction = PostMessageInteraction(SimpleNamespace(), fake_hwnd_window())
         interaction.click = Mock()
@@ -184,6 +188,7 @@ class TestMultiAccountConfig(unittest.TestCase):
         move.assert_not_called()
         interaction.click.assert_called_once()
 
+    @unittest.skipUnless(sys.platform == 'win32', 'PostMessage requires Windows')
     def test_login_relative_fallback_uses_converted_desktop_coordinates(self):
         capture = SimpleNamespace(get_abs_cords=lambda x, y: (x + 300, y + 100))
         interaction = PostMessageInteraction(capture, fake_hwnd_window())

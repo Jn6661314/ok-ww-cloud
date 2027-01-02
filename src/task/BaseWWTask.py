@@ -9,13 +9,14 @@ from typing import List
 import numpy as np
 
 from ok import BaseTask, Logger, find_boxes_by_name, og, find_color_rectangles, mask_white, Box
-from ok import CannotFindException, TaskDisabledException
+from ok import CannotFindException, TaskDisabledException, WaitFailedException
 from ok.core.events import communicate
 from ok import safe_get
 from ok.task.exceptions import WaitFailedException
 import cv2
 
 from src.Labels import Labels
+from src.cloud_queue import format_wait, parse_cloud_queue_texts, queue_timeout_seconds
 from src.challenge_entry import ensure_team_page, team_page_visible
 from src.game_launcher import wait_for_update_restart
 from src.scene.WWScene import WWScene
@@ -108,6 +109,9 @@ CLOUD_START_COOLDOWN = 60
 # Graded cooldown (seconds): the first "开始游戏" click often does not register,
 # so retry quickly a couple of times, then back off to avoid restarting the queue.
 CLOUD_START_COOLDOWNS = (0, 8, 30, CLOUD_START_COOLDOWN)
+# 云鸣潮网页排队界面识别: 按页面上的预计等待时间放宽等待预算, 最长 4 小时。
+CLOUD_QUEUE_MAX_WAIT = 4 * 3600
+CLOUD_QUEUE_LOG_INTERVAL = 60
 # 「传送」按钮的两套判据:
 #   1) PC 模板 —— fast_travel_custom(地图上的黑色圆点) / gray_teleport(灰色传送点)
 #      / remove_custom。点开"残像聚落"后地图上出现灰色传送点时走这一套。
@@ -357,6 +361,13 @@ class BaseWWTask(BaseTask):
         # 安卓触屏/PC/云 语义操作统一入口(返回与打开菜单在触屏是同一个按钮)
         self.touch = TouchMode(self)
 
+    def is_browser(self):
+        # 上游官方单测会用 __new__ 构造轻量 task（没有 _executor），不要把缺属性抛出去。
+        try:
+            return bool(super().is_browser())
+        except (AttributeError, TypeError):
+            return False
+
     def is_adb(self):
         """是否为安卓端设备。
 
@@ -376,9 +387,11 @@ class BaseWWTask(BaseTask):
         # 投屏模式下 preferred 可能还指着上一次选的设备, 或干脆被刷新流程清掉。
         # 此时不能退回 PC 路径 —— 否则「MuMu 安卓 Config」的手动编队完全不生效,
         # 又去用 PC 的 char_N_text 徽章模板乱认(画面里根本没有那些徽章)。
+        if not isinstance(device, dict):
+            device = None
         if manager is not None and (
-                getattr(manager, 'phone_mirror_engine_mode', False)
-                or getattr(manager, 'phone_mirror_mode', False)):
+                getattr(manager, 'phone_mirror_engine_mode', False) is True
+                or getattr(manager, 'phone_mirror_mode', False) is True):
             if device is None or device.get('phone_mirror') or device.get('device') == 'windows':
                 return True
         if not device:
@@ -1264,24 +1277,29 @@ class BaseWWTask(BaseTask):
         return False
 
     def handle_claim_button(self):
-        """关掉误触出来的「领取奖励 / 消耗结晶波片」双按钮弹窗 (#1992 ESC 失误判断)。
-
-        按 F 时画面若停在奖励界面会弹领取确认窗。以前只按一次 ESC 就当关掉了;
-        云游戏丢键时 ESC 没生效, 弹窗一路挂着, 后面全被打断。现在按完 ESC
-        复查一遍: 还挂着就再按, 最多 2 次, 仍关不掉就记警告。
-        """
         if not self.wait_until(self.has_claim, raise_if_not_found=False, time_out=1.5):
             return False
         self.sleep(0.5)
+        closed = False
         for attempt in range(2):
+            if attempt:
+                self.sleep(0.3)
+                self.next_frame()
+                if not self.has_claim():
+                    closed = True
+                    break
             self.send_key('esc')
             self.sleep(0.5)
+            self.next_frame()
             if not self.has_claim():
-                logger.info('handle_claim_button found a claim reward, esc closed it')
-                return True
-            logger.info(f'handle_claim_button: esc 之后领取弹窗还在, 再按一次 ({attempt + 1}/2)')
-            self.sleep(0.3)
-        logger.warning('handle_claim_button: 领取弹窗 ESC 两次仍未关掉')
+                closed = True
+                break
+            logger.info(f'handle_claim_button: claim dialog still visible after ESC ({attempt + 1}/2)')
+        if closed:
+            logger.info('handle_claim_button closed a claim reward dialog')
+        else:
+            logger.warning('handle_claim_button: claim dialog still visible after two ESC presses')
+        # True means a claim dialog was encountered; pick_echo uses False to classify the pickup.
         return True
 
     def has_claim_stamina(self):
@@ -1599,6 +1617,9 @@ class BaseWWTask(BaseTask):
                 return self.walk_to_treasure(send_f=send_f, raise_if_not_found=False)
             self.log_warning(self.tr('walk_to_treasure: 无战斗也无宝箱, 交回上层处理'))
             return
+
+        if not found and not self.is_adb():
+            raise WaitFailedException(self.tr('can not walk to treasure!'))
         if send_f:
             self.walk_until_f(time_out=2, backward_time=0, raise_if_not_found=raise_if_not_found)
         self.sleep(1)
@@ -1785,6 +1806,73 @@ class BaseWWTask(BaseTask):
         self.click(cancel, after_sleep=2)
         return cancel
 
+    def _reset_cloud_queue_watch(self):
+        """开始一段新的云游戏等待前，清掉上一轮的排队识别状态。"""
+        self._cloud_queue_active = False
+        self._cloud_queue_last_seen = 0.0
+        self._cloud_queue_first_seen = 0.0
+        self._cloud_queue_deadline = 0.0
+        self._cloud_queue_last_log = 0.0
+        self._cloud_queue_last_signature = None
+
+    def _is_cloud_game_device(self):
+        """当前是不是云鸣潮：PC 云游戏浏览器，或仓库的「云·鸣潮 安卓UA」浏览器窗口。"""
+        try:
+            if self.is_browser():
+                return True
+        except Exception:
+            pass
+        try:
+            manager = self._executor.device_manager
+            if getattr(manager, 'phone_mirror_cloud', False) is True:
+                return True
+            device = manager.get_preferred_device()
+            return isinstance(device, dict) and device.get('imei') == 'pc_phone_mirror_cloud'
+        except Exception:
+            return False
+
+    def _note_cloud_queue(self, texts):
+        """识别云鸣潮网页排队界面并更新等待预算。
+
+        返回 ``CloudQueueState`` 表示当前在排队；没识别到返回 None。
+        只对浏览器云游戏生效，PC/安卓分支不做额外解析。
+        """
+        if not self._is_cloud_game_device():
+            return None
+        state = parse_cloud_queue_texts(texts)
+        if not state.active:
+            return None
+        now = time.time()
+        if not getattr(self, '_cloud_queue_active', False):
+            self._cloud_queue_first_seen = now
+        self._cloud_queue_active = True
+        self._cloud_queue_last_seen = now
+        if state.wait_seconds is not None:
+            budget = queue_timeout_seconds(
+                state.wait_seconds, default_timeout=0, max_wait=CLOUD_QUEUE_MAX_WAIT)
+            deadline = now + budget
+            # 页面上的预计等待时间可能停留不动；用首次识别时间兜底，避免无限刷新。
+            cap = getattr(self, '_cloud_queue_first_seen', now) + CLOUD_QUEUE_MAX_WAIT
+            deadline = min(deadline, cap)
+            self._cloud_queue_deadline = max(getattr(self, '_cloud_queue_deadline', 0.0), deadline)
+
+        status = f'云鸣潮排队中 · 预计等待 {state.wait_text}'
+        if state.people_ahead is not None:
+            status += f' · 前方 {state.people_ahead} 人'
+        try:
+            self.info_set('current task', status)
+        except Exception:
+            pass
+        signature = (state.wait_seconds, state.people_ahead)
+        now_mono = time.monotonic()
+        last_signature = getattr(self, '_cloud_queue_last_signature', None)
+        if (last_signature is None
+                or now_mono - getattr(self, '_cloud_queue_last_log', 0.0) >= CLOUD_QUEUE_LOG_INTERVAL):
+            logger.info(status)
+            self._cloud_queue_last_log = now_mono
+            self._cloud_queue_last_signature = signature
+        return state
+
     def ensure_main(self, esc=True, time_out=30):
         # 云游戏兼容模式: 判不到大世界时不再自动按 ESC。云端 back 是 Playwright
         # 的 Escape, 识别框偏移时会每 2 秒按一次、连按 10 分钟卡死; 关掉后交给
@@ -1799,19 +1887,31 @@ class BaseWWTask(BaseTask):
         self.info_set('current task', f'wait main esc={esc}')
         self.login_screen_visible = False
         self._update_hwnd = None
+        if hasattr(self, '_reset_cloud_queue_watch'):
+            self._reset_cloud_queue_watch()
         if not self.logged_in:
             time_out = LOGIN_TIMEOUT
+        deadline = time.time() + max(0.0, float(time_out))
         # Finish each wait on an update frame so the framework never reports a
         # timeout during an update. Once progress disappears, login has its full budget.
         while True:
             self._update_seen = False
+            remaining = max(0.1, deadline - time.time())
             if not self.wait_until(lambda: self.is_main(esc=esc) or self._update_seen,
-                                   time_out=time_out, raise_if_not_found=False):
+                                   time_out=remaining, raise_if_not_found=False):
+                queue_deadline = getattr(self, '_cloud_queue_deadline', 0.0)
+                if queue_deadline > time.time():
+                    self.log_info('云鸣潮仍在排队，按排队预计时间继续等待（剩余约 '
+                                  f'{format_wait(queue_deadline - time.time())}）')
+                    deadline = max(deadline, queue_deadline)
+                    continue
                 if not self.logged_in:
                     _login_timeout(self, self.login_screen_visible)
                 raise Exception(self.tr('Please start in game world and in team!'))
             if not self._update_seen:
                 break
+            # 更新画面结束/切换后，恢复原来的完整等待预算。
+            deadline = max(deadline, time.time() + max(0.0, float(time_out)))
         self.sleep(0.5)
         self.info_set('current task', f'in main esc={esc}')
 
@@ -1899,8 +1999,20 @@ class BaseWWTask(BaseTask):
         self.click(exit_game[0], after_sleep=3)
         self.logged_in = False
         # wait_login 在云游戏首页点击"进入游戏", 进游戏后处理登录/月卡, 回到大世界后返回 True
-        self.wait_until(self.wait_login, time_out=CLOUD_RELOGIN_TIMEOUT, raise_if_not_found=True,
-                        settle_time=1)
+        self._reset_cloud_queue_watch()
+        deadline = time.time() + CLOUD_RELOGIN_TIMEOUT
+        while True:
+            remaining = max(0.1, deadline - time.time())
+            if self.wait_until(self.wait_login, time_out=remaining, raise_if_not_found=False,
+                               settle_time=1):
+                break
+            queue_deadline = getattr(self, '_cloud_queue_deadline', 0.0)
+            if queue_deadline > time.time():
+                self.log_info('云鸣潮重连后仍需排队，按排队预计时间继续等待（剩余约 '
+                              f'{format_wait(queue_deadline - time.time())}）')
+                deadline = max(deadline, queue_deadline)
+                continue
+            raise WaitFailedException(self.tr('Timed out on the game login screen.'))
         return True
 
     def handle_android_disconnect(self):
@@ -1970,6 +2082,7 @@ class BaseWWTask(BaseTask):
         if not self.logged_in:
             if self.in_team_and_world():
                 self.logged_in = True
+                self._cloud_queue_active = False
                 return True
             self.handle_monthly_card()
             if login_close := self.find_one('login_close', horizontal_variance=0.15, vertical_variance=0.1):
@@ -1977,6 +2090,11 @@ class BaseWWTask(BaseTask):
                 self.log_info(self.tr('Close the notice!'))
                 return False
             texts = self.ocr(log=self.debug)
+            if queue := self._note_cloud_queue(texts):
+                # 排队页面背景里可能还留着「进入游戏」按钮，不能继续点，否则会
+                # 反复重排/重置队列；每 3 秒重读一次页面上的预计等待时间即可。
+                self.sleep(3)
+                return False
 
             if self.find_boxes(texts, match=UPDATE_RESTART):
                 self.login_screen_visible = True
@@ -2984,6 +3102,11 @@ class BaseWWTask(BaseTask):
             return first
         return str(index + 1)
 
+    @property
+    def mac_foreground(self):
+        manager = getattr(getattr(self, 'executor', None), 'device_manager', None)
+        return getattr(manager, 'macos_capture_area', None) == 'fullscreen'
+
     def in_team(self):
         # 安卓端(ADB/模拟器)队伍栏是圆形头像, 没有 PC 端的 1/2/3 数字徽章,
         # char_N_text 模板永远匹配不上(实测置信度仅 0.11~0.15), 会让
@@ -2996,12 +3119,13 @@ class BaseWWTask(BaseTask):
         if self.is_adb() or getattr(getattr(self, 'touch', None), 'is_phone_mirror', False):
             return self.in_team_android()
 
+        options = {'horizontal_variance': 0.005} if getattr(self, 'mac_foreground', False) else {}
         c1 = self.find_one('char_1_text',
-                           threshold=0.8)
+                           threshold=0.8, **options)
         c2 = self.find_one('char_2_text',
-                           threshold=0.8)
+                           threshold=0.8, **options)
         c3 = self.find_one('char_3_text',
-                           threshold=0.8)
+                           threshold=0.8, **options)
         arr = [c1, c2, c3]
         # logger.debug(f'in_team check {arr}')
         current = -1
@@ -3420,6 +3544,8 @@ class BaseWWTask(BaseTask):
 
     @property
     def game_lang(self):
+        if getattr(self, 'mac_foreground', False):
+            return getattr(self.executor, 'verified_game_language', 'unknown_lang')
         if '鸣潮' in self.hwnd_title or self.is_browser():
             return 'zh_CN'
         elif 'Wuthering' in self.hwnd_title:

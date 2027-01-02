@@ -141,6 +141,8 @@ RELATIVE_FILES = [
     # 截图一律不落盘：保留实时预览/画框，但不往 screenshots/ 写文件
     # 云鸣潮：每个账号一个浏览器 profile（纯 okww 侧目录切换，不改框架）
     'src/cloud_browser.py',
+    # 云鸣潮网页排队界面识别（预计等待时间/前方人数，按排队时间放宽等待预算）
+    'src/cloud_queue.py',
     'src/cloud_recovery.py',
     # 云游戏兼容模式(opt-in, 默认关闭): ESC 刹车 + 不自动按 ESC + 放宽 16:9;
     # 并提供云游戏分辨率选择(写回 browser.resolution)。
@@ -350,6 +352,38 @@ RELATIVE_FILES = [
     # stealth.json 不入清单: 它含首次 prepare 生成的 seed, 由 working 持久化, 避免每次 restore 换身份。
     'stealthfw/',
     'stealth_main.py',
+    # ---- 官方 v4.0.6 合入（基线 v4.0.2 → v4.0.6 / master 2916e79d）----
+    # 主线自动任务（MainQuestTask + quest_*）、命运博弈活动（SquareUpTask + square_up/）、
+    # 以及官方这一批修过的公共任务模块（登录、冥歌海墟、Boss 选择、引导目标）。
+    'src/task/AutoLoginTask.py',
+    'src/task/TacetTask.py',
+    'src/task/boss_picker.py',
+    'src/task/guide_targets.py',
+    'src/task/MainQuestTask.py',
+    'src/task/SquareUpTask.py',
+    'src/task/quest_bright_skip.py',
+    'src/task/quest_clearance.py',
+    'src/task/quest_combat.py',
+    'src/task/quest_corridor.py',
+    'src/task/quest_dialogue.py',
+    'src/task/quest_diary.py',
+    'src/task/quest_documents.py',
+    'src/task/quest_enemy.py',
+    'src/task/quest_escort.py',
+    'src/task/quest_exploration.py',
+    'src/task/quest_follow.py',
+    'src/task/quest_form.py',
+    'src/task/quest_handover.py',
+    'src/task/quest_hud.py',
+    'src/task/quest_minimap.py',
+    'src/task/quest_navigation.py',
+    'src/task/quest_obstacle.py',
+    'src/task/quest_playback.py',
+    'src/task/quest_stars.py',
+    'src/task/quest_story.py',
+    'src/task/quest_targets.py',
+    'src/task/quest_trial.py',
+    'src/task/square_up/',
 ]
 
 

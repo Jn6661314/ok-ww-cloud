@@ -914,8 +914,8 @@ msgid "Merge Discarded Echoes"
 msgstr "Fusionar ecos descartados"
 
 msgid ""
-"Must have 1000 discarded Echo to Run, Merge discarded Echoes in full batches"
-" of 100."
+"Must have 1000 discarded Echo to Run, Merge discarded Echoes in full "
+"batches of 100."
 msgstr ""
 "Debe haber 1000 ecos descartados para ejecutarse. Fusiona ecos descartados "
 "en lotes completos de 100."
@@ -933,9 +933,7 @@ msgid "Check Discarded Echo"
 msgstr "Comprobar ecos descartados"
 
 msgid "After daily tasks, check for 1000 discarded Echoes and merge them."
-msgstr ""
-"Después de las tareas diarias, comprueba si hay 1000 ecos descartados y "
-"fusiónalos."
+msgstr "Después de las tareas diarias, comprueba si hay 1000 ecos descartados y fusiónalos."
 
 msgid "Teleport and Farm 4C Echo"
 msgstr "Teletransportarse y farmear eco de coste 4"
@@ -946,34 +944,20 @@ msgstr "Fusionar ecos si hay más de 1000 descartados"
 msgid "Additional Tasks to Run After Daily Task"
 msgstr "Tareas adicionales para ejecutar después de la tarea diaria"
 
-msgid ""
-"Nightmare Nest runs after stamina farming. If Tacet Suppression yielded "
-"rewards, daily rewards are claimed before Nightmare Nest."
-msgstr ""
-"El Nido de pesadilla se hace después de gastar energía. Si se obtuvieron "
-"recompensas en Supresión Tácita, se reclaman las recompensas diarias antes "
-"de entrar al Nido de pesadilla."
+msgid "Nightmare Nest runs after stamina farming. If Tacet Suppression yielded rewards, daily rewards are claimed before Nightmare Nest."
+msgstr "El Nido de pesadilla se hace después de gastar energía. Si se obtuvieron recompensas en Supresión Tácita, se reclaman las recompensas diarias antes de entrar al Nido de pesadilla."
 
-msgid ""
-"Teleport and Farm 4C Echo requires \"Teleport to Boss\" to be enabled in "
-"Farm Echo Task."
-msgstr ""
-"Teletransportarse y farmear eco de coste 4 requiere activar "
-"\"Teletransportarse al jefe\" en la tarea de farmeo de ecos."
+msgid "Teleport and Farm 4C Echo requires \"Teleport to Boss\" to be enabled in Farm Echo Task."
+msgstr "Teletransportarse y farmear eco de coste 4 requiere activar \"Teletransportarse al jefe\" en la tarea de farmeo de ecos."
 
-msgid ""
-"Auto Farm all Nightmare Nest requires at least one \"Which to Farm\" option."
-msgstr ""
-"Farmear automáticamente todos los nidos de pesadilla requiere seleccionar al"
-" menos una opción en \"Qué farmear\"."
+msgid "Auto Farm all Nightmare Nest requires at least one \"Which to Farm\" option."
+msgstr "Farmear automáticamente todos los nidos de pesadilla requiere seleccionar al menos una opción en \"Qué farmear\"."
 
 msgid "Daily Task Completed"
 msgstr "Tarea diaria completada"
 
 msgid "Daily task completed, start teleport to farm 4C echo"
-msgstr ""
-"Tarea diaria completada; iniciando teletransporte para farmear ecos de coste"
-" 4"
+msgstr "Tarea diaria completada; iniciando teletransporte para farmear ecos de coste 4"
 
 msgid "can't find dialog right button"
 msgstr "No se puede encontrar el botón derecho del diálogo"
@@ -991,9 +975,7 @@ msgid "🌸 Auto Pick"
 msgstr "🌸 Recolección automática"
 
 msgid "🎛️ 批量修改声骸主属性(仅支持简中游戏语言)"
-msgstr ""
-"🎛️ Modificar atributos principales de Ecos por lotes (solo chino "
-"simplificado)"
+msgstr "🎛️ Modificar atributos principales de Ecos por lotes (solo chino simplificado)"
 
 msgid "📅 Daily Task"
 msgstr "📅 Tarea diaria"
@@ -1002,9 +984,7 @@ msgid "🩺 Diagnosis"
 msgstr "🩺 Diagnóstico"
 
 msgid "⬆️ 批量强化声骸(游戏与okww语言必须为简体/繁体中文)"
-msgstr ""
-"⬆️ Mejorar Ecos por lotes (el juego y okww deben usar chino "
-"simplificado/tradicional)"
+msgstr "⬆️ Mejorar Ecos por lotes (el juego y okww deben usar chino simplificado/tradicional)"
 
 msgid "🌀 Farm 4C Echo in Dungeon/World"
 msgstr "🌀 Farmear Eco 4C en mazmorra/mundo"
@@ -1046,21 +1026,13 @@ msgid "🌊 Tacet Suppression"
 msgstr "🌊 Supresión Tacet"
 
 msgid "点击B进入背包, 在过滤器中选择需要修改主属性的声骸, 并按照等级从0排序后开始."
-msgstr ""
-"Pulsa B para abrir la mochila, selecciona en el filtro los Ecos cuyo "
-"atributo principal quieras modificar y ordénalos por nivel desde 0 antes de "
-"comenzar."
+msgstr "Pulsa B para abrir la mochila, selecciona en el filtro los Ecos cuyo atributo principal quieras modificar y ordénalos por nivel desde 0 antes de comenzar."
 
 msgid "点击B进入背包, 在过滤器中选择需要强化的声骸, 并按照等级从0排序后开始."
-msgstr ""
-"Pulsa B para abrir la mochila, selecciona en el filtro los Ecos que quieras "
-"mejorar y ordénalos por nivel desde 0 antes de comenzar."
+msgstr "Pulsa B para abrir la mochila, selecciona en el filtro los Ecos que quieras mejorar y ordénalos por nivel desde 0 antes de comenzar."
 
 msgid "游戏与okww语言必须为简体/繁体中文,必须16:9分辨率,使用1600x900以上分辨率, 勾选需要的, 没勾的都会自动合成"
-msgstr ""
-"El juego y okww deben estar en chino simplificado/tradicional; se requiere "
-"una resolución 16:9 de al menos 1600x900. Marca lo que quieras conservar; lo"
-" no marcado se fusionará automáticamente."
+msgstr "El juego y okww deben estar en chino simplificado/tradicional; se requiere una resolución 16:9 de al menos 1600x900. Marca lo que quieras conservar; lo no marcado se fusionará automáticamente."
 
 msgid "Switch to Healer before and after Combat"
 msgstr "Cambiar al sanador antes y después del combate"
@@ -1095,12 +1067,8 @@ msgstr "Jingran"
 msgid "Multi Account Config Task"
 msgstr "Tarea de configuración multicuenta"
 
-msgid ""
-"Log in to accounts in card order and run tasks with independent "
-"configurations"
-msgstr ""
-"Inicia sesión en el orden de las tarjetas y ejecuta tareas con "
-"configuraciones independientes"
+msgid "Log in to accounts in card order and run tasks with independent configurations"
+msgstr "Inicia sesión en el orden de las tarjetas y ejecuta tareas con configuraciones independientes"
 
 msgid "Special Nightmare"
 msgstr "Pesadilla especial"
@@ -1108,10 +1076,9 @@ msgstr "Pesadilla especial"
 msgid "Which Special Nightmare to Teleport"
 msgstr "Pesadilla especial a la que teletransportar"
 
+
 msgid "Failed to read game assets quality config. Starting with HD assets."
-msgstr ""
-"No se pudo leer la configuración de calidad de los recursos del juego. Se "
-"iniciará con recursos HD."
+msgstr "No se pudo leer la configuración de calidad de los recursos del juego. Se iniciará con recursos HD."
 
 msgid "Roccia C6"
 msgstr "Roccia C6 (DPS principal)"
@@ -1778,7 +1745,8 @@ msgstr "Multicuenta"
 
 #: src/task/DailyTask.py src/task/FarmEchoTask.py src/task/ForgeryTask.py
 #: src/task/GardenTask.py src/task/NightmareNestTask.py
-#: src/task/SimulationTask.py src/task/TacetTask.py
+#: src/task/SimulationTask.py
+#: src/task/TacetTask.py
 msgid "Daily Activities"
 msgstr "Actividades diarias"
 
@@ -1787,23 +1755,13 @@ msgid "Cultivation Resource Farm"
 msgstr "Farmeo de recursos de mejora"
 
 #: src/task/CultivationTask.py
-msgid ""
-"Farm Ascension and Skill Materials for the selected Guidebook cultivation "
-"target. Skill Materials allow 3 reward claims per week. Simplified Chinese, "
-"16:9. Uses current Waveplates only."
-msgstr ""
-"Farmea materiales de ascensión y de mejora de habilidades según el objetivo "
-"de mejora seleccionado en la Guía de Solaris. Los materiales de mejora de "
-"habilidades permiten 3 recompensas por semana. Compatible con chino "
-"simplificado y 16:9. Solo utiliza las placas de onda actuales."
-
+msgid "Farm Ascension and Skill Materials for the selected Guidebook cultivation target. Skill Materials allow 3 reward claims per week. Simplified Chinese, 16:9. Uses current Waveplates only."
+msgstr "Farmea materiales de ascensión y de mejora de habilidades según el objetivo de mejora seleccionado en la Guía de Solaris. Los materiales de mejora de habilidades permiten 3 recompensas por semana. Compatible con chino simplificado y 16:9. Solo utiliza las placas de onda actuales."
 #: src/task/CultivationTask.py
 msgid "Ascension Materials"
 msgstr "Materiales de ascensión"
-
 msgid "Skill Materials"
 msgstr "Materiales de mejora de habilidades"
-
 msgid "Per-account Configuration"
 msgstr "Configuración por cuenta"
 
@@ -1829,23 +1787,15 @@ msgstr ""
 
 #: src/task/CultivationTask.py
 msgid "Combat exceeded {seconds} seconds. Stopped. Check the team and retry."
-msgstr ""
-"Combate superior a {seconds} segundos. Detenido. Revisa el equipo y vuelve a"
-" intentarlo."
+msgstr "Combate superior a {seconds} segundos. Detenido. Revisa el equipo y vuelve a intentarlo."
 
 #: src/task/CultivationTask.py
 msgid "Failed to read {label}. Stopped. Check the game screen and retry."
-msgstr ""
-"No se pudo leer {label}. Detenido. Revisa la pantalla del juego y vuelve a "
-"intentarlo."
+msgstr "No se pudo leer {label}. Detenido. Revisa la pantalla del juego y vuelve a intentarlo."
 
 #: src/task/CultivationTask.py
-msgid ""
-"Cultivation target page did not open. Select a cultivation target in the "
-"Guidebook."
-msgstr ""
-"No se abrió la página de objetivos de cultivo. Selecciona un objetivo de "
-"cultivo en la Guía de Solaris."
+msgid "Cultivation target page did not open. Select a cultivation target in the Guidebook."
+msgstr "No se abrió la página de objetivos de cultivo. Selecciona un objetivo de cultivo en la Guía de Solaris."
 
 #: src/task/CultivationTask.py
 msgid "Current Waveplates"
@@ -1861,29 +1811,19 @@ msgstr "Cantidades de {material}"
 
 #: src/task/CultivationTask.py
 msgid "{material} quantities changed. Stopped. Run the task again."
-msgstr ""
-"Las cantidades de {material} cambiaron. Detenido. Vuelve a ejecutar la "
-"tarea."
+msgstr "Las cantidades de {material} cambiaron. Detenido. Vuelve a ejecutar la tarea."
 
 #: src/task/CultivationTask.py
-msgid ""
-"Weekly claims left for Skill Materials not recognized. Stopped. Check the "
-"cultivation target."
-msgstr ""
-"No se reconocieron las recompensas semanales restantes de Materiales de "
-"mejora de habilidades. Detenido. Revisa el objetivo de cultivo."
+msgid "Weekly claims left for Skill Materials not recognized. Stopped. Check the cultivation target."
+msgstr "No se reconocieron las recompensas semanales restantes de Materiales de mejora de habilidades. Detenido. Revisa el objetivo de cultivo."
 
 #: src/task/CultivationTask.py
 msgid "Material details"
 msgstr "Detalles del material de cultivo"
 
 #: src/task/CultivationTask.py
-msgid ""
-"Material inventory does not match the cultivation page. Stopped. Check the "
-"cultivation target."
-msgstr ""
-"El inventario de materiales no coincide con la página de cultivo. Detenido. "
-"Revisa el objetivo de cultivo."
+msgid "Material inventory does not match the cultivation page. Stopped. Check the cultivation target."
+msgstr "El inventario de materiales no coincide con la página de cultivo. Detenido. Revisa el objetivo de cultivo."
 
 #: src/task/CultivationTask.py
 msgid "Met"
@@ -1911,8 +1851,7 @@ msgstr "Falta la fila de {material}. Detenido. Revisa el objetivo de cultivo."
 
 #: src/task/CultivationTask.py
 msgid "Team page did not open. Stopped. Check the selected challenge."
-msgstr ""
-"No se abrió la pantalla de equipo. Detenido. Revisa el desafío seleccionado."
+msgstr "No se abrió la pantalla de equipo. Detenido. Revisa el desafío seleccionado."
 
 #: src/task/CultivationTask.py
 msgid "Echo pickup incomplete, continuing to claim materials: {error}"
@@ -1920,79 +1859,51 @@ msgstr "Recogida de ecos incompleta, se sigue reclamando materiales: {error}"
 
 #: src/task/CultivationTask.py
 msgid "Claim costs {cost} Waveplates, expected {expected}. Stopped."
-msgstr ""
-"La reclamación cuesta {cost} placas de onda, se esperaban {expected}. "
-"Detenido."
+msgstr "La reclamación cuesta {cost} placas de onda, se esperaban {expected}. Detenido."
 
 #: src/task/CultivationTask.py
 msgid "Reward chest not found. Stopped. Make sure the battle has ended."
-msgstr ""
-"No se encontró el cofre de recompensa. Detenido. Asegúrate de que el combate"
-" haya terminado."
+msgstr "No se encontró el cofre de recompensa. Detenido. Asegúrate de que el combate haya terminado."
 
 #: src/task/CultivationTask.py
 msgid "Claim dialog did not open. Stopped. Check the reward chest."
-msgstr ""
-"No se abrió el cuadro de confirmación de reclamación. Detenido. Revisa el "
-"cofre de recompensa."
+msgstr "No se abrió el cuadro de confirmación de reclamación. Detenido. Revisa el cofre de recompensa."
 
 #: src/task/CultivationTask.py
 msgid "Waveplates below {cost}. Claim cancelled."
 msgstr "Placas de onda por debajo de {cost}. Reclamación cancelada."
 
 #: src/task/CultivationTask.py
-msgid ""
-"Claim result not confirmed. Stopped. Check the rewards before running again."
-msgstr ""
-"No se confirmó el resultado de la reclamación. Detenido. Revisa las "
-"recompensas antes de volver a ejecutar."
+msgid "Claim result not confirmed. Stopped. Check the rewards before running again."
+msgstr "No se confirmó el resultado de la reclamación. Detenido. Revisa las recompensas antes de volver a ejecutar."
 
 #: src/task/CultivationTask.py
-msgid ""
-"Unexpected cultivation material count. Stopped. Check the cultivation "
-"target."
-msgstr ""
-"Cantidad anómala de materiales de cultivo. Detenido. Revisa el objetivo de "
-"cultivo."
+msgid "Unexpected cultivation material count. Stopped. Check the cultivation target."
+msgstr "Cantidad anómala de materiales de cultivo. Detenido. Revisa el objetivo de cultivo."
 
 #: src/task/CultivationTask.py
 msgid "Rewards not recognized. Stopped. Check the reward screen."
-msgstr ""
-"No se reconocieron las recompensas de liquidación. Detenido. Revisa la "
-"pantalla de recompensas."
+msgstr "No se reconocieron las recompensas de liquidación. Detenido. Revisa la pantalla de recompensas."
 
 #: src/task/CultivationTask.py
 msgid "Reward material inventory"
 msgstr "Inventario de materiales de recompensa"
 
 #: src/task/CultivationTask.py
-msgid ""
-"Reward slot 5 is {name}, not a target material. Stopped. Check the rewards."
-msgstr ""
-"El quinto espacio de liquidación es {name}, no un material objetivo. "
-"Detenido. Revisa las recompensas."
+msgid "Reward slot 5 is {name}, not a target material. Stopped. Check the rewards."
+msgstr "El quinto espacio de liquidación es {name}, no un material objetivo. Detenido. Revisa las recompensas."
 
 #: src/task/CultivationTask.py
 msgid "Unknown material in the reward inventory. Stopped. Check the rewards."
-msgstr ""
-"Apareció un material desconocido en el inventario de recompensas. Detenido. "
-"Revisa las recompensas."
+msgstr "Apareció un material desconocido en el inventario de recompensas. Detenido. Revisa las recompensas."
 
 #: src/task/CultivationTask.py
-msgid ""
-"Reward inventory is lower than before the claim. Stopped. Check the "
-"materials."
-msgstr ""
-"El inventario de recompensas es menor que antes de reclamar. Detenido. "
-"Revisa los materiales."
+msgid "Reward inventory is lower than before the claim. Stopped. Check the materials."
+msgstr "El inventario de recompensas es menor que antes de reclamar. Detenido. Revisa los materiales."
 
 #: src/task/CultivationTask.py
-msgid ""
-"Target materials did not increase after the claim. Stopped. Check the "
-"rewards."
-msgstr ""
-"Los materiales objetivo no aumentaron tras la reclamación. Detenido. Revisa "
-"las recompensas."
+msgid "Target materials did not increase after the claim. Stopped. Check the rewards."
+msgstr "Los materiales objetivo no aumentaron tras la reclamación. Detenido. Revisa las recompensas."
 
 #: src/task/CultivationTask.py
 msgid "Result screen closed before restarting. Stopped."
@@ -2000,9 +1911,7 @@ msgstr "La pantalla de resultados se cerró antes de reiniciar. Detenido."
 
 #: src/task/CultivationTask.py
 msgid "Leaving the challenge timed out. Return to the open world manually."
-msgstr ""
-"Se agotó el tiempo para salir del desafío. Vuelve manualmente al mundo "
-"abierto."
+msgstr "Se agotó el tiempo para salir del desafío. Vuelve manualmente al mundo abierto."
 
 #: src/task/CultivationTask.py
 msgid "{material} has 0 weekly claims left, skipped"
@@ -2018,8 +1927,7 @@ msgstr "Los materiales de cultivo cumplen el objetivo"
 
 #: src/task/CultivationTask.py
 msgid "Skill Materials have 0 weekly claims left"
-msgstr ""
-"Materiales de mejora de habilidades: 0 reclamaciones semanales restantes"
+msgstr "Materiales de mejora de habilidades: 0 reclamaciones semanales restantes"
 
 #: src/task/CultivationTask.py
 msgid "Waveplate budget from the task start is used up"
@@ -2042,19 +1950,12 @@ msgid "Challenge failed 2 times in a row. Stopped. Check the team."
 msgstr "El desafío falló 2 veces seguidas. Detenido. Revisa el equipo."
 
 #: src/task/CultivationTask.py
-msgid ""
-"Cultivation target or inventory changed after a failed challenge. Stopped."
-msgstr ""
-"El objetivo de cultivo o el inventario cambió tras un desafío fallido. "
-"Detenido."
+msgid "Cultivation target or inventory changed after a failed challenge. Stopped."
+msgstr "El objetivo de cultivo o el inventario cambió tras un desafío fallido. Detenido."
 
 #: src/task/CultivationTask.py
-msgid ""
-"Remaining Waveplates after the claim not confirmed. Stopped. Check the "
-"rewards."
-msgstr ""
-"No se confirmaron las placas de onda restantes tras la reclamación. "
-"Detenido. Revisa las recompensas."
+msgid "Remaining Waveplates after the claim not confirmed. Stopped. Check the rewards."
+msgstr "No se confirmaron las placas de onda restantes tras la reclamación. Detenido. Revisa las recompensas."
 
 #: src/task/CultivationTask.py
 msgid "{material} weekly claims used up, row finished"
@@ -2062,9 +1963,7 @@ msgstr "{material}: reclamaciones semanales agotadas, fila finalizada"
 
 #: src/task/CultivationTask.py
 msgid "This task supports Simplified Chinese and 16:9 only. Adjust and retry."
-msgstr ""
-"Esta tarea solo admite chino simplificado y 16:9. Ajusta la configuración y "
-"vuelve a intentarlo."
+msgstr "Esta tarea solo admite chino simplificado y 16:9. Ajusta la configuración y vuelve a intentarlo."
 
 #: src/task/CultivationTask.py
 msgid "Failed to return to the open world. Exit manually: {error}"
@@ -2079,12 +1978,8 @@ msgid "Echo Set Nightmare Nest"
 msgstr "Nido de Pesadilla del set de ecos"
 
 #: src/task/CultivationTask.py
-msgid ""
-"Spend Waveplates on the echo set Tacet Suppression once no material row "
-"needs them."
-msgstr ""
-"Gasta las Ondaplacas restantes en la Supresión Tacet del set de ecos cuando "
-"ninguna fila de materiales las necesite."
+msgid "Spend Waveplates on the echo set Tacet Suppression once no material row needs them."
+msgstr "Gasta las Ondaplacas restantes en la Supresión Tacet del set de ecos cuando ninguna fila de materiales las necesite."
 
 #: src/task/CultivationTask.py
 msgid "Clear the echo set Nightmare Nest. Costs no Waveplates."
@@ -2095,12 +1990,8 @@ msgid "Cultivation Target"
 msgstr "Objetivo de mejora"
 
 #: src/task/CultivationTask.py
-msgid ""
-"Cultivation Target follows the Guidebook cultivation target and the "
-"Cultivation Resource Farm task settings (Simplified Chinese, 16:9)."
-msgstr ""
-"Objetivo de mejora sigue el objetivo de la Guía y los ajustes de la tarea "
-"Farmeo de recursos de mejora (chino simplificado, 16:9)."
+msgid "Cultivation Target follows the Guidebook cultivation target and the Cultivation Resource Farm task settings (Simplified Chinese, 16:9)."
+msgstr "Objetivo de mejora sigue el objetivo de la Guía y los ajustes de la tarea Farmeo de recursos de mejora (chino simplificado, 16:9)."
 
 #: src/task/CultivationTask.py
 msgid "CultivationTask Failed"
@@ -2108,8 +1999,7 @@ msgstr "Falló el farmeo de recursos de mejora"
 
 #: src/task/CultivationTask.py
 msgid "Echo set row disappeared. Stopped. Check the cultivation target."
-msgstr ""
-"La fila del set de ecos desapareció. Detenido. Revisa el objetivo de mejora."
+msgstr "La fila del set de ecos desapareció. Detenido. Revisa el objetivo de mejora."
 
 #: src/task/CultivationTask.py
 msgid "Farm echo set Nightmare Nest {name} ({defeated}/{total})"
@@ -2120,16 +2010,8 @@ msgid "Farm echo set Tacet Suppression {name}"
 msgstr "Farmeando Supresión Tacet {name}"
 
 #: src/task/CultivationTask.py
-msgid ""
-"Farm the selected Guidebook cultivation target: Ascension and Skill "
-"Materials first, then the echo set Tacet Suppression with the remaining "
-"Waveplates. The echo set Nightmare Nest is always farmed. Simplified "
-"Chinese, 16:9."
-msgstr ""
-"Farmea el objetivo de mejora de la Guía: primero materiales de ascensión y "
-"habilidad, luego la Supresión Tacet del set de ecos con las Ondaplacas "
-"restantes. El Nido de Pesadilla del set siempre se farmea. Chino "
-"simplificado, 16:9."
+msgid "Farm the selected Guidebook cultivation target: Ascension and Skill Materials first, then the echo set Tacet Suppression with the remaining Waveplates. The echo set Nightmare Nest is always farmed. Simplified Chinese, 16:9."
+msgstr "Farmea el objetivo de mejora de la Guía: primero materiales de ascensión y habilidad, luego la Supresión Tacet del set de ecos con las Ondaplacas restantes. El Nido de Pesadilla del set siempre se farmea. Chino simplificado, 16:9."
 
 #: src/task/CultivationTask.py
 msgid "Nightmare Nest"
@@ -2156,8 +2038,7 @@ msgid "{name} already cleared ({defeated}/{total})"
 msgstr "{name} ya limpiado ({defeated}/{total})"
 
 msgid "Timed out on the game login screen."
-msgstr ""
-"Se agotó el tiempo de espera en la pantalla de inicio de sesión del juego."
+msgstr "Se agotó el tiempo de espera en la pantalla de inicio de sesión del juego."
 
 msgid "Use Echo Box for Daily Echo"
 msgstr "Usar cajas de Eco para las actividades diarias"
@@ -2255,24 +2136,17 @@ msgstr ""
 "No se pudo volver al mundo abierto tras el paso de la caja de Eco: {error}"
 
 #: src/task/DailyTask.py
-msgid ""
-"Cultivation Target requires Simplified Chinese; farming Tacet Suppression "
-"instead."
-msgstr ""
-"El Objetivo de mejora requiere chino simplificado; se usará Supresión Tácita"
-" en su lugar."
+msgid "Could not detect Simplified Chinese from the game window title. Check the game language and restart the game. Farming Tacet Suppression instead."
+msgstr "No se detectó chino simplificado en el título de la ventana del juego. Comprueba el idioma del juego y reinícialo. Esta vez se usará Supresión Tácita."
+
+msgid "Cultivation Target was not loaded. Farming Tacet Suppression instead."
+msgstr "No se cargó la tarea Objetivo de mejora. Esta vez se usará Supresión Tácita."
 
 msgid "🎁 4.0 Livestream Code Redemption"
 msgstr "🎁 Canje de códigos de la transmisión 4.0"
 
-msgid ""
-"Redeem the 4.0 livestream codes NEWFEDERATION, CHAPTEROFTHEYEAR and "
-"MECHREADY and claim the mail rewards. The Daily Task also runs this once per"
-" account until the codes expire."
-msgstr ""
-"Canjea los códigos de la transmisión 4.0 NEWFEDERATION, CHAPTEROFTHEYEAR y "
-"MECHREADY y recoge las recompensas del correo. Hasta que caduquen los "
-"códigos, la tarea diaria también la ejecuta una vez por cuenta."
+msgid "Redeem the 4.0 livestream codes NEWFEDERATION, CHAPTEROFTHEYEAR and MECHREADY and claim the mail rewards. The Daily Task also runs this once per account until the codes expire."
+msgstr "Canjea los códigos de la transmisión 4.0 NEWFEDERATION, CHAPTEROFTHEYEAR y MECHREADY y recoge las recompensas del correo. Hasta que caduquen los códigos, la tarea diaria también la ejecuta una vez por cuenta."
 
 msgid "Code redemption failed"
 msgstr "Error al canjear los códigos"
@@ -2320,36 +2194,23 @@ msgstr ""
 msgid "Enable Cloud Game"
 msgstr "Activar el juego en la nube"
 
-msgid ""
-"Turn off to remove the browser from the device list. Restart OK-WW to apply."
-msgstr ""
-"Desactiva esta opción para quitar el navegador de la lista de dispositivos. "
-"Reinicia OK-WW para aplicar el cambio."
+msgid "Turn off to remove the browser from the device list. Restart OK-WW to apply."
+msgstr "Desactiva esta opción para quitar el navegador de la lista de dispositivos. Reinicia OK-WW para aplicar el cambio."
 
 msgid "Alternate Substats"
 msgstr "Atributos secundarios alternativos"
 
-msgid ""
-"Optional second group. Either group must meet the same rules on its own."
-msgstr ""
-"Segundo grupo opcional. Se conserva si cualquiera de los grupos cumple por "
-"sí solo los mismos requisitos."
+msgid "Optional second group. Either group must meet the same rules on its own."
+msgstr "Segundo grupo opcional. Se conserva si cualquiera de los grupos cumple por sí solo los mismos requisitos."
 
 msgid "The map opened instead of the challenge. Check the cultivation target."
-msgstr ""
-"Se abrió el mapa en lugar del desafío. Revisa el objetivo de desarrollo."
+msgstr "Se abrió el mapa en lugar del desafío. Revisa el objetivo de desarrollo."
 
 msgid "Battle Pass page not detected. Skipping rewards."
-msgstr ""
-"No se detectó la página del pase de batalla. Se omitirá la recogida de "
-"recompensas."
+msgstr "No se detectó la página del pase de batalla. Se omitirá la recogida de recompensas."
 
-msgid ""
-"Daily tasks finished. Battle Pass rewards skipped because the page was not "
-"detected."
-msgstr ""
-"Tareas diarias finalizadas. Se omitieron las recompensas del pase de batalla"
-" porque no se detectó la página."
+msgid "Daily tasks finished. Battle Pass rewards skipped because the page was not detected."
+msgstr "Tareas diarias finalizadas. Se omitieron las recompensas del pase de batalla porque no se detectó la página."
 
 msgid "Could not verify the Rechallenge button. Stopped."
 msgstr "No se pudo verificar el botón para volver a desafiar. Tarea detenida."
@@ -2363,43 +2224,23 @@ msgstr "Ocultar el cursor del sistema"
 msgid "Middle Click Without Moving"
 msgstr "Clic central sin mover el cursor"
 
-msgid ""
-"Hide the pointer over the cloud game until you switch devices or disable "
-"this option."
-msgstr ""
-"Oculta el cursor en el juego en la nube hasta que cambies de dispositivo o "
-"desactives esta opción."
+msgid "Hide the pointer over the cloud game until you switch devices or disable this option."
+msgstr "Oculta el cursor en el juego en la nube hasta que cambies de dispositivo o desactives esta opción."
 
 msgid "Keep the pointer in place when centering the camera in cloud games."
-msgstr ""
-"Mantiene el cursor en su sitio al centrar la cámara en el juego en la nube."
+msgstr "Mantiene el cursor en su sitio al centrar la cámara en el juego en la nube."
 
 msgid "Claim Version Rewards"
 msgstr "Reclamar recompensas de versión"
 
-msgid ""
-"Check event gifts and collect all mail attachments at the start of each run."
-msgstr ""
-"Al iniciar cada tarea diaria, busca regalos de eventos y recoge todos los "
-"adjuntos del correo."
+msgid "Check event gifts and collect all mail attachments at the start of each run."
+msgstr "Al iniciar cada tarea diaria, busca regalos de eventos y recoge todos los adjuntos del correo."
 
 msgid "Mouse Lock Mode"
 msgstr "Modo de bloqueo del ratón"
 
-msgid ""
-"How the cloud game page is allowed to lock the mouse. Fake Lock (legacy) is "
-"the default and keeps the previous behaviour. Real Pointer Lock: let the "
-"page lock it, so the platform hides its in-game pointer and camera input is "
-"exact; the window must stay in the foreground. Absolute Coordinates: refuse "
-"the lock, the pointer always follows the page coordinates and the in-game "
-"pointer stays visible."
-msgstr ""
-"Cómo se permite que la página del juego en la nube bloquee el ratón. Bloqueo"
-" falso (heredado) es el valor predeterminado y mantiene el comportamiento "
-"anterior. Bloqueo real: se permite el bloqueo, la plataforma oculta su "
-"puntero y la cámara responde con exactitud; la ventana debe permanecer en "
-"primer plano. Coordenadas absolutas: se rechaza el bloqueo, el puntero sigue"
-" siempre las coordenadas de la página y el puntero del juego sigue visible."
+msgid "How the cloud game page is allowed to lock the mouse. Fake Lock (legacy) is the default and keeps the previous behaviour. Real Pointer Lock: let the page lock it, so the platform hides its in-game pointer and camera input is exact; the window must stay in the foreground. Absolute Coordinates: refuse the lock, the pointer always follows the page coordinates and the in-game pointer stays visible."
+msgstr "Cómo se permite que la página del juego en la nube bloquee el ratón. Bloqueo falso (heredado) es el valor predeterminado y mantiene el comportamiento anterior. Bloqueo real: se permite el bloqueo, la plataforma oculta su puntero y la cámara responde con exactitud; la ventana debe permanecer en primer plano. Coordenadas absolutas: se rechaza el bloqueo, el puntero sigue siempre las coordenadas de la página y el puntero del juego sigue visible."
 
 msgid "Real Pointer Lock"
 msgstr "Bloqueo real"
@@ -2413,17 +2254,301 @@ msgstr "Bloqueo falso (heredado)"
 msgid "Cloud Error Restarts"
 msgstr "Reinicios por error en la nube"
 
+msgid "Cloud game only: how many times the browser may restart after a freeze, a disconnect or a screen that keeps timing out, before the task stops. 0 keeps the old behaviour (no restart). Entering the cloud game again can queue or use play time, so this is off by default."
+msgstr "Solo nube: cuántas veces puede reiniciarse el navegador tras un congelamiento, una desconexión o una pantalla que no deja de dar tiempo de espera, antes de detener la tarea. 0 mantiene el comportamiento anterior (sin reinicio). Volver a entrar al juego en la nube puede implicar cola o consumo de tiempo de juego, por eso está desactivado por defecto."
+
+msgid "🧭 Auto Main Quest"
+msgstr "🧭 Misión Principal Automática"
+
 msgid ""
-"Cloud game only: how many times the browser may restart after a freeze, a "
-"disconnect or a screen that keeps timing out, before the task stops. 0 keeps"
-" the old behaviour (no restart). Entering the cloud game again can queue or "
-"use play time, so this is off by default."
+"Automatically progress through Main Story Quests (dialogue, combat, travel, "
+"and interaction). Waits for manual help when stuck and resumes "
+"automatically."
 msgstr ""
-"Solo nube: cuántas veces puede reiniciarse el navegador tras un "
-"congelamiento, una desconexión o una pantalla que no deja de dar tiempo de "
-"espera, antes de detener la tarea. 0 mantiene el comportamiento anterior "
-"(sin reinicio). Volver a entrar al juego en la nube puede implicar cola o "
-"consumo de tiempo de juego, por eso está desactivado por defecto."
+"Avanza en la misión principal con diálogos, combates, viajes e "
+"interacciones. Si se atasca, espera tu ayuda y reanuda el control "
+"automáticamente."
+
+msgid "Skip Dialog"
+msgstr "Omitir diálogos"
+
+msgid "Auto Fast Travel"
+msgstr "Viaje rápido automático"
+
+msgid "Stuck Timeout (s)"
+msgstr "Tiempo de atasco (s)"
+
+msgid "Non-World Stuck Timeout (s)"
+msgstr "Tiempo de atasco fuera del mundo (s)"
+
+msgid "Automatically skip or advance quest dialogue, choices, and messages."
+msgstr ""
+"Omite o avanza automáticamente diálogos, opciones y mensajes de misión."
+
+msgid "Automatically fight enemies encountered during main story quests."
+msgstr ""
+"Lucha automáticamente contra los enemigos durante las misiones principales."
+
+msgid ""
+"Automatically fast travel to nearby beacons when the objective is far away."
+msgstr ""
+"Viaja rápido automáticamente a balizas cercanas cuando el objetivo está "
+"lejos."
+
+msgid "Seconds without navigation progress before requesting help."
+msgstr "Segundos sin avanzar antes de solicitar ayuda."
+
+msgid ""
+"Seconds without progress outside the open world before requesting help."
+msgstr ""
+"Segundos sin progreso fuera del mundo abierto antes de solicitar ayuda."
+
+msgid "Waiting for player"
+msgstr "Esperando al jugador"
+
+msgid "No active Main Story Quest found. Stopping task."
+msgstr "No se encontró ninguna misión principal activa. Deteniendo tarea."
+
+msgid "Automatic control restored. Main quest continues."
+msgstr "Se ha retomado el control automático. La misión principal continúa."
+
+msgid ""
+"Quest marker lost. Move toward the objective. Control will resume "
+"automatically."
+msgstr ""
+"No se encuentra el marcador. Acércate al objetivo para reanudar el control "
+"automático."
+
+msgid "Revive your character. Control will resume automatically."
+msgstr "Revive a tu personaje para reanudar el control automático."
+
+msgid "Main Quest Stuck - Manual Takeover Needed"
+msgstr "Misión principal atascada - Control manual necesario"
+
+msgid "Complete the current screen. Control will resume automatically."
+msgstr ""
+"Completa la pantalla actual. El control automático se reanudará al volver a "
+"la misión."
+
+msgid ""
+"Move past the obstacle toward the objective. Control will resume "
+"automatically."
+msgstr ""
+"Rodea el obstáculo y acércate al objetivo. El control automático se "
+"reanudará."
+
+msgid "🎲 Square Up: Game of Fate"
+msgstr "🎲 Square Up: Game of Fate (duelo de dados)"
+
+msgid "Walk up to an opponent and open the challenge page. The task equips a loadout, starts the match and plays it to the end. For game clients in Simplified Chinese or English."
+msgstr "Acércate a un rival y abre la página del desafío. La tarea equipa una configuración, inicia la partida y la juega hasta el final. Para clientes en chino simplificado o inglés."
+
+msgid "Difficulty"
+msgstr "Dificultad"
+
+msgid "Manual Start"
+msgstr "Inicio manual"
+
+msgid "Easy"
+msgstr "Fácil"
+
+msgid "Hard"
+msgstr "Difícil"
+
+msgid "Selected and started once the challenge page is open. Ranked opponents have no difficulty and are started directly. A Duel wagers Old Bottle Caps as long as the opponent has any left; a lost Duel is not replayed."
+msgstr "Se elige e inicia al abrir la página del desafío. Los rivales clasificatorios no tienen dificultad y se inician directamente. Un duelo apuesta chapas viejas mientras al rival le queden; si se pierde, no se repite."
+
+msgid "Auto Loadout"
+msgstr "Configuración automática"
+
+msgid "Equip unlocked dice that suit the opponent's rules. Uses a new preset and leaves yours unchanged. Do not switch presets in the game while this is on."
+msgstr "Equipa los dados desbloqueados que convienen a las reglas del rival. Usa una configuración nueva y no cambia las tuyas. No cambies de configuración en el juego mientras esté activado."
+
+msgid "Emblem"
+msgstr "Emblema"
+
+msgid "Emblem used by Auto Loadout; Emblem of Fate is used if it is locked. If you equip your own loadout, choose the emblem you are wearing."
+msgstr "Emblema que usa la configuración automática; si está bloqueado se usa el del Destino. Si te equipas tú, elige el que llevas puesto."
+
+msgid "Emblem Level"
+msgstr "Nivel del emblema"
+
+msgid "Filled in by Auto Loadout. If you equip your own loadout, enter the emblem level (1-3)."
+msgstr "La configuración automática lo rellena. Si te equipas tú, indica el nivel del emblema (1-3)."
+
+msgid "Emblem of Bedrock"
+msgstr "Emblema del Lecho Rocoso"
+
+msgid "Emblem of Elixir"
+msgstr "Emblema del Elixir"
+
+msgid "Emblem of Resound"
+msgstr "Emblema de la Resonancia"
+
+msgid "Emblem of Ensemble"
+msgstr "Emblema del Conjunto"
+
+msgid "Emblem of Flare"
+msgstr "Emblema de la Llama"
+
+msgid "Emblem of Everlight"
+msgstr "Emblema de la Luz Eterna"
+
+msgid "Emblem of Fate"
+msgstr "Emblema del Destino"
+
+msgid "Manfred Emblem Chain"
+msgstr "Serie de emblemas contra Manfred"
+
+msgid "Beat Manfred once with each of six emblems. Turn this on, walk up to him and open the challenge page; the rest is automatic. Turns itself off when finished."
+msgstr "Vence a Manfred una vez con cada uno de seis emblemas. Actívalo, acércate a él y abre la página del desafío; el resto es automático. Se desactiva al terminar."
+
+msgid "Close Results Screen"
+msgstr "Cerrar la pantalla de resultados"
+
+msgid "Switch to 2x Speed"
+msgstr "Cambiar a velocidad 2x"
+
+msgid "Switch to 2x speed when a match runs at 1x"
+msgstr "Cambia a velocidad 2x cuando la partida va a 1x"
+
+msgid "Special effect: {effect}"
+msgstr "Efecto especial: {effect}"
+
+msgid "{problem}. Please play this hand yourself."
+msgstr "{problem}. Juega esta mano tú mismo."
+
+msgid "No way to score {dice}; an emblem or the opponent may have changed the rules"
+msgstr "No se puede puntuar con {dice}; un emblema o el rival puede haber cambiado las reglas"
+
+msgid "Could not select {dice}"
+msgstr "No se pudo seleccionar {dice}"
+
+msgid "reroll {count}"
+msgstr "volver a lanzar {count}"
+
+msgid "bank"
+msgstr "cobrar"
+
+msgid "Opponent {health} | {dice} keep {kept} | {before}→{total} | {action}"
+msgstr "Rival {health} | {dice} conserva {kept} | {before}→{total} | {action}"
+
+msgid "The button did not respond"
+msgstr "El botón no respondió"
+
+msgid "could not read the opponent's name"
+msgstr "no se pudo leer el nombre del rival"
+
+msgid "found {name} instead of Manfred"
+msgstr "se encontró a {name} en lugar de Manfred"
+
+msgid "this match was not started by the task and does not count"
+msgstr "la tarea no inició esta partida, así que no cuenta"
+
+msgid "lost {count} times in a row with {emblem}"
+msgstr "{count} derrotas seguidas con {emblem}"
+
+msgid "Manfred Emblem Chain: {emblem} done, next is {following}"
+msgstr "Serie contra Manfred: {emblem} listo, sigue {following}"
+
+msgid "Manfred Emblem Chain: all six emblems done"
+msgstr "Serie contra Manfred: los seis emblemas listos"
+
+msgid "Manfred Emblem Chain stopped: {reason}. Open his challenge page to continue."
+msgstr "Serie contra Manfred detenida: {reason}. Abre su página de desafío para continuar."
+
+msgid "could not find him again"
+msgstr "no se le pudo volver a encontrar"
+
+msgid "Could not capture the game"
+msgstr "No se pudo capturar el juego"
+
+msgid "Could not find {text}"
+msgstr "No se encontró «{text}»"
+
+msgid "{text} did not appear"
+msgstr "No apareció «{text}»"
+
+msgid "Could not select {difficulty}; this opponent may not have it or it is still locked"
+msgstr "No se pudo elegir «{difficulty}»; puede que este rival no la tenga o que siga bloqueada"
+
+msgid "The match did not start"
+msgstr "La partida no empezó"
+
+msgid "Could not switch the loadout tab"
+msgstr "No se pudo cambiar de pestaña en la configuración"
+
+msgid "Could not read which preset is in use"
+msgstr "No se pudo leer qué configuración está en uso"
+
+msgid "The new preset was not activated"
+msgstr "La configuración nueva no se activó"
+
+msgid "{emblem} is locked, so the chain cannot continue"
+msgstr "{emblem} está bloqueado, así que la serie no puede continuar"
+
+msgid "Wrong dice equipped: wanted {wanted}, got {equipped}"
+msgstr "Dados mal equipados: se querían {wanted} y hay {equipped}"
+
+msgid "Equipped {emblem} level {level}, dice {dice}, curios {curios}"
+msgstr "Equipado: {emblem} nivel {level}, dados {dice}, curiosidades {curios}"
+
+msgid "Could not return to the challenge page"
+msgstr "No se pudo volver a la página del desafío"
+
+msgid "{problem}. Please finish the setup and start the match yourself."
+msgstr "{problem}. Termina la preparación e inicia la partida tú mismo."
+
+msgid "Hard then Duel"
+msgstr "Difícil y luego duelo"
+
+msgid "Beat the opponent on Hard, then come back and beat them in a Duel, skipping what is already won. Opponents without Hard go straight to a Duel. Every Duel wagers Old Bottle Caps, which are gone if you lose. Hard is retried after a loss, up to 6 in a row; a Duel is not, and after a lost or interrupted one you have to open the page twice to wager again. Difficulty is ignored while this is on."
+msgstr "Vence al rival en Difícil y luego vuelve para vencerlo en un duelo, saltándose lo ya ganado. Contra los rivales sin Difícil se juega directamente el duelo. Cada duelo apuesta chapas viejas, que se pierden con la derrota. Difícil se reintenta al perder, hasta 6 derrotas seguidas; el duelo, no, y tras uno perdido o interrumpido hay que abrir la página dos veces para volver a apostar. Mientras esté activado se ignora la dificultad."
+
+msgid "Duel Wager"
+msgstr "Apuesta del duelo"
+
+msgid "How many Old Bottle Caps to wager in each Duel. A lost Duel costs them."
+msgstr "Cuántas chapas viejas apostar en cada duelo. Si pierdes el duelo, las pierdes."
+
+msgid "Minimum"
+msgstr "Mínimo"
+
+msgid "Maximum"
+msgstr "Máximo"
+
+msgid "Could not read the opponent's special effect"
+msgstr "No se pudo leer el efecto especial del rival"
+
+msgid "Could not set the duel wager"
+msgstr "No se pudo fijar la apuesta del duelo"
+
+msgid "{name} is already beaten on Hard and in a Duel"
+msgstr "{name} ya está vencido en Difícil y en duelo"
+
+msgid "{name} is beaten on Hard and in a Duel"
+msgstr "{name} vencido en Difícil y en duelo"
+
+msgid "lost {count} times in a row"
+msgstr "{count} derrotas seguidas"
+
+msgid "lost the Duel, which is not replayed because it costs Old Bottle Caps"
+msgstr "se perdió el duelo, que no se repite porque cuesta chapas viejas"
+
+msgid "found {name} instead of {wanted}"
+msgstr "se encontró a {name} en lugar de {wanted}"
+
+msgid "Hard then Duel stopped: {reason}. Open the challenge page to continue."
+msgstr "Difícil y luego duelo se detuvo: {reason}. Abre la página del desafío para continuar."
+
+msgid "Could not read the difficulty tabs"
+msgstr "No se pudieron leer los botones de dificultad"
+
+msgid "Duel"
+msgstr "Duelo"
+
+msgid "The last Duel against {name} was lost or interrupted. Open the challenge page again to wager once more."
+msgstr "El último duelo contra {name} se perdió o se interrumpió. Abre otra vez la página del desafío para volver a apostar."
 
 msgid ""
 "Do not absorb the dropped echoes while farming 4C. The round ends without "

@@ -5,7 +5,8 @@ import time
 import cv2
 import numpy as np
 
-import win32api
+import sys
+from copy import copy
 
 from ok import find_boxes_by_name, Logger, calculate_color_percentage, TaskDisabledException
 from ok import find_color_rectangles, get_mask_in_color_range, is_pure_black
@@ -763,7 +764,9 @@ class CombatCheck(BaseWWTask):
             raise Exception('no levitator tool in the tab wheel!')
         # With the ChildSession interaction the game runs in a separate session: move()
         # already places that session's cursor, and the host cursor must stay untouched.
-        on_host = type(self.executor.interaction).__name__ != 'ChildSessionInteraction'
+        on_host = sys.platform == 'win32' and type(self.executor.interaction).__name__ != 'ChildSessionInteraction'
+        if on_host:
+            import win32api
         old = win32api.GetCursorPos() if on_host else None
         self.move(levitator.x, levitator.y)
         if on_host:
@@ -848,6 +851,14 @@ class CombatCheck(BaseWWTask):
             best = max(best, float(result.max()))
         return best >= 0.78
 
+    def _target_region(self, name):
+        box = self.get_box_by_name(name)
+        # The Mac HUD puts the lock glyph up to 16 px farther right.
+        if self.mac_foreground and (self.width, self.height) == (1920, 1080):
+            box = copy(box)
+            box.width += 22
+        return box
+
     def has_target(self, double_check=False):
         if getattr(getattr(self, 'touch', None), 'is_phone_mirror', False) is True:
             return self.phone_mirror_target_locked() or self.check_health_bar()
@@ -861,21 +872,21 @@ class CombatCheck(BaseWWTask):
             return self.check_health_bar()
         threshold = 0.6
         has_name, no_name = self.get_target_names()
-        best = self.find_best_match_in_box(self.get_box_by_name(has_name).scale(1.1), [has_name, no_name],
+        best = self.find_best_match_in_box(self._target_region(has_name).scale(1.1), [has_name, no_name],
                                            threshold=threshold)
         if not best:
-            best = self.find_best_match_in_box(self.get_box_by_name('box_target_enemy_long'),
+            best = self.find_best_match_in_box(self._target_region('box_target_enemy_long'),
                                                [has_name, no_name],
                                                threshold=threshold)
         if not best:
-            best = self.find_best_match_in_box(self.get_box_by_name('target_box_long2'), [has_name, no_name],
+            best = self.find_best_match_in_box(self._target_region('target_box_long2'), [has_name, no_name],
                                                threshold=threshold)
         if not best and self.allow_target_box_short_combat_check() and self.find_best_match_in_box(
-                self.get_box_by_name('target_box_short'), [has_name, no_name], threshold=threshold):
+                self._target_region('target_box_short'), [has_name, no_name], threshold=threshold):
             return True
 
         if not best:
-            best = self.find_best_match_in_box(self.get_box_by_name(has_name).scale(1.1, 2.0),
+            best = self.find_best_match_in_box(self._target_region(has_name).scale(1.1, 2.0),
                                                [has_name, no_name],
                                                threshold=threshold)
             if best and self.esc_count == 0:
@@ -983,7 +994,7 @@ class CombatCheck(BaseWWTask):
         # 安卓端(手游 UI)血条带抗锯齿/渐变, 红色填充率只有 0.8~0.9;
         # PC 用的 0.95 会把手游血条全部漏掉 -> 一直认为没有敌人。
         phone_mirror = getattr(getattr(self, 'touch', None), 'is_phone_mirror', False) is True
-        adb = self.is_adb() or phone_mirror
+        adb = self.is_adb() is True or phone_mirror
         if self._in_combat:
             min_height = self.height_of_screen(9 / 2160)
             max_height = min_height * 3
@@ -1014,8 +1025,10 @@ class CombatCheck(BaseWWTask):
             # 旧逻辑(0.95 填充 + 必须恰好 1 块)于是永远判“没敌人” ->
             # _in_combat 一直 False -> 普攻点到屏幕正中(空点), 只剩切人有动作。
             boss_threshold = 0.68 if adb else (0.85 if self.is_browser() else 0.95)
+            # PC 窄于 16:9 时，Boss 血条仍贴近顶边，垂直居中会把搜索框移到血条下方。
+            center_y = browser or self.width * 9 >= self.height * 16
             boss_box = self.box_of_screen(1269 / 3840, 58 / 2160, 2533 / 3840, 200 / 2160,
-                                          hcenter=True, vcenter=True)
+                                          hcenter=True, vcenter=center_y)
             if adb:
                 # 手游 boss 血条贴屏幕顶端, 横向几乎占满中间一段; 直接扫顶部条带
                 boss_box = self.box_of_screen(0.0, 0.0, 1.0, 0.16)

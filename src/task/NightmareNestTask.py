@@ -122,6 +122,11 @@ class NightmareNestTask(WWOneTimeTask, BaseCombatTask):
             self._capture_success = True
         return self._capture_success
 
+    def _skip_stalled_nest(self, nest):
+        if isinstance(nest, NestTarget):
+            self._unreachable_nests.add(nest.cache_key)
+        self.log_info(self.tr('Nightmare Nest retry limit reached. Skipping this nest for this run.'), notify=True)
+
     def _skip_nest_after_target_lost(self, nest, is_team):
         """重锁多次仍失败: 结束当前聚落, 让主循环去图鉴找下一个。"""
         self.log_info(self.tr('聚落目标多次重锁失败，跳过当前聚落去找下一个。'), notify=True)
@@ -295,9 +300,32 @@ class NightmareNestTask(WWOneTimeTask, BaseCombatTask):
                 self._nest_tab_of_current_nest = self.queues[0].__name__
                 return nest
             self.queues.pop(0)
+            if not self.queues and self._use_named_nests:
+                self._recheck_pending_nests()
+
+    def _recheck_pending_nests(self):
+        # Only revisit selected groups once, preserving locked maps and retry limits.
+        pending = []
+        for group, actions in self._nest_pages.items():
+            numbers = self.config[guide.TARGETS].get(group, range(1, len(guide.NAMES[group]) + 1))
+            for number in range(1, len(guide.NAMES[group]) + 1):
+                if number not in numbers:
+                    continue
+                key = f'{group}:{number}'
+                progress = self._nest_progress.get(key)
+                if key in self._unreachable_nests or (progress and progress[0] == progress[1]):
+                    continue
+                if not self._nest_rechecked:
+                    self.queues.extend(actions)
+                    break
+                pending.append(guide.label(group, number))
+        self._nest_rechecked = True
+        if pending:
+            self.log_warning('本轮未核实完成：' + '、'.join(pending))
 
     def _init_queue(self):
         self._nest_visits = {}
+        self._nest_progress = {}
         self._use_named_nests = (guide.TARGETS in self.config and self.game_lang == 'zh_CN'
                                  and abs(self.width / max(1, self.height) - 16/9) <= .02)
         if self.config.get(guide.TARGETS) and not self._use_named_nests:
@@ -305,14 +333,13 @@ class NightmareNestTask(WWOneTimeTask, BaseCombatTask):
             self.queues = []
             return
         quests = self.config.get(guide.FARM) or [guide.NIGHT, guide.NEST]
-        actions = []
-        if 'Tacet Discord Nest' in quests:
-            actions.append(self.go_nest)
-            actions.append(self.go_nest_scroll)
-        if 'Nightmare Purification' in quests:
-            actions.append(self.go_nightmare)
-            actions.append(self.go_nightmare_scroll)
-        self.queues = actions
+        self._nest_rechecked = False
+        self._nest_pages = {}
+        if guide.NEST in quests:
+            self._nest_pages[guide.NEST] = (self.go_nest, self.go_nest_scroll)
+        if guide.NIGHT in quests:
+            self._nest_pages[guide.NIGHT] = (self.go_nightmare, self.go_nightmare_scroll)
+        self.queues = [action for actions in self._nest_pages.values() for action in actions]
 
     def _is_phone_mirror(self):
         return bool(getattr(getattr(self, 'touch', None), 'is_phone_mirror', False))

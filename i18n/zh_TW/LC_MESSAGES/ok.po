@@ -1146,8 +1146,8 @@ msgid "Merge Discarded Echoes"
 msgstr "融合已棄置聲骸"
 
 msgid ""
-"Must have 1000 discarded Echo to Run, Merge discarded Echoes in full batches"
-" of 100."
+"Must have 1000 discarded Echo to Run, Merge discarded Echoes in full "
+"batches of 100."
 msgstr "執行前必須有1000個已棄置聲骸，每批融合100個。"
 
 msgid "Bag Key"
@@ -1174,18 +1174,13 @@ msgstr "已棄置聲骸超過1000時融合"
 msgid "Additional Tasks to Run After Daily Task"
 msgstr "每日任務後執行的附加任務"
 
-msgid ""
-"Nightmare Nest runs after stamina farming. If Tacet Suppression yielded "
-"rewards, daily rewards are claimed before Nightmare Nest."
+msgid "Nightmare Nest runs after stamina farming. If Tacet Suppression yielded rewards, daily rewards are claimed before Nightmare Nest."
 msgstr "夢魘巢穴會在消耗波片後執行。如果已領取無音區獎勵，會先領取每日獎勵，再刷夢魘巢穴。"
 
-msgid ""
-"Teleport and Farm 4C Echo requires \"Teleport to Boss\" to be enabled in "
-"Farm Echo Task."
+msgid "Teleport and Farm 4C Echo requires \"Teleport to Boss\" to be enabled in Farm Echo Task."
 msgstr "選擇「傳送並刷取4C聲骸」時，必須在刷取聲骸任務中啟用「傳送至首領」。"
 
-msgid ""
-"Auto Farm all Nightmare Nest requires at least one \"Which to Farm\" option."
+msgid "Auto Farm all Nightmare Nest requires at least one \"Which to Farm\" option."
 msgstr "選擇「自動刷取所有夢魘巢穴」時，「刷取目標」必須至少選擇一項。"
 
 msgid "Daily Task Completed"
@@ -1290,9 +1285,7 @@ msgstr "景燃"
 msgid "Multi Account Config Task"
 msgstr "多帳號設定執行"
 
-msgid ""
-"Log in to accounts in card order and run tasks with independent "
-"configurations"
+msgid "Log in to accounts in card order and run tasks with independent configurations"
 msgstr "依卡片順序登入帳號，並使用各帳號的獨立設定執行任務"
 
 msgid "Hsin"
@@ -1303,6 +1296,7 @@ msgstr "特異夢魘"
 
 msgid "Which Special Nightmare to Teleport"
 msgstr "傳送到第幾個特異夢魘"
+
 
 msgid "Failed to read game assets quality config. Starting with HD assets."
 msgstr "讀取遊戲資源畫質設定失敗，將使用高畫質（HD）資源啟動。"
@@ -1925,7 +1919,8 @@ msgstr "多帳號"
 
 #: src/task/DailyTask.py src/task/FarmEchoTask.py src/task/ForgeryTask.py
 #: src/task/GardenTask.py src/task/NightmareNestTask.py
-#: src/task/SimulationTask.py src/task/TacetTask.py
+#: src/task/SimulationTask.py
+#: src/task/TacetTask.py
 msgid "Daily Activities"
 msgstr "日常活動"
 
@@ -1934,20 +1929,13 @@ msgid "Cultivation Resource Farm"
 msgstr "刷共鳴者材料"
 
 #: src/task/CultivationTask.py
-msgid ""
-"Farm Ascension and Skill Materials for the selected Guidebook cultivation "
-"target. Skill Materials allow 3 reward claims per week. Simplified Chinese, "
-"16:9. Uses current Waveplates only."
-msgstr ""
-"按索拉指南的培養目標刷取共鳴者突破材料和技能升級材料。技能升級材料每週只能領取 3 次獎勵。支援簡體中文和 16:9。僅使用目前的結晶波片。"
-
+msgid "Farm Ascension and Skill Materials for the selected Guidebook cultivation target. Skill Materials allow 3 reward claims per week. Simplified Chinese, 16:9. Uses current Waveplates only."
+msgstr "按索拉指南的培養目標刷取共鳴者突破材料和技能升級材料。技能升級材料每週只能領取 3 次獎勵。支援簡體中文和 16:9。僅使用目前的結晶波片。"
 #: src/task/CultivationTask.py
 msgid "Ascension Materials"
 msgstr "共鳴者突破材料"
-
 msgid "Skill Materials"
 msgstr "技能升級材料"
-
 msgid "Per-account Configuration"
 msgstr "分別設定"
 
@@ -1977,9 +1965,7 @@ msgid "Failed to read {label}. Stopped. Check the game screen and retry."
 msgstr "無法讀取{label}。已停止，請檢查遊戲畫面後重試。"
 
 #: src/task/CultivationTask.py
-msgid ""
-"Cultivation target page did not open. Select a cultivation target in the "
-"Guidebook."
+msgid "Cultivation target page did not open. Select a cultivation target in the Guidebook."
 msgstr "未開啟培養目標頁面。請在索拉指南中選擇培養目標。"
 
 #: src/task/CultivationTask.py
@@ -1999,9 +1985,7 @@ msgid "{material} quantities changed. Stopped. Run the task again."
 msgstr "{material}數量已變更。已停止，請重新執行任務。"
 
 #: src/task/CultivationTask.py
-msgid ""
-"Weekly claims left for Skill Materials not recognized. Stopped. Check the "
-"cultivation target."
+msgid "Weekly claims left for Skill Materials not recognized. Stopped. Check the cultivation target."
 msgstr "未辨識技能升級材料本週剩餘次數。已停止，請檢查培養目標。"
 
 #: src/task/CultivationTask.py
@@ -2009,9 +1993,7 @@ msgid "Material details"
 msgstr "培養材料詳情"
 
 #: src/task/CultivationTask.py
-msgid ""
-"Material inventory does not match the cultivation page. Stopped. Check the "
-"cultivation target."
+msgid "Material inventory does not match the cultivation page. Stopped. Check the cultivation target."
 msgstr "材料庫存與培養頁面不一致。已停止，請檢查培養目標。"
 
 #: src/task/CultivationTask.py
@@ -2063,14 +2045,11 @@ msgid "Waveplates below {cost}. Claim cancelled."
 msgstr "目前結晶波片不足 {cost} 點。已取消領取。"
 
 #: src/task/CultivationTask.py
-msgid ""
-"Claim result not confirmed. Stopped. Check the rewards before running again."
+msgid "Claim result not confirmed. Stopped. Check the rewards before running again."
 msgstr "未確認獎勵領取結果。已停止，請核對獎勵後再執行。"
 
 #: src/task/CultivationTask.py
-msgid ""
-"Unexpected cultivation material count. Stopped. Check the cultivation "
-"target."
+msgid "Unexpected cultivation material count. Stopped. Check the cultivation target."
 msgstr "培養目標材料數量異常。已停止，請檢查培養目標。"
 
 #: src/task/CultivationTask.py
@@ -2082,8 +2061,7 @@ msgid "Reward material inventory"
 msgstr "獎勵材料庫存"
 
 #: src/task/CultivationTask.py
-msgid ""
-"Reward slot 5 is {name}, not a target material. Stopped. Check the rewards."
+msgid "Reward slot 5 is {name}, not a target material. Stopped. Check the rewards."
 msgstr "結算第 5 格為{name}，不是目標材料。已停止，請核對獎勵。"
 
 #: src/task/CultivationTask.py
@@ -2091,15 +2069,11 @@ msgid "Unknown material in the reward inventory. Stopped. Check the rewards."
 msgstr "獎勵庫存出現未知材料。已停止，請核對獎勵。"
 
 #: src/task/CultivationTask.py
-msgid ""
-"Reward inventory is lower than before the claim. Stopped. Check the "
-"materials."
+msgid "Reward inventory is lower than before the claim. Stopped. Check the materials."
 msgstr "獎勵庫存小於領取前庫存。已停止，請核對材料。"
 
 #: src/task/CultivationTask.py
-msgid ""
-"Target materials did not increase after the claim. Stopped. Check the "
-"rewards."
+msgid "Target materials did not increase after the claim. Stopped. Check the rewards."
 msgstr "領取後目標材料未增加。已停止，請核對獎勵。"
 
 #: src/task/CultivationTask.py
@@ -2147,14 +2121,11 @@ msgid "Challenge failed 2 times in a row. Stopped. Check the team."
 msgstr "挑戰連續失敗 2 次。已停止，請檢查隊伍。"
 
 #: src/task/CultivationTask.py
-msgid ""
-"Cultivation target or inventory changed after a failed challenge. Stopped."
+msgid "Cultivation target or inventory changed after a failed challenge. Stopped."
 msgstr "挑戰失敗後培養目標或庫存發生變化。已停止。"
 
 #: src/task/CultivationTask.py
-msgid ""
-"Remaining Waveplates after the claim not confirmed. Stopped. Check the "
-"rewards."
+msgid "Remaining Waveplates after the claim not confirmed. Stopped. Check the rewards."
 msgstr "未確認獎勵扣費後的剩餘體力。已停止，請核對獎勵。"
 
 #: src/task/CultivationTask.py
@@ -2178,9 +2149,7 @@ msgid "Echo Set Nightmare Nest"
 msgstr "聲骸套裝夢魘聚落"
 
 #: src/task/CultivationTask.py
-msgid ""
-"Spend Waveplates on the echo set Tacet Suppression once no material row "
-"needs them."
+msgid "Spend Waveplates on the echo set Tacet Suppression once no material row needs them."
 msgstr "材料行不再需要體力後，用剩餘結晶波片刷聲骸套裝無音區。"
 
 #: src/task/CultivationTask.py
@@ -2192,9 +2161,7 @@ msgid "Cultivation Target"
 msgstr "培養目標"
 
 #: src/task/CultivationTask.py
-msgid ""
-"Cultivation Target follows the Guidebook cultivation target and the "
-"Cultivation Resource Farm task settings (Simplified Chinese, 16:9)."
+msgid "Cultivation Target follows the Guidebook cultivation target and the Cultivation Resource Farm task settings (Simplified Chinese, 16:9)."
 msgstr "培養目標按索拉指南中的培養目標和「刷共鳴者材料」任務設定刷取（簡體中文，16:9）。"
 
 #: src/task/CultivationTask.py
@@ -2214,13 +2181,8 @@ msgid "Farm echo set Tacet Suppression {name}"
 msgstr "刷聲骸套裝無音區 {name}"
 
 #: src/task/CultivationTask.py
-msgid ""
-"Farm the selected Guidebook cultivation target: Ascension and Skill "
-"Materials first, then the echo set Tacet Suppression with the remaining "
-"Waveplates. The echo set Nightmare Nest is always farmed. Simplified "
-"Chinese, 16:9."
-msgstr ""
-"按索拉指南的培養目標刷取：先刷共鳴者突破材料和技能升級材料，再用剩餘結晶波片刷聲骸套裝無音區；聲骸套裝夢魘聚落總會刷取。支援簡體中文和 16:9。"
+msgid "Farm the selected Guidebook cultivation target: Ascension and Skill Materials first, then the echo set Tacet Suppression with the remaining Waveplates. The echo set Nightmare Nest is always farmed. Simplified Chinese, 16:9."
+msgstr "按索拉指南的培養目標刷取：先刷共鳴者突破材料和技能升級材料，再用剩餘結晶波片刷聲骸套裝無音區；聲骸套裝夢魘聚落總會刷取。支援簡體中文和 16:9。"
 
 #: src/task/CultivationTask.py
 msgid "Nightmare Nest"
@@ -2332,21 +2294,17 @@ msgid "Could not return to the open world after the Echo box step: {error}"
 msgstr "聲骸箱子流程結束後返回大世界失敗：{error}"
 
 #: src/task/DailyTask.py
-msgid ""
-"Cultivation Target requires Simplified Chinese; farming Tacet Suppression "
-"instead."
-msgstr "培養目標僅支援簡體中文，改為刷無音區。"
+msgid "Could not detect Simplified Chinese from the game window title. Check the game language and restart the game. Farming Tacet Suppression instead."
+msgstr "未能從遊戲視窗標題辨識出簡體中文。請確認遊戲語言已設為簡體中文，並重新啟動遊戲。這次改刷無音區。"
+
+msgid "Cultivation Target was not loaded. Farming Tacet Suppression instead."
+msgstr "培養目標任務未載入，這次改刷無音區。"
 
 msgid "🎁 4.0 Livestream Code Redemption"
 msgstr "🎁 4.0前瞻兌換碼"
 
-msgid ""
-"Redeem the 4.0 livestream codes NEWFEDERATION, CHAPTEROFTHEYEAR and "
-"MECHREADY and claim the mail rewards. The Daily Task also runs this once per"
-" account until the codes expire."
-msgstr ""
-"兌換4.0前瞻兌換碼 NEWFEDERATION、CHAPTEROFTHEYEAR、MECHREADY "
-"並領取郵件獎勵。兌換碼過期前，日常一條龍也會為每個帳號執行一次。"
+msgid "Redeem the 4.0 livestream codes NEWFEDERATION, CHAPTEROFTHEYEAR and MECHREADY and claim the mail rewards. The Daily Task also runs this once per account until the codes expire."
+msgstr "兌換4.0前瞻兌換碼 NEWFEDERATION、CHAPTEROFTHEYEAR、MECHREADY 並領取郵件獎勵。兌換碼過期前，日常一條龍也會為每個帳號執行一次。"
 
 msgid "Code redemption failed"
 msgstr "兌換碼兌換失敗"
@@ -2386,15 +2344,13 @@ msgstr "夢魘巢穴重試次數已達上限，本次跳過該巢穴。"
 msgid "Enable Cloud Game"
 msgstr "啟用雲端遊戲"
 
-msgid ""
-"Turn off to remove the browser from the device list. Restart OK-WW to apply."
+msgid "Turn off to remove the browser from the device list. Restart OK-WW to apply."
 msgstr "關閉後，裝置清單將不再顯示瀏覽器。重新啟動 OK-WW 後生效。"
 
 msgid "Alternate Substats"
 msgstr "備選有效詞條"
 
-msgid ""
-"Optional second group. Either group must meet the same rules on its own."
+msgid "Optional second group. Either group must meet the same rules on its own."
 msgstr "可選的第二組有效詞條。兩組分別判斷，任一組達標即可保留。"
 
 msgid "The map opened instead of the challenge. Check the cultivation target."
@@ -2403,9 +2359,7 @@ msgstr "開啟了地圖，未進入挑戰。請檢查培養目標。"
 msgid "Battle Pass page not detected. Skipping rewards."
 msgstr "未辨識到先約電台頁面，跳過獎勵領取。"
 
-msgid ""
-"Daily tasks finished. Battle Pass rewards skipped because the page was not "
-"detected."
+msgid "Daily tasks finished. Battle Pass rewards skipped because the page was not detected."
 msgstr "每日任務已結束。未辨識到先約電台頁面，已跳過獎勵領取。"
 
 msgid "Could not verify the Rechallenge button. Stopped."
@@ -2420,9 +2374,7 @@ msgstr "隱藏系統游標"
 msgid "Middle Click Without Moving"
 msgstr "原地按下中鍵"
 
-msgid ""
-"Hide the pointer over the cloud game until you switch devices or disable "
-"this option."
+msgid "Hide the pointer over the cloud game until you switch devices or disable this option."
 msgstr "在雲端遊戲頁面隱藏游標。切換裝置或關閉此選項後恢復顯示。"
 
 msgid "Keep the pointer in place when centering the camera in cloud games."
@@ -2431,22 +2383,14 @@ msgstr "在雲端遊戲中重設視角時，保持滑鼠游標位置不變。"
 msgid "Claim Version Rewards"
 msgstr "領取版本獎勵"
 
-msgid ""
-"Check event gifts and collect all mail attachments at the start of each run."
+msgid "Check event gifts and collect all mail attachments at the start of each run."
 msgstr "每次開始日常任務時，檢查並領取簽到等活動贈禮和全部郵件附件。"
 
 msgid "Mouse Lock Mode"
 msgstr "鎖定滑鼠模式"
 
-msgid ""
-"How the cloud game page is allowed to lock the mouse. Fake Lock (legacy) is "
-"the default and keeps the previous behaviour. Real Pointer Lock: let the "
-"page lock it, so the platform hides its in-game pointer and camera input is "
-"exact; the window must stay in the foreground. Absolute Coordinates: refuse "
-"the lock, the pointer always follows the page coordinates and the in-game "
-"pointer stays visible."
-msgstr ""
-"雲端遊戲頁面要求鎖定滑鼠時的處理方式。偽鎖定（舊）是預設值，沿用原有行為。真實鎖定：允許頁面鎖定滑鼠，平台會隱藏遊戲內指標，視角輸入精確，視窗需要保持在前景。絕對座標：拒絕鎖定，指標始終跟隨頁面座標，遊戲內指標仍然可見。"
+msgid "How the cloud game page is allowed to lock the mouse. Fake Lock (legacy) is the default and keeps the previous behaviour. Real Pointer Lock: let the page lock it, so the platform hides its in-game pointer and camera input is exact; the window must stay in the foreground. Absolute Coordinates: refuse the lock, the pointer always follows the page coordinates and the in-game pointer stays visible."
+msgstr "雲端遊戲頁面要求鎖定滑鼠時的處理方式。偽鎖定（舊）是預設值，沿用原有行為。真實鎖定：允許頁面鎖定滑鼠，平台會隱藏遊戲內指標，視角輸入精確，視窗需要保持在前景。絕對座標：拒絕鎖定，指標始終跟隨頁面座標，遊戲內指標仍然可見。"
 
 msgid "Real Pointer Lock"
 msgstr "真實鎖定"
@@ -2460,14 +2404,287 @@ msgstr "偽鎖定（舊）"
 msgid "Cloud Error Restarts"
 msgstr "雲遊戲出錯重啟次數"
 
+msgid "Cloud game only: how many times the browser may restart after a freeze, a disconnect or a screen that keeps timing out, before the task stops. 0 keeps the old behaviour (no restart). Entering the cloud game again can queue or use play time, so this is off by default."
+msgstr "僅雲遊戲：畫面卡死、斷線或持續辨識逾時後，瀏覽器最多重啟幾次，超過就停止任務。0 保持原行為（不重啟）。重新進入雲遊戲可能需要排隊或消耗時長，所以預設關閉。"
+
+msgid "🧭 Auto Main Quest"
+msgstr "🧭 自動主線任務"
+
 msgid ""
-"Cloud game only: how many times the browser may restart after a freeze, a "
-"disconnect or a screen that keeps timing out, before the task stops. 0 keeps"
-" the old behaviour (no restart). Entering the cloud game again can queue or "
-"use play time, so this is off by default."
-msgstr ""
-"僅雲遊戲：畫面卡死、斷線或持續辨識逾時後，瀏覽器最多重啟幾次，超過就停止任務。0 "
-"保持原行為（不重啟）。重新進入雲遊戲可能需要排隊或消耗時長，所以預設關閉。"
+"Automatically progress through Main Story Quests (dialogue, combat, travel, "
+"and interaction). Waits for manual help when stuck and resumes "
+"automatically."
+msgstr "自動推進主線任務，包括對話、戰鬥、移動和互動。卡住時等待玩家協助，脫困後自動接管。"
+
+msgid "Skip Dialog"
+msgstr "自動跳過對話"
+
+msgid "Auto Fast Travel"
+msgstr "自動快速旅行"
+
+msgid "Stuck Timeout (s)"
+msgstr "卡住判定時間(秒)"
+
+msgid "Non-World Stuck Timeout (s)"
+msgstr "非大世界卡住判定時間(秒)"
+
+msgid "Automatically skip or advance quest dialogue, choices, and messages."
+msgstr "自動跳過或推進任務對話、選項與訊息彈窗。"
+
+msgid "Automatically fight enemies encountered during main story quests."
+msgstr "自動擊敗主線任務中遭遇的敵人。"
+
+msgid ""
+"Automatically fast travel to nearby beacons when the objective is far away."
+msgstr "當任務目標較遠或跨區域時，自動快速旅行至附近信標。"
+
+msgid "Seconds without navigation progress before requesting help."
+msgstr "尋路無進展達到此秒數後請求手動協助。"
+
+msgid ""
+"Seconds without progress outside the open world before requesting help."
+msgstr "在開放世界外無進展達到此秒數後請求手動協助。"
+
+msgid "Waiting for player"
+msgstr "等待玩家脫困"
+
+msgid "No active Main Story Quest found. Stopping task."
+msgstr "未找到可進行的主線任務，任務已停止。"
+
+msgid "Automatic control restored. Main quest continues."
+msgstr "已自動接管，主線任務繼續執行。"
+
+msgid ""
+"Quest marker lost. Move toward the objective. Control will resume "
+"automatically."
+msgstr "找不到主線標記，請手動靠近目標。脫困後將自動接管。"
+
+msgid "Revive your character. Control will resume automatically."
+msgstr "請手動復活角色，恢復後將自動接管。"
+
+msgid "Main Quest Stuck - Manual Takeover Needed"
+msgstr "主線任務卡住 - 請手動接管"
+
+msgid "Complete the current screen. Control will resume automatically."
+msgstr "請手動處理目前畫面，返回主線後將自動接管。"
+
+msgid ""
+"Move past the obstacle toward the objective. Control will resume "
+"automatically."
+msgstr "主線尋路卡住，請手動繞過障礙並靠近目標。脫困後將自動接管。"
+
+msgid "🎲 Square Up: Game of Fate"
+msgstr "🎲 方塊對決·命運博弈"
+
+msgid "Walk up to an opponent and open the challenge page. The task equips a loadout, starts the match and plays it to the end. For game clients in Simplified Chinese or English."
+msgstr "走到對手面前打開「挑戰詳情」，自動配裝、開始並打完整局。支援簡體中文和英文的遊戲用戶端。"
+
+msgid "Difficulty"
+msgstr "挑戰難度"
+
+msgid "Manual Start"
+msgstr "手動開始"
+
+msgid "Easy"
+msgstr "簡單"
+
+msgid "Hard"
+msgstr "困難"
+
+msgid "Selected and started once the challenge page is open. Ranked opponents have no difficulty and are started directly. A Duel wagers Old Bottle Caps as long as the opponent has any left; a lost Duel is not replayed."
+msgstr "打開挑戰詳情後自動選擇並開始。排位對手沒有難度，會直接開始。選「對決」時，只要對手還有舊瓶蓋就會押注；輸了不會重試。"
+
+msgid "Auto Loadout"
+msgstr "自動配裝"
+
+msgid "Equip unlocked dice that suit the opponent's rules. Uses a new preset and leaves yours unchanged. Do not switch presets in the game while this is on."
+msgstr "按對手的規則，用已解鎖的方塊配一套。會新建一套方案，不改你自己的方案。開啟時請不要在遊戲裡切換方案。"
+
+msgid "Emblem"
+msgstr "徽記"
+
+msgid "Emblem used by Auto Loadout; Emblem of Fate is used if it is locked. If you equip your own loadout, choose the emblem you are wearing."
+msgstr "自動配裝時使用的徽記，沒解鎖則用命運徽記。自己配裝時，請選你裝備的那個。"
+
+msgid "Emblem Level"
+msgstr "徽記等級"
+
+msgid "Filled in by Auto Loadout. If you equip your own loadout, enter the emblem level (1-3)."
+msgstr "自動配裝時會自動填寫。自己配裝時，填徽記的等級（1-3）。"
+
+msgid "Emblem of Bedrock"
+msgstr "深岩徽記"
+
+msgid "Emblem of Elixir"
+msgstr "靈藥徽記"
+
+msgid "Emblem of Resound"
+msgstr "聚響徽記"
+
+msgid "Emblem of Ensemble"
+msgstr "共舞徽記"
+
+msgid "Emblem of Flare"
+msgstr "熱焰徽記"
+
+msgid "Emblem of Everlight"
+msgstr "不夜徽記"
+
+msgid "Emblem of Fate"
+msgstr "命運徽記"
+
+msgid "Manfred Emblem Chain"
+msgstr "曼弗雷德徽記連打"
+
+msgid "Beat Manfred once with each of six emblems. Turn this on, walk up to him and open the challenge page; the rest is automatic. Turns itself off when finished."
+msgstr "依次帶六個徽記各擊敗曼弗雷德一次。打開後走到他面前打開挑戰詳情，之後全自動，打完自動關閉。"
+
+msgid "Close Results Screen"
+msgstr "自動關閉結算介面"
+
+msgid "Switch to 2x Speed"
+msgstr "自動加速"
+
+msgid "Switch to 2x speed when a match runs at 1x"
+msgstr "對局是 1 倍速時自動切到 2 倍速"
+
+msgid "Special effect: {effect}"
+msgstr "特殊效果：{effect}"
+
+msgid "{problem}. Please play this hand yourself."
+msgstr "{problem}，這一手請手動操作。"
+
+msgid "No way to score {dice}; an emblem or the opponent may have changed the rules"
+msgstr "按目前規則 {dice} 不能得分，可能是徽記或對手改變了規則"
+
+msgid "Could not select {dice}"
+msgstr "沒能選中 {dice}"
+
+msgid "reroll {count}"
+msgstr "重投 {count} 個"
+
+msgid "bank"
+msgstr "結算"
+
+msgid "Opponent {health} | {dice} keep {kept} | {before}→{total} | {action}"
+msgstr "對手 {health}｜{dice} 保留 {kept}｜{before}→{total}｜{action}"
+
+msgid "The button did not respond"
+msgstr "按鈕沒有反應"
+
+msgid "could not read the opponent's name"
+msgstr "沒認出對手的名字"
+
+msgid "found {name} instead of Manfred"
+msgstr "找到的是「{name}」，不是曼弗雷德"
+
+msgid "this match was not started by the task and does not count"
+msgstr "這一局不是自動開始的，沒有計入"
+
+msgid "lost {count} times in a row with {emblem}"
+msgstr "帶{emblem}連輸了 {count} 次"
+
+msgid "Manfred Emblem Chain: {emblem} done, next is {following}"
+msgstr "曼弗雷德連打：{emblem}完成，下一個{following}"
+
+msgid "Manfred Emblem Chain: all six emblems done"
+msgstr "曼弗雷德連打：六個徽記全部完成"
+
+msgid "Manfred Emblem Chain stopped: {reason}. Open his challenge page to continue."
+msgstr "曼弗雷德連打停下了：{reason}。走到他面前打開挑戰詳情可以繼續。"
+
+msgid "could not find him again"
+msgstr "沒能重新找到他"
+
+msgid "Could not capture the game"
+msgstr "截不到遊戲畫面"
+
+msgid "Could not find {text}"
+msgstr "找不到「{text}」"
+
+msgid "{text} did not appear"
+msgstr "沒等到「{text}」"
+
+msgid "Could not select {difficulty}; this opponent may not have it or it is still locked"
+msgstr "選不了「{difficulty}」，這個對手沒有或還沒解鎖"
+
+msgid "The match did not start"
+msgstr "點了開始挑戰沒有反應"
+
+msgid "Could not switch the loadout tab"
+msgstr "切換不了裝備頁的標籤"
+
+msgid "Could not read which preset is in use"
+msgstr "認不出目前使用的是第幾套方案"
+
+msgid "The new preset was not activated"
+msgstr "新方案沒有啟用"
+
+msgid "{emblem} is locked, so the chain cannot continue"
+msgstr "還沒解鎖{emblem}，連打不了"
+
+msgid "Wrong dice equipped: wanted {wanted}, got {equipped}"
+msgstr "方塊沒裝好：想要 {wanted}，實際 {equipped}"
+
+msgid "Equipped {emblem} level {level}, dice {dice}, curios {curios}"
+msgstr "已配裝：{emblem} {level} 級，{dice}，收藏品 {curios}"
+
+msgid "Could not return to the challenge page"
+msgstr "沒能回到挑戰詳情"
+
+msgid "{problem}. Please finish the setup and start the match yourself."
+msgstr "{problem}，請手動完成準備並開始挑戰。"
+
+msgid "Hard then Duel"
+msgstr "困難對決連打"
+
+msgid "Beat the opponent on Hard, then come back and beat them in a Duel, skipping what is already won. Opponents without Hard go straight to a Duel. Every Duel wagers Old Bottle Caps, which are gone if you lose. Hard is retried after a loss, up to 6 in a row; a Duel is not, and after a lost or interrupted one you have to open the page twice to wager again. Difficulty is ignored while this is on."
+msgstr "先打贏「困難」，再自動回去打「對決」，已經打贏過的會跳過。沒有困難的對手會直接打對決。每次對決都會押舊瓶蓋，輸了就沒了。困難輸了會重試，連輸 6 次就停下；對決輸了不會重試，輸掉或中斷後，要打開兩次頁面才會再次押注。開啟時不看「挑戰難度」。"
+
+msgid "Duel Wager"
+msgstr "對決押注"
+
+msgid "How many Old Bottle Caps to wager in each Duel. A lost Duel costs them."
+msgstr "每次對決押多少舊瓶蓋，輸了會扣掉。"
+
+msgid "Minimum"
+msgstr "最低"
+
+msgid "Maximum"
+msgstr "最高"
+
+msgid "Could not read the opponent's special effect"
+msgstr "讀不出對手的特殊效果"
+
+msgid "Could not set the duel wager"
+msgstr "沒能設好對決的押注"
+
+msgid "{name} is already beaten on Hard and in a Duel"
+msgstr "{name}的困難和對決都已經打贏過"
+
+msgid "{name} is beaten on Hard and in a Duel"
+msgstr "{name}的困難和對決都打贏了"
+
+msgid "lost {count} times in a row"
+msgstr "連輸了 {count} 次"
+
+msgid "lost the Duel, which is not replayed because it costs Old Bottle Caps"
+msgstr "對決輸了，因為要押舊瓶蓋，不自動重打"
+
+msgid "found {name} instead of {wanted}"
+msgstr "遇到的是{name}，不是{wanted}"
+
+msgid "Hard then Duel stopped: {reason}. Open the challenge page to continue."
+msgstr "困難對決連打已停下：{reason}。重新打開挑戰詳情可以繼續。"
+
+msgid "Could not read the difficulty tabs"
+msgstr "認不全難度按鈕"
+
+msgid "Duel"
+msgstr "對決"
+
+msgid "The last Duel against {name} was lost or interrupted. Open the challenge page again to wager once more."
+msgstr "上次和{name}的對決輸了或中斷了。再打開一次挑戰詳情，才會重新押注。"
 
 msgid ""
 "Do not absorb the dropped echoes while farming 4C. The round ends without "
